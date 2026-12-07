@@ -48,10 +48,28 @@ This module is intended for trained professionals using tractography tools in a 
 9. Repeat the cube movement and update steps as needed until the fiber bundle is cleaned
 10. When the task is completed, click on **End** in the TractVR module
 
+## Passthrough (mixed reality)
+Passthrough shows the real room behind the fiber bundle in the headset. It needs a headset with colour passthrough, such as a Meta Quest 3.
+
+Requirements:
+- 3D Slicer 5.12 with the SlicerVirtualReality extension
+- Meta Quest 3 connected to the PC with **Quest Link** or **Air Link**. SteamVR and Steam Link do not support passthrough.
+- Developer mode enabled on the headset
+- In the Meta Quest Link PC app, **Settings > General > Allow apps to access passthrough** turned on
+- Meta Quest Link set as the active OpenXR runtime in the same settings page
+
+To use it:
+1. Tick **Passthrough (mixed reality)** in the TractVR module.
+2. Click **Start VR**.
+
+TractVR reads the checkbox only when **Start VR** is clicked. Ticking it switches the VR backend to **OpenXR**, because OpenVR has no passthrough. If the headset is already connected, TractVR disconnects and reconnects it.
+
+The Python console shows `Passthrough enabled (OpenXR)` when TractVR applies the setting. If the room still does not appear, the SlicerVirtualReality messages after that line give the reason.
+
 ## Notes
 - TractVR uses SlicerVR to support VR visualization and controller-based interaction
 For more details on how VR controllers are handled in 3D Slicer, please refer to the official [SlicerVirtualReality](https://github.com/KitwareMedical/SlicerVirtualReality) GitHub repository and developer documentation
-- The VR interaction in this project was implemented using the **OpenVR** backend
+- The VR interaction in this project was implemented using the **OpenVR** backend. Passthrough mode uses the **OpenXR** backend.
 - This repository contains the operational version of the VR module. If you are looking for the version used specifically during the experimental study, please refer to the [TractVR_UserStudy](https://github.com/TinaNant28/TractVR_UserStudy) repository
 
 ## Funding

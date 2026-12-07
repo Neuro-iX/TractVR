@@ -580,12 +580,16 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             if wanted:
                 print("Passthrough is not available in this SlicerVirtualReality version")
             return
-        if viewNode.GetPassthrough() == wanted:
+        needsOpenXR = wanted and viewNode.GetXRBackend() != viewNode.OpenXR
+        if viewNode.GetPassthrough() == wanted and not needsOpenXR:
+            print(f"Passthrough {'enabled' if wanted else 'disabled'} ({viewNode.GetXRBackendAsString(viewNode.GetXRBackend())})")
             return
         if vrLogic.GetVirtualRealityConnected():
             vrLogic.SetVirtualRealityConnected(False)
+        if needsOpenXR:
+            viewNode.SetXRBackend(viewNode.OpenXR)
         viewNode.SetPassthrough(wanted)
-        print(f"Passthrough {'enabled' if wanted else 'disabled'}")
+        print(f"Passthrough {'enabled' if wanted else 'disabled'} ({viewNode.GetXRBackendAsString(viewNode.GetXRBackend())})")
 
     def _attachHMDObserver(self, node):
         """Attache l'observer sur le node HMD et initialise les valeurs de départ."""

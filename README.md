@@ -54,9 +54,9 @@ Passthrough shows the real room behind the fiber bundle in the headset. It needs
 Requirements:
 - 3D Slicer 5.12 with the SlicerVirtualReality extension
 - Meta Quest 3 connected to the PC with **Quest Link** or **Air Link**. SteamVR and Steam Link do not support passthrough.
-- Developer mode enabled on the headset
-- In the Meta Quest Link PC app, **Settings > General > Allow apps to access passthrough** turned on
-- Meta Quest Link set as the active OpenXR runtime in the same settings page
+- A Meta developer account signed in on the PC app and the headset, with developer mode enabled on the headset
+- In the Meta Quest Link PC app, **Settings > Beta** (or **Settings > Developer** in newer versions): **Developer Runtime Features** turned on, then **Passthrough over Meta Quest Link** turned on
+- Meta Quest Link set as the active OpenXR runtime in **Settings > General**
 
 To use it:
 1. Tick **Passthrough (mixed reality)** in the TractVR module.

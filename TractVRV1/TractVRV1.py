@@ -442,6 +442,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._teardownVRSensors()
 
             vr = slicer.modules.virtualreality
+            self._applyPassthrough(vr.logic())
             vr.logic().SetVirtualRealityConnected(True)
             vr.logic().SetVirtualRealityActive(True)
             vr.widgetRepresentation().setControllerTransformsUpdate(True)
@@ -571,6 +572,20 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     print("[VR] Rotation timer started.")
 
             self._initHMDTracking()
+
+    def _applyPassthrough(self, vrLogic):
+        wanted = bool(self.ui and self.ui.passthroughCheckBox.checked)
+        viewNode = vrLogic.GetDefaultVirtualRealityViewNode()
+        if viewNode is None or not hasattr(viewNode, "SetPassthrough"):
+            if wanted:
+                print("Passthrough is not available in this SlicerVirtualReality version")
+            return
+        if viewNode.GetPassthrough() == wanted:
+            return
+        if vrLogic.GetVirtualRealityConnected():
+            vrLogic.SetVirtualRealityConnected(False)
+        viewNode.SetPassthrough(wanted)
+        print(f"Passthrough {'enabled' if wanted else 'disabled'}")
 
     def _attachHMDObserver(self, node):
         """Attache l'observer sur le node HMD et initialise les valeurs de départ."""

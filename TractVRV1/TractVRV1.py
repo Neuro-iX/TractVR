@@ -273,6 +273,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._leftStickX = 0.0
         self._leftStickY = 0.0
         self._modifierHeld = False
+        self._backendBeforePassthrough = None
         self._fiberPivotWorld = None
         self._lastRotationTickTime = None
         self._rotationTimer = None  # 5.12.0 fallback: QTimer continuous tick
@@ -443,7 +444,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._teardownVRSensors()
 
             vr = slicer.modules.virtualreality
-            self._applyPassthrough(vr.logic())
+            self._applyPassthrough(vr)
             vr.logic().SetVirtualRealityConnected(True)
             vr.logic().SetVirtualRealityActive(True)
             vr.widgetRepresentation().setControllerTransformsUpdate(True)
@@ -451,6 +452,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             vr.viewWidget().setGrabObjectsEnabled(True)
             # vr.viewWidget().SetGestureButtonToGrip()
             print("VR works")
+            self._reportPassthrough(vr)
 
             if resetSession:
                 self.disableSelection()
@@ -579,23 +581,47 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.timeRunning:
             self.onStartVR(resetSession=False)
 
-    def _applyPassthrough(self, vrLogic):
+    def _applyPassthrough(self, vr):
+        vrLogic = vr.logic()
         wanted = bool(self.ui and self.ui.passthroughCheckBox.checked)
-        viewNode = vrLogic.GetDefaultVirtualRealityViewNode()
-        if viewNode is None or not hasattr(viewNode, "SetPassthrough"):
+        viewNode = vrLogic.GetVirtualRealityViewNode() or vrLogic.GetDefaultVirtualRealityViewNode()
+        vrModuleWidget = vr.widgetRepresentation()
+        if (viewNode is None or not hasattr(viewNode, "SetPassthrough")
+                or not hasattr(vrModuleWidget, "setPassthroughEnabled")):
             if wanted:
                 print("Passthrough is not available in this SlicerVirtualReality version")
             return
-        needsOpenXR = wanted and viewNode.GetXRBackend() != viewNode.OpenXR
-        if viewNode.GetPassthrough() == wanted and not needsOpenXR:
-            print(f"Passthrough {'enabled' if wanted else 'disabled'} ({viewNode.GetXRBackendAsString(viewNode.GetXRBackend())})")
+        runningBackend = self._runningXRBackend(vr, viewNode)
+        if wanted:
+            if self._backendBeforePassthrough is None and runningBackend != viewNode.OpenXR:
+                self._backendBeforePassthrough = runningBackend
+            backend = viewNode.OpenXR
+        else:
+            backend = runningBackend if self._backendBeforePassthrough is None else self._backendBeforePassthrough
+            self._backendBeforePassthrough = None
+        if viewNode.GetPassthrough() == wanted and runningBackend == backend:
             return
         if vrLogic.GetVirtualRealityConnected():
             vrLogic.SetVirtualRealityConnected(False)
-        if needsOpenXR:
-            viewNode.SetXRBackend(viewNode.OpenXR)
-        viewNode.SetPassthrough(wanted)
-        print(f"Passthrough {'enabled' if wanted else 'disabled'} ({viewNode.GetXRBackendAsString(viewNode.GetXRBackend())})")
+        vrModuleWidget.setVirtualRealityXRBackend(backend)
+        vrModuleWidget.setPassthroughEnabled(wanted)
+
+    def _runningXRBackend(self, vr, viewNode):
+        viewWidget = vr.viewWidget()
+        if viewWidget is not None and hasattr(viewWidget, "currentXRBackend"):
+            return viewWidget.currentXRBackend()
+        return viewNode.GetXRBackend()
+
+    def _reportPassthrough(self, vr):
+        vrLogic = vr.logic()
+        viewNode = vrLogic.GetVirtualRealityViewNode()
+        if viewNode is None or not hasattr(viewNode, "GetPassthrough"):
+            return
+        backendName = viewNode.GetXRBackendAsString(self._runningXRBackend(vr, viewNode))
+        state = "enabled" if viewNode.GetPassthrough() else "disabled"
+        print(f"Passthrough {state} (headset running on {backendName})")
+        if viewNode.GetPassthrough() and backendName != "OpenXR":
+            print("Passthrough needs OpenXR. Set the XR backend to OpenXR in the Virtual Reality module.")
 
     def _attachHMDObserver(self, node):
         """Attache l'observer sur le node HMD et initialise les valeurs de départ."""

@@ -76,7 +76,7 @@ To use it:
 
 TractVR applies the checkbox when **Start VR** is clicked, and again each time you tick or untick it during a VR session. Ticking it switches the VR backend to **OpenXR**, because OpenVR has no passthrough. If the headset is already connected, TractVR disconnects and reconnects it. The headset shows a dark screen for a few seconds while it reconnects. The task timer and counters keep running.
 
-The Python console shows `Passthrough enabled (OpenXR)` when TractVR applies the setting. If the room still does not appear, the SlicerVirtualReality messages after that line give the reason.
+After each connection the Python console shows `Passthrough enabled (headset running on OpenXR)`. If it names another backend, set **XR backend** to **OpenXR** in the **Virtual Reality** module and click **Start VR** again. If the room still does not appear, the SlicerVirtualReality messages near that line give the reason. Unticking the box returns the headset to the backend it used before.
 
 ## Notes
 - TractVR uses SlicerVR to support VR visualization and controller-based interaction

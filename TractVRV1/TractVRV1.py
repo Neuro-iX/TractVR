@@ -139,6 +139,7 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
 
         # Buttons
         self.ui.startVR.clicked.connect(self.logic.onStartVR)
+        self.ui.passthroughCheckBox.toggled.connect(self.logic.onPassthroughToggled)
         self.ui.cubeButton.clicked.connect(self.logic.onCubeCreate)
         self.ui.sizeCube.valueChanged.connect(self.logic.onCubeSizeChanged)
         self.ui.saveFiber.clicked.connect(self.logic.onSaveFiber)
@@ -433,7 +434,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
 
     #@vtk.calldata_type(vtk.VTK_OBJECT)
-    def onStartVR(self, roiNode):
+    def onStartVR(self, roiNode=None, resetSession=True):
         self.defaultVRCamera = None
        
         if hasattr(slicer.modules, "virtualreality"):
@@ -451,24 +452,25 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             # vr.viewWidget().SetGestureButtonToGrip()
             print("VR works")
 
-            self.disableSelection()
-            self.startTime = time.perf_counter()
-            self.updateClickCount = 0
-            self.cubeMoveCount = 0
-            self.timeRunning = True
+            if resetSession:
+                self.disableSelection()
+                self.startTime = time.perf_counter()
+                self.updateClickCount = 0
+                self.cubeMoveCount = 0
+                self.timeRunning = True
 
-            # Reset métriques à chaque session
-            self.buttonPressCount = 0
-            self.buttonReleaseCount = 0
-            self.interactionCount = 0
-            self._pressedState.clear()
-            self.hmdDistance_mm = 0.0
-            self.hmdRotation_deg = 0.0
+                # Reset métriques à chaque session
+                self.buttonPressCount = 0
+                self.buttonReleaseCount = 0
+                self.interactionCount = 0
+                self._pressedState.clear()
+                self.hmdDistance_mm = 0.0
+                self.hmdRotation_deg = 0.0
 
-            self.vrCamTransMm = 0.0
-            self.vrCamRotDeg  = 0.0
-            self._vrCamLastPos = None
-            self._vrCamLastDir = None
+                self.vrCamTransMm = 0.0
+                self.vrCamRotDeg  = 0.0
+                self._vrCamLastPos = None
+                self._vrCamLastDir = None
 
             # >>> NEW: reset état rotation tourne-disque (stick gauche + modificateur)
             self._leftStickX = 0.0
@@ -572,6 +574,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     print("[VR] Rotation timer started.")
 
             self._initHMDTracking()
+
+    def onPassthroughToggled(self, checked):
+        if self.timeRunning:
+            self.onStartVR(resetSession=False)
 
     def _applyPassthrough(self, vrLogic):
         wanted = bool(self.ui and self.ui.passthroughCheckBox.checked)

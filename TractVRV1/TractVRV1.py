@@ -842,6 +842,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 node.SetSelectable(0)
 
     def onCubeCreate(self):
+        fiberBundle = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLFiberBundleNode")
+        if fiberBundle is None:
+            slicer.util.warningDisplay("Load a fiber bundle before clicking Create Cube.")
+            return
         self.currentCubeSize = 10
         # Create cube
         self.cubeSource = vtk.vtkCubeSource()
@@ -872,7 +876,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.modelNode.SetAndObserveTransformNodeID(self.t .GetID())
 
         # Get the fiber bundle node
-        self.fbn = slicer.mrmlScene.GetNodesByClass("vtkMRMLFiberBundleNode").GetItemAsObject(0)
+        self.fbn = fiberBundle
         self.efr = self.fbn.GetExtractFromROI()
 
         # Create implicit box

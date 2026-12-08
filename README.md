@@ -52,7 +52,7 @@ This module is intended for trained professionals using tractography tools in a 
 | --- | --- |
 | Grab the red cube | Move the ROI cube |
 | Right **B** | Update Fiber: remove the fibers inside the cube |
-| Right **A** | Counted in the session log, no other action |
+| Right **A** | Bring the fiber bundle to the centre of your view, at the same distance |
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
 | Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight |

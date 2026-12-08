@@ -271,6 +271,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._updateFiberObserverTag = None
         self._menuSuppressObserverTag = None
         self._bButtonDown = False  # state flag: True between press and release
+        self._aButtonDown = False
 
         # >>> NEW: left stick turntable rotation + modifier (roll) button
         self._leftStickObserverTag = None
@@ -538,6 +539,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     self._buttonObserversIds.append(
                         self.vrInteractor.AddObserver(ControllerEvents.RightButton1ClickEvent, self._onVRButtonEvent)
                     )
+                    self._buttonObserversIds.append(
+                        self.vrInteractor.AddObserver(ControllerEvents.RightButton1ClickEvent, self._onRecenterButtonEvent)
+                    )
 
                     # Right "B" (right_button2_click) -> Update Fiber.
                     # _onUpdateFiberButtonEvent handles the vtkEventDataDevice calldata used by
@@ -786,6 +790,35 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 print("[VR] 'B' pressed but no fiber bundle/ROI exists yet (use 'Create Cube' first).")
         else:
             self._bButtonDown = False  # release
+
+    def _onRecenterButtonEvent(self, caller, event):
+        self._aButtonDown = not self._aButtonDown
+        if self._aButtonDown:
+            self._recenterFiberBundleInView()
+
+    def _recenterFiberBundleInView(self):
+        pivot = self._getFiberPivotWorld()
+        head = self._headTransformNode
+        if pivot is None or head is None:
+            print("[VR] 'A' pressed but no fiber bundle or headset pose is available yet.")
+            return
+        renderWindow = slicer.modules.virtualreality.viewWidget().renderWindow()
+        if renderWindow is None:
+            return
+        m = vtk.vtkMatrix4x4()
+        head.GetMatrixTransformToParent(m)
+        headPos = (m.GetElement(0, 3), m.GetElement(1, 3), m.GetElement(2, 3))
+        forward = _normalize((-m.GetElement(0, 2), -m.GetElement(1, 2), -m.GetElement(2, 2)))
+        distance = _norm([p - h for p, h in zip(pivot, headPos)])
+        target = [h + f * distance for h, f in zip(headPos, forward)]
+        shift = vtk.vtkTransform()
+        shift.Translate(pivot[0] - target[0], pivot[1] - target[1], pivot[2] - target[2])
+        currentMatrix = vtk.vtkMatrix4x4()
+        renderWindow.GetPhysicalToWorldMatrix(currentMatrix)
+        newMatrix = vtk.vtkMatrix4x4()
+        vtk.vtkMatrix4x4.Multiply4x4(shift.GetMatrix(), currentMatrix, newMatrix)
+        renderWindow.SetPhysicalToWorldMatrix(newMatrix)
+        print(f"[VR] 'A': fiber bundle centred in view at {distance:.0f} mm.")
 
     # Layer 1 Menu3DEvent handler (Slicer 5.12.0): aborts the menu and calls onSaveFiber().
     # In Slicer 5.12.3 the SlicerVR manifest replaces the VTK one so Menu3DEvent never
@@ -1129,6 +1162,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._updateFiberObserverTag = None
         self._menuSuppressObserverTag = None
         self._bButtonDown = False
+        self._aButtonDown = False
         self._leftStickObserverTag = None
         self._rotationModifierObserverTag = None
         self._propGrabSuppressTag = None

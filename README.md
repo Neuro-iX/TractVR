@@ -61,22 +61,11 @@ This module is intended for trained professionals using tractography tools in a 
 Clicking **End** appends one row to `Resources/Logs/tractvrV1_log.csv`. The row holds the task duration, the number of updates and cube moves, the remaining fiber count, the controller button counts, and the distance and rotation of the headset.
 
 ## Passthrough (mixed reality)
-Passthrough shows the real room behind the fiber bundle in the headset. It needs a headset with colour passthrough, such as a Meta Quest 3.
+Passthrough shows the fiber bundle and the cube over the real room. It needs a Meta Quest 3 on Quest Link, a Meta developer account and the passthrough settings of the Meta Quest Link PC app.
 
-Requirements:
-- 3D Slicer 5.12 with the SlicerVirtualReality extension
-- Meta Quest 3 connected to the PC with **Quest Link** or **Air Link**. SteamVR and Steam Link do not support passthrough.
-- A Meta developer account signed in on the PC app and the headset, with developer mode enabled on the headset
-- In the Meta Quest Link PC app, **Settings > Beta** (or **Settings > Developer** in newer versions): **Developer Runtime Features** turned on, then **Passthrough over Meta Quest Link** turned on
-- Meta Quest Link set as the active OpenXR runtime in **Settings > General**
+To use it, tick **Passthrough (mixed reality)** in the TractVR module and click **Start VR**. Some controls change in this mode.
 
-To use it:
-1. Tick **Passthrough (mixed reality)** in the TractVR module.
-2. Click **Start VR**.
-
-TractVR applies the checkbox when **Start VR** is clicked, and again each time you tick or untick it during a VR session. Ticking it switches the VR backend to **OpenXR**, because OpenVR has no passthrough. If the headset is already connected, TractVR disconnects and reconnects it. The headset shows a dark screen for a few seconds while it reconnects. The task timer and counters keep running.
-
-After each connection the Python console shows `Passthrough enabled (headset running on OpenXR)`. If it names another backend, set **XR backend** to **OpenXR** in the **Virtual Reality** module and click **Start VR** again. If the room still does not appear, the SlicerVirtualReality messages near that line give the reason. Unticking the box returns the headset to the backend it used before.
+[docs/passthrough.md](docs/passthrough.md) covers the account, headset and PC setup, the controls in passthrough mode and the troubleshooting steps.
 
 ## Notes
 - TractVR uses SlicerVR to support VR visualization and controller-based interaction

@@ -15,6 +15,7 @@ import csv
 from datetime import datetime
 from qt import QWidget, QObject, QEvent, QApplication, Qt, QTimer
 import math
+import qt
 
 
 #
@@ -50,6 +51,7 @@ def _dot(a, b):
 
 # VR turntable rotation tuning (degrees/sec at full stick deflection)
 VR_STICK_DEADZONE = 0.15
+XR_BACKEND_SETTING = "VirtualReality/DefaultXRBackend"
 VR_YAW_SPEED_DEG_PER_SEC = 60.0
 VR_PITCH_SPEED_DEG_PER_SEC = 60.0
 VR_ROLL_SPEED_DEG_PER_SEC = 60.0
@@ -556,6 +558,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     self._buttonObserversIds.append(self._rotationModifierObserverTag)
 
                     print("[VR] Per-control OpenXR events registered (Slicer 5.12.3+).")
+                    activeViewNode = vr.logic().GetVirtualRealityViewNode()
+                    if activeViewNode is not None and self._runningXRBackend(vr, activeViewNode) == activeViewNode.OpenXR:
+                        self._logControllerEvents(ControllerEvents)
                 except Exception as e:
                     print(f"[VR] Per-control events unavailable, falling back to Move3DEvent + QTimer (Slicer 5.12.0): {e}")
                     # Slicer 5.12.0: per-control events absent.
@@ -603,8 +608,29 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         if vrLogic.GetVirtualRealityConnected():
             vrLogic.SetVirtualRealityConnected(False)
+        settings = qt.QSettings()
+        savedDefaultBackend = settings.value(XR_BACKEND_SETTING)
         vrModuleWidget.setVirtualRealityXRBackend(backend)
         vrModuleWidget.setPassthroughEnabled(wanted)
+        backendWithoutPassthrough = self._backendBeforePassthrough if wanted else backend
+        if backendWithoutPassthrough is not None:
+            settings.setValue(XR_BACKEND_SETTING, viewNode.GetXRBackendAsString(backendWithoutPassthrough))
+        elif savedDefaultBackend is not None:
+            settings.setValue(XR_BACKEND_SETTING, savedDefaultBackend)
+
+    def _logControllerEvents(self, ControllerEvents):
+        quiet = ("Pose", "Move3D", "Thumbstick", "Mouse", "Render", "Timer", "UserEvent", "Modified")
+        def logStandardEvent(caller, event):
+            if not any(word in event for word in quiet):
+                print(f"[VR][controls] {event}")
+        self._buttonObserversIds.append(self.vrInteractor.AddObserver(vtk.vtkCommand.AnyEvent, logStandardEvent, 200.0))
+        for name in dir(ControllerEvents):
+            if name.endswith("ClickEvent"):
+                def logControlEvent(caller, event, name=name):
+                    print(f"[VR][controls] {name}")
+                self._buttonObserversIds.append(
+                    self.vrInteractor.AddObserver(getattr(ControllerEvents, name), logControlEvent, 200.0))
+        print("[VR][controls] Logging controller events on OpenXR.")
 
     def _runningXRBackend(self, vr, viewNode):
         viewWidget = vr.viewWidget()

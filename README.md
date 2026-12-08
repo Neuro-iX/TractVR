@@ -23,30 +23,42 @@ This repository contains the operational virtual reality module intended for rou
 This module is intended for trained professionals using tractography tools in a virtual reality environment.
 
 ## Dependencies
-- 3D Slicer
+- 3D Slicer 5.12.0 or 5.12.3
 - SlicerVirtualReality extension
-- Python
-- Other required Slicer libraries if applicable
+- SlicerDMRI extension, for loading fiber bundles
 
 ## Installation
 1. Install 3D Slicer
 2. Install the SlicerVirtualReality extension
 3. Install SlicerDMRI if not done yet
 4. Clone or download this repository
-5. Add the module to your 3D Slicer environment
-6. Restart 3D Slicer if needed
+5. In 3D Slicer, open **Edit > Application Settings > Modules** and add the `TractVRV1` folder of this repository to **Additional module paths**
+6. Restart 3D Slicer
 
 ## Usage
 1. Launch **3D Slicer**
 2. Open the **TractVRV1** module
-3. Load the required tractography data
-4. Click on **Create Cube** to create the ROI cube used for fiber editing
+3. Load the fiber bundle
+4. Click on **Create cube** to create the ROI cube used for fiber editing. The button refuses to run until a fiber bundle is loaded.
 5. Connect the VR headset and make sure that **Steam** and **SteamVR** are installed and running
 6. Start the VR environment by clicking on **Start VR**
-7. In VR environnement, move the cube using the controller to the region where fibers need to be edited or removed 
-8. Click manually on **Update Fiber** to save the current edit or cleaning step
+7. In the VR environment, grab the red cube with the controller and move it to the region where fibers need to be removed
+8. Press **B** on the right controller, or click **Update Fiber** in the module, to remove the fibers inside the cube. The cube flashes white to confirm.
 9. Repeat the cube movement and update steps as needed until the fiber bundle is cleaned
 10. When the task is completed, click on **End** in the TractVR module
+
+### VR controls
+| Control | Action |
+| --- | --- |
+| Grab the red cube | Move the ROI cube |
+| Right **B** | Update Fiber: remove the fibers inside the cube |
+| Right **A** | Counted in the session log, no other action |
+| Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
+| Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
+| Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight |
+
+### Session log
+Clicking **End** appends one row to `Resources/Logs/tractvrV1_log.csv`. The row holds the task duration, the number of updates and cube moves, the remaining fiber count, the controller button counts, and the distance and rotation of the headset.
 
 ## Passthrough (mixed reality)
 Passthrough shows the real room behind the fiber bundle in the headset. It needs a headset with colour passthrough, such as a Meta Quest 3.

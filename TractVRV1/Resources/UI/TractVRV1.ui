@@ -93,7 +93,7 @@
    <item>
     <widget class="QCheckBox" name="passthroughCheckBox">
      <property name="toolTip">
-      <string>Show the real room behind the fibers (Meta Quest 3 via Quest Link). Applied when Start VR is clicked.</string>
+      <string>Show the real room behind the fibers (Meta Quest 3 via Quest Link). Applied on Start VR, and right away when changed during a VR session.</string>
      </property>
      <property name="text">
       <string>Passthrough (mixed reality)</string>

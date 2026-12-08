@@ -17,6 +17,9 @@ from qt import QWidget, QObject, QEvent, QApplication, Qt, QTimer
 import math
 import qt
 
+CUBE_GRAB_MARGIN_MM = 30.0
+RIGHT_CONTROLLER_NODE_NAME = "VirtualReality.RightController"
+
 
 #
 # TractVR
@@ -279,6 +282,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._fiberPivotWorld = None
         self._lastRotationTickTime = None
         self._rotationTimer = None  # 5.12.0 fallback: QTimer continuous tick
+        self._propGrabSuppressTag = None
+        self._grabControllerNode = None
+        self._grabControllerObserverId = None
+        self._grabStartController = None
+        self._grabStartCube = None
 
         self.buttonPressCount = 0
         self.buttonReleaseCount = 0
@@ -561,6 +569,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     activeViewNode = vr.logic().GetVirtualRealityViewNode()
                     if activeViewNode is not None and self._runningXRBackend(vr, activeViewNode) == activeViewNode.OpenXR:
                         self._logControllerEvents(ControllerEvents)
+                        self._setupOpenXRCubeGrab(ControllerEvents)
                 except Exception as e:
                     print(f"[VR] Per-control events unavailable, falling back to Move3DEvent + QTimer (Slicer 5.12.0): {e}")
                     # Slicer 5.12.0: per-control events absent.
@@ -631,6 +640,73 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self._buttonObserversIds.append(
                     self.vrInteractor.AddObserver(getattr(ControllerEvents, name), logControlEvent, 200.0))
         print("[VR][controls] Logging controller events on OpenXR.")
+
+    def _setupOpenXRCubeGrab(self, ControllerEvents):
+        self._propGrabSuppressTag = self.vrInteractor.AddObserver(
+            vtk.vtkCommand.PositionProp3DEvent, self._onSuppressPropGrab, 100.0)
+        self._buttonObserversIds.append(self._propGrabSuppressTag)
+        self._buttonObserversIds.append(self.vrInteractor.AddObserver(
+            ControllerEvents.RightGripClickEvent, self._onRightGripEvent, 100.0))
+        print(f"[VR][grab] Right grip grabs the cube within {CUBE_GRAB_MARGIN_MM:.0f} mm of its faces.")
+
+    def _onSuppressPropGrab(self, caller, event):
+        caller.GetCommand(self._propGrabSuppressTag).AbortFlagOn()
+
+    @vtk.calldata_type(vtk.VTK_OBJECT)
+    def _onRightGripEvent(self, caller, event, calldata):
+        ed = vtk.vtkEventDataDevice3D.SafeDownCast(calldata)
+        if not ed:
+            return
+        if ed.GetAction() == vtk.vtkEventDataAction.Press:
+            self._startCubeGrab()
+        elif ed.GetAction() == vtk.vtkEventDataAction.Release:
+            self._endCubeGrab()
+
+    def _worldPosition(self, transformNode):
+        m = vtk.vtkMatrix4x4()
+        transformNode.GetMatrixTransformToWorld(m)
+        return [m.GetElement(0, 3), m.GetElement(1, 3), m.GetElement(2, 3)]
+
+    def _startCubeGrab(self):
+        self._endCubeGrab()
+        if getattr(self, "t", None) is None:
+            print("[VR][grab] No cube to grab (use 'Create Cube' first).")
+            return
+        controllerNode = slicer.mrmlScene.GetFirstNodeByName(RIGHT_CONTROLLER_NODE_NAME)
+        if controllerNode is None:
+            print(f"[VR][grab] {RIGHT_CONTROLLER_NODE_NAME} transform not found, cannot grab.")
+            return
+        controller = self._worldPosition(controllerNode)
+        cube = self._worldPosition(self.t)
+        gap = max(abs(c - k) for c, k in zip(controller, cube)) - self.currentCubeSize / 2.0
+        if gap > CUBE_GRAB_MARGIN_MM:
+            print(f"[VR][grab] Missed: hand is {gap:.0f} mm outside the cube "
+                  f"(hand {[round(v) for v in controller]}, cube {[round(v) for v in cube]}).")
+            return
+        print(f"[VR][grab] Grabbed the cube ({max(gap, 0):.0f} mm outside its faces).")
+        self._grabControllerNode = controllerNode
+        self._grabStartController = controller
+        self._grabStartCube = cube
+        self._grabControllerObserverId = controllerNode.AddObserver(
+            slicer.vtkMRMLTransformNode.TransformModifiedEvent, self._onGrabControllerMoved)
+
+    def _onGrabControllerMoved(self, caller, event):
+        if self._grabStartController is None or getattr(self, "t", None) is None:
+            return
+        controller = self._worldPosition(caller)
+        mat = vtk.vtkMatrix4x4()
+        self.t.GetMatrixTransformToParent(mat)
+        for i in range(3):
+            mat.SetElement(i, 3, self._grabStartCube[i] + controller[i] - self._grabStartController[i])
+        self.t.SetMatrixTransformToParent(mat)
+
+    def _endCubeGrab(self):
+        if self._grabControllerNode is not None and self._grabControllerObserverId is not None:
+            self._grabControllerNode.RemoveObserver(self._grabControllerObserverId)
+        self._grabControllerNode = None
+        self._grabControllerObserverId = None
+        self._grabStartController = None
+        self._grabStartCube = None
 
     def _runningXRBackend(self, vr, viewNode):
         viewWidget = vr.viewWidget()
@@ -1055,6 +1131,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._bButtonDown = False
         self._leftStickObserverTag = None
         self._rotationModifierObserverTag = None
+        self._propGrabSuppressTag = None
+        self._endCubeGrab()
         if self._rotationTimer is not None:
             self._rotationTimer.stop()
             self._rotationTimer = None

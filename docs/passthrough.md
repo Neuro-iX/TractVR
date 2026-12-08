@@ -69,14 +69,14 @@ SlicerVirtualReality maps some Quest buttons differently on OpenXR than on OpenV
 
 | Action | OpenVR (normal) | OpenXR (passthrough) |
 | --- | --- | --- |
-| Grab the red cube | Right trigger | Right grip, held with the hand inside the cube |
+| Grab the red cube | Right trigger | Right grip, held with the hand within 3 cm of the cube |
 | Move the scene with both hands | Both grips | A and X held together |
 | Fly forward and back | Right thumbstick | Right thumbstick or right trigger |
 | Update Fiber | Right B | Right B |
 | Turn and tilt the fiber bundle | Left thumbstick | Left thumbstick |
 | Roll the fiber bundle | Left grip held and left thumbstick | Left grip held and left thumbstick |
 
-On OpenXR the Python console prints a `[VR][controls]` line for each controller event. Those lines show which button SlicerVirtualReality received.
+On OpenXR the Python console prints a `[VR][controls]` line for each controller event. Those lines show which button SlicerVirtualReality received. Each right grip press also prints a `[VR][grab]` line. It says whether the hand caught the cube, or how far outside the cube it was.
 
 ## Troubleshooting
 Slicer writes one log per session in `%LOCALAPPDATA%\Temp\Slicer\`, named `Slicer_5.12.3_<revision>_<date>_<time>.log`. Search it for the messages below.

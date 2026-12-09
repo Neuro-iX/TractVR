@@ -268,6 +268,57 @@ VR_PITCH_SPEED_DEG_PER_SEC = 60.0
 VR_ROLL_SPEED_DEG_PER_SEC = 60.0
 
 
+class VirtualRoom:
+    def __init__(self):
+        self.anchor = vtk.vtkMatrix4x4()
+        self.props = []
+        self.renderer = None
+
+    @staticmethod
+    def available():
+        try:
+            from VRStageLib import Props, Constants
+            return True
+        except ImportError:
+            return False
+
+    def build(self, renderer, physicalToWorld):
+        from VRStageLib import Props
+        from VRStageLib.Constants import (
+            COLUMN_COLOR, FLOOR_BASE_COLOR, FLOOR_RADIUS_M, FLOOR_THICKNESS_M,
+            OVERHEAD_LIGHT_COLOR, WALL_BASE_COLOR)
+        self.teardown()
+        floor = Props.discActor(
+            center=(0.0, FLOOR_THICKNESS_M / 2.0, 0.0),
+            radius=FLOOR_RADIUS_M, height=FLOOR_THICKNESS_M, color=FLOOR_BASE_COLOR)
+        floorGrid = Props.texturedDiscActor(
+            center=(0.0, FLOOR_THICKNESS_M + 0.001, 0.0), radius=FLOOR_RADIUS_M,
+            texture=Props.arrayToTexture(Props.floorPanelTexture(FLOOR_BASE_COLOR)),
+            ambient=0.55, diffuse=0.35)
+        walls = Props.roomActor(
+            WALL_BASE_COLOR, Props.arrayToTexture(Props.wallPanelTexture(WALL_BASE_COLOR)))
+        ceiling = Props.ceilingLightActor(COLUMN_COLOR, OVERHEAD_LIGHT_COLOR)
+        self.props = [floor, floorGrid, walls, ceiling]
+        self.reanchor(physicalToWorld)
+        for prop in self.props:
+            prop.PickableOff()
+            prop.SetUserMatrix(self.anchor)
+            renderer.AddViewProp(prop)
+        self.renderer = renderer
+
+    def reanchor(self, physicalToWorld):
+        self.anchor.DeepCopy(physicalToWorld)
+        for prop in self.props:
+            prop.Modified()
+
+    def teardown(self):
+        if self.renderer is not None:
+            for prop in self.props:
+                self.renderer.RemoveViewProp(prop)
+        self.props = []
+        self.renderer = None
+
+
 class TractVRV1(ScriptedLoadableModule):
     """
     Module for interacting with Markups Fiducials and ROI in VR within 3D Slicer.
@@ -509,6 +560,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._cutTimer.setInterval(CUT_REFRESH_MS)
         self._cutTimer.timeout.connect(self._refreshCut)
         self.profiler = FrameProfiler()
+        self.room = VirtualRoom()
+        self._roomViewWidget = None
 
         self.buttonPressCount = 0
         self.buttonReleaseCount = 0
@@ -689,6 +742,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             # vr.viewWidget().SetGestureButtonToGrip()
             print("VR works")
             self._reportPassthrough(vr)
+            self._updateRoom(vr)
 
             if resetSession:
                 self.disableSelection()
@@ -826,6 +880,46 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     print("[VR] Rotation timer started.")
 
             self._initHMDTracking()
+
+    def _updateRoom(self, vr):
+        viewNode = vr.logic().GetVirtualRealityViewNode()
+        if viewNode is not None and hasattr(viewNode, "GetPassthrough") and viewNode.GetPassthrough():
+            print("[VR] Passthrough on: virtual room hidden.")
+            return
+        if not VirtualRoom.available():
+            print("[VR] Virtual room needs the VRStage module of SlicerVirtualReality. It is not installed.")
+            return
+        viewWidget = vr.viewWidget()
+        renderWindow = viewWidget.renderWindow() if viewWidget else None
+        renderer = renderWindow.GetRenderers().GetFirstRenderer() if renderWindow else None
+        if renderer is None:
+            print("[VR] Virtual room skipped: no VR renderer.")
+            return
+        physicalToWorld = vtk.vtkMatrix4x4()
+        renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
+        self.room.build(renderer, physicalToWorld)
+        viewWidget.connect("physicalToWorldMatrixModified()", self._onPhysicalToWorldModified)
+        self._roomViewWidget = viewWidget
+        print("[VR] Virtual room shown.")
+
+    def _onPhysicalToWorldModified(self):
+        if self._roomViewWidget is None:
+            return
+        renderWindow = self._roomViewWidget.renderWindow()
+        if renderWindow is None:
+            return
+        physicalToWorld = vtk.vtkMatrix4x4()
+        renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
+        self.room.reanchor(physicalToWorld)
+
+    def _teardownRoom(self):
+        if self._roomViewWidget is not None:
+            try:
+                self._roomViewWidget.disconnect("physicalToWorldMatrixModified()", self._onPhysicalToWorldModified)
+            except Exception:
+                pass
+            self._roomViewWidget = None
+        self.room.teardown()
 
     def onPassthroughToggled(self, checked):
         if self.timeRunning:
@@ -1384,6 +1478,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
        # >>> NEW: nettoyage des observeurs VR
     def _teardownVRSensors(self):
+        self._teardownRoom()
         self._leftStickX = 0.0
         self._leftStickY = 0.0
         self._modifierHeld = False

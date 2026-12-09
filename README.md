@@ -39,7 +39,7 @@ This module is intended for trained professionals using tractography tools in a 
 1. Launch **3D Slicer**
 2. Open the **TractVRV1** module
 3. Load the fiber bundle
-4. Click on **Create cube** or **Create sphere** to create the tool used for fiber editing. Both buttons refuse to run until a fiber bundle is loaded. The slider sets the size of the active tool, from 5 to 150 mm.
+4. Click on **Create cube** or **Create sphere** to create the tool used for fiber editing. Both buttons refuse to run until a fiber bundle is loaded. The slider sets the size of the active tool, from 3 to 75 mm.
 5. Connect the VR headset and make sure that **Steam** and **SteamVR** are installed and running
 6. Start the VR environment by clicking on **Start VR**
 7. In the VR environment, the red tool follows your left controller, 20 mm in front of it. Move it to the region where fibers need to be removed. The fibers passing through it disappear.
@@ -52,8 +52,8 @@ This module is intended for trained professionals using tractography tools in a 
 | --- | --- |
 | Move and turn the left controller | Move and turn the active tool, cube or sphere |
 | Left trigger | Switch between cube and sphere. The first press creates the other tool. |
-| Left **X** | Shrink the active tool by 5 mm (min 5 mm) |
-| Left **Y** | Grow the active tool by 5 mm (max 150 mm) |
+| Left **X** | Shrink the active tool by 5 mm (min 3 mm) |
+| Left **Y** | Grow the active tool by 5 mm (max 75 mm) |
 | Right **B** | Update Fiber: remove the fibers inside the active tool |
 | Right **A** | Passthrough only: bring the fiber bundle to the centre of your view, at the same distance |
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |

@@ -15,14 +15,18 @@ import csv
 from datetime import datetime
 from qt import QWidget, QObject, QEvent, QApplication, Qt, QTimer
 import contextlib
+import faulthandler
+import tempfile
 import math
 import qt
 import numpy as np
 from vtk.util.numpy_support import vtk_to_numpy
 
 LEFT_CONTROLLER_NODE_NAME = "VirtualReality.LeftController"
-TOOL_MIN_SIZE_MM = 5
-TOOL_MAX_SIZE_MM = 150
+TOOL_MIN_SIZE_MM = 3
+TOOL_MAX_SIZE_MM = 75
+FREEZE_DUMP_AFTER_S = 5.0
+FREEZE_REARM_EVERY_S = 0.5
 TOOL_SIZE_STEP_MM = 5
 TOOL_HAND_GAP_MM = 20.0
 TOOL_START_SIZE_MM = {"cube": 10, "sphere": 20}
@@ -636,6 +640,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._appliedCut = None
         self._bundleTransformNode = None
         self._cutBundleTransform = vtk.vtkTransform()
+        self._freezeLog = None
+        self._freezeArmedAt = float("-inf")
         self._cutTimer = QTimer()
         self._cutTimer.setSingleShot(True)
         self._cutTimer.setInterval(CUT_REFRESH_MS)
@@ -736,8 +742,31 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self.interactionCount += 1
             self._pressedState[key] = False
 
+    def _armFreezeWatchdog(self):
+        if self._freezeLog is None:
+            folder = os.path.join(tempfile.gettempdir(), "Slicer")
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, f"TractVR_freeze_{datetime.now():%Y%m%d_%H%M%S}.txt")
+            self._freezeLog = open(path, "w")
+            self._freezeLog.write(f"Python stacks dumped when the VR frame loop stalls for {FREEZE_DUMP_AFTER_S:.0f} s\n")
+            self._freezeLog.flush()
+        now = time.monotonic()
+        if now - self._freezeArmedAt < FREEZE_REARM_EVERY_S:
+            return
+        self._freezeArmedAt = now
+        faulthandler.dump_traceback_later(FREEZE_DUMP_AFTER_S, file=self._freezeLog)
+
+    def _disarmFreezeWatchdog(self):
+        faulthandler.cancel_dump_traceback_later()
+        self._freezeArmedAt = float("-inf")
+        if self._freezeLog is not None:
+            self._freezeLog.close()
+            self._freezeLog = None
+
     # >>> NEW: callback mouvement HMD (intègre translation & rotation)
+
     def _onHMDTransformModified(self, caller, event):
+        self._armFreezeWatchdog()
         with self.profiler.timed("Headset tracking"):
             self._trackHMDPose(caller)
         if self._tablePending and isinstance(caller, slicer.vtkMRMLTransformNode):
@@ -1593,7 +1622,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.activeTool is None:
             print("[VR][tool] X/Y: create the cube or the sphere first.")
             return
-        if self._setActiveToolSize(self.activeTool.size + delta):
+        size = self.activeTool.size
+        if delta > 0:
+            target = (size // TOOL_SIZE_STEP_MM + 1) * TOOL_SIZE_STEP_MM
+        else:
+            target = ((size - 1) // TOOL_SIZE_STEP_MM) * TOOL_SIZE_STEP_MM
+        if self._setActiveToolSize(target):
             self._syncSizeSlider()
         print(f"[VR][tool] {self.activeTool.kind} size {self.activeTool.size} mm")
 
@@ -1644,6 +1678,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
        # >>> NEW: nettoyage des observeurs VR
     def _teardownVRSensors(self):
+        self._disarmFreezeWatchdog()
         self._teardownRoom()
         self._leftStickX = 0.0
         self._leftStickY = 0.0

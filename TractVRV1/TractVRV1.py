@@ -78,7 +78,7 @@ def _transformPoint(matrix, point):
     return matrix.MultiplyPoint((point[0], point[1], point[2], 1.0))[:3]
 
 
-def _tablePlacement(physicalToWorld, headWorld, pivotWorld, bundleRadiusWorld):
+def _stagePlacement(physicalToWorld, headWorld, pivotWorld, bundleRadiusWorld):
     worldToPhysical = vtk.vtkMatrix4x4()
     vtk.vtkMatrix4x4.Invert(physicalToWorld, worldToPhysical)
     headPos = [headWorld.GetElement(r, 3) for r in range(3)]
@@ -89,20 +89,22 @@ def _tablePlacement(physicalToWorld, headWorld, pivotWorld, bundleRadiusWorld):
     if _norm(forwardPhysical) < 1e-6:
         forwardPhysical = [0.0, 0.0, -1.0]
     forwardPhysical = _normalize(forwardPhysical)
-    tableTop = (
-        headPhysical[0] + forwardPhysical[0] * TABLE_DISTANCE_M,
-        headPhysical[1] - TABLE_BELOW_HEAD_M,
-        headPhysical[2] + forwardPhysical[2] * TABLE_DISTANCE_M)
+    stage = vtk.vtkTransform()
+    stage.Translate(headPhysical[0], 0.0, headPhysical[2])
+    stage.RotateY(math.degrees(math.atan2(-forwardPhysical[0], -forwardPhysical[2])))
+    tableLocal = (0.0, headPhysical[1] - TABLE_BELOW_HEAD_M, -TABLE_DISTANCE_M)
+    stageMatrix = vtk.vtkMatrix4x4()
+    stageMatrix.DeepCopy(stage.GetMatrix())
     if pivotWorld is None:
-        return tableTop, None
+        return stageMatrix, tableLocal, None
     worldPerMeter = _norm([physicalToWorld.GetElement(r, 0) for r in range(3)])
-    target = (tableTop[0], tableTop[1] + bundleRadiusWorld / worldPerMeter + BUNDLE_CLEARANCE_M, tableTop[2])
-    targetWorld = _transformPoint(physicalToWorld, target)
+    targetLocal = (0.0, tableLocal[1] + bundleRadiusWorld / worldPerMeter + BUNDLE_CLEARANCE_M, tableLocal[2])
+    targetWorld = _transformPoint(physicalToWorld, _transformPoint(stageMatrix, targetLocal))
     shift = vtk.vtkTransform()
     shift.Translate(*[p - t for p, t in zip(pivotWorld, targetWorld)])
     placed = vtk.vtkMatrix4x4()
     vtk.vtkMatrix4x4.Multiply4x4(shift.GetMatrix(), physicalToWorld, placed)
-    return tableTop, placed
+    return stageMatrix, tableLocal, placed
 
 
 def _clampToolSize(size):
@@ -310,7 +312,8 @@ class VirtualRoom:
     def __init__(self):
         self.anchor = vtk.vtkMatrix4x4()
         self.tableAnchor = vtk.vtkMatrix4x4()
-        self.tableTop = None
+        self.stage = vtk.vtkMatrix4x4()
+        self.tableLocal = None
         self.props = []
         self.tableProps = []
         self.renderer = None
@@ -323,7 +326,7 @@ class VirtualRoom:
         except ImportError:
             return False
 
-    def build(self, renderer, physicalToWorld):
+    def build(self, renderer, physicalToWorld, stage):
         from VRStageLib import Props
         from VRStageLib.Constants import (
             COLUMN_COLOR, FLOOR_BASE_COLOR, FLOOR_RADIUS_M, FLOOR_THICKNESS_M,
@@ -339,13 +342,14 @@ class VirtualRoom:
             WALL_BASE_COLOR, Props.arrayToTexture(Props.wallPanelTexture(WALL_BASE_COLOR)))
         ceiling = Props.ceilingLightActor(COLUMN_COLOR, OVERHEAD_LIGHT_COLOR)
         self.props = [floor, floorGrid, walls, ceiling]
+        self.stage.DeepCopy(stage)
         self.reanchor(physicalToWorld)
         self._addProps(renderer, self.props, self.anchor)
 
-    def buildTable(self, renderer, physicalToWorld, tableTop):
+    def buildTable(self, renderer, physicalToWorld, tableLocal):
         from VRStageLib import Props
         from VRStageLib.Constants import COLUMN_COLOR, RIM_BAND_COLOR, TABLE_RING_COLOR
-        self.tableTop = tableTop
+        self.tableLocal = tableLocal
         top = Props.discActor(
             center=(0.0, -TABLE_TOP_THICKNESS_M / 2.0, 0.0),
             radius=TABLE_RADIUS_M, height=TABLE_TOP_THICKNESS_M, color=TABLE_RING_COLOR)
@@ -367,11 +371,11 @@ class VirtualRoom:
         self.renderer = renderer
 
     def reanchor(self, physicalToWorld):
-        self.anchor.DeepCopy(physicalToWorld)
-        if self.tableTop is not None:
+        vtk.vtkMatrix4x4.Multiply4x4(physicalToWorld, self.stage, self.anchor)
+        if self.tableLocal is not None:
             offset = vtk.vtkTransform()
-            offset.Translate(*self.tableTop)
-            vtk.vtkMatrix4x4.Multiply4x4(physicalToWorld, offset.GetMatrix(), self.tableAnchor)
+            offset.Translate(*self.tableLocal)
+            vtk.vtkMatrix4x4.Multiply4x4(self.anchor, offset.GetMatrix(), self.tableAnchor)
         for prop in self.props + self.tableProps:
             prop.Modified()
 
@@ -381,7 +385,8 @@ class VirtualRoom:
                 self.renderer.RemoveViewProp(prop)
         self.props = []
         self.tableProps = []
-        self.tableTop = None
+        self.tableLocal = None
+        self.stage.Identity()
         self.renderer = None
 
 
@@ -970,10 +975,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._roomViewWidget = viewWidget
         self._tablePending = True
         self._tableMode = True
-        physicalToWorld = vtk.vtkMatrix4x4()
-        renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
-        self.room.build(renderer, physicalToWorld)
-        print("[VR] Virtual room shown.")
 
     def _placeTable(self, headNode):
         self._tablePending = False
@@ -990,15 +991,20 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if pivot is not None:
             b = self.fbn.GetPolyData().GetBounds()
             radius = _norm([b[1] - b[0], b[3] - b[2], b[5] - b[4]]) / 2.0
-        tableTop, placed = _tablePlacement(physicalToWorld, headWorld, pivot, radius)
+        stage, tableLocal, placed = _stagePlacement(physicalToWorld, headWorld, pivot, radius)
         if placed is not None:
             physicalToWorld = placed
-        self.room.buildTable(renderer, physicalToWorld, tableTop)
+        self.room.build(renderer, physicalToWorld, stage)
+        self.room.buildTable(renderer, physicalToWorld, tableLocal)
         if placed is not None:
-            renderWindow.SetPhysicalToWorldMatrix(placed)
-            print("[VR] Table placed in front of you, fiber bundle set above it.")
+            self._setPhysicalToWorld(renderWindow, placed)
+            print("[VR] Room and table placed around you, fiber bundle set above the table.")
         else:
-            print("[VR] Table placed in front of you. No fiber bundle to set on it.")
+            print("[VR] Room and table placed around you. No fiber bundle to set on the table.")
+
+    def _setPhysicalToWorld(self, renderWindow, matrix):
+        renderWindow.SetPhysicalToWorldMatrix(matrix)
+        self.room.reanchor(matrix)
 
     def _onPhysicalToWorldModified(self):
         if self._roomViewWidget is None:
@@ -1192,7 +1198,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         renderWindow.GetPhysicalToWorldMatrix(currentMatrix)
         newMatrix = vtk.vtkMatrix4x4()
         vtk.vtkMatrix4x4.Multiply4x4(shift.GetMatrix(), currentMatrix, newMatrix)
-        renderWindow.SetPhysicalToWorldMatrix(newMatrix)
+        self._setPhysicalToWorld(renderWindow, newMatrix)
         print(f"[VR] 'A': fiber bundle centred in view at {distance:.0f} mm.")
 
     # Layer 1 Menu3DEvent handler (Slicer 5.12.0): aborts the menu and calls onSaveFiber().
@@ -1381,7 +1387,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         renderWindow.GetPhysicalToWorldMatrix(currentMatrix)
         newMatrix = vtk.vtkMatrix4x4()
         vtk.vtkMatrix4x4.Multiply4x4(orbit.GetMatrix(), currentMatrix, newMatrix)
-        renderWindow.SetPhysicalToWorldMatrix(newMatrix)
+        self._setPhysicalToWorld(renderWindow, newMatrix)
 
     def disableSelection(self):
         nodeClasses = ("vtkMRMLScalarVolumeNode", "vtkMRMLFiberBundleNode", "vtkMRMLSegmentationNode")

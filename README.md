@@ -94,7 +94,7 @@ With passthrough off, TractVR places you in a 6 m virtual room with a floor grid
 
 On the first headset pose after **Start VR**, the room appears centred on you and facing where you look. A table stands at the same spot in the room every time: 60 cm in front of you and 60 cm below your eyes. The fiber bundle is centred 5 cm above it. The left stick turns the bundle in place above the table, and the room and the table do not move. To move the table, stand where you want to work and click **Start VR** again. In passthrough mode there is no room or table, and right A recentres the bundle instead.
 
-The walls wear the Tiles 0099 marble texture and the floor wears the Wood 0057 hexagon texture, both from [TextureCan](https://www.texturecan.com) under CC0. Each repeats every metre. Walking out of the room hides the wall nearest to you, so you can look back in. To change a texture, put its colour JPEG in `TractVRV1/Resources/Textures` and set `WALL_TEXTURE_FILE` or `FLOOR_TEXTURE_FILE` in `TractVRV1.py`.
+The walls wear the Tiles 0099 marble texture and the floor wears the Wood 0057 hexagon texture, both from [TextureCan](https://www.texturecan.com) under CC0. The wall pattern repeats every 2 m and the floor pattern every metre. Walking out of the room hides the wall nearest to you, so you can look back in. To change a texture, put its colour JPEG in `TractVRV1/Resources/Textures` and set `WALL_TEXTURE_FILE` or `FLOOR_TEXTURE_FILE` in `TractVRV1.py`.
 
 ## Passthrough (mixed reality)
 Passthrough shows the fiber bundle and the cube over the real room. It needs a Meta Quest 3 on Quest Link, a Meta developer account and the passthrough settings of the Meta Quest Link PC app.

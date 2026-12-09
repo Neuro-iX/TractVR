@@ -44,7 +44,6 @@ TABLE_BELOW_HEAD_M = 0.6
 TABLE_RADIUS_M = 0.3
 TABLE_TOP_THICKNESS_M = 0.04
 TABLE_COLUMN_RADIUS_M = 0.06
-TABLE_COLUMN_LENGTH_M = 1.5
 BUNDLE_CLEARANCE_M = 0.05
 
 
@@ -82,7 +81,7 @@ def _dot(a, b):
 TEXTURE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Resources", "Textures")
 WALL_TEXTURE_FILE = "tiles_0099_color_1k.jpg"
 FLOOR_TEXTURE_FILE = "wood_0057_color_1k.jpg"
-WALL_TEXTURE_TILE_M = 1.0
+WALL_TEXTURE_TILE_M = 2.0
 FLOOR_TEXTURE_TILE_M = 1.0
 
 
@@ -383,6 +382,7 @@ class VirtualRoom:
         self.anchor = vtk.vtkMatrix4x4()
         self.tableAnchor = vtk.vtkMatrix4x4()
         self.stage = vtk.vtkMatrix4x4()
+        self.appliedPhysicalToWorld = vtk.vtkMatrix4x4()
         self.tableLocal = None
         self.props = []
         self.tableProps = []
@@ -415,9 +415,10 @@ class VirtualRoom:
         rim = Props.annulusActor(
             center=(0.0, 0.0035, 0.0), innerRadius=TABLE_RADIUS_M * 0.92,
             outerRadius=TABLE_RADIUS_M, height=0.005, color=RIM_BAND_COLOR)
+        columnLength = max(tableLocal[1] - TABLE_TOP_THICKNESS_M / 2.0, TABLE_TOP_THICKNESS_M)
         column = Props.discActor(
-            center=(0.0, -TABLE_TOP_THICKNESS_M / 2.0 - TABLE_COLUMN_LENGTH_M / 2.0, 0.0),
-            radius=TABLE_COLUMN_RADIUS_M, height=TABLE_COLUMN_LENGTH_M, color=COLUMN_COLOR)
+            center=(0.0, -TABLE_TOP_THICKNESS_M / 2.0 - columnLength / 2.0, 0.0),
+            radius=TABLE_COLUMN_RADIUS_M, height=columnLength, color=COLUMN_COLOR)
         self.tableProps = [top, rim, column]
         self.reanchor(physicalToWorld)
         self._addProps(renderer, self.tableProps, self.tableAnchor)
@@ -429,7 +430,13 @@ class VirtualRoom:
             renderer.AddViewProp(prop)
         self.renderer = renderer
 
+    def followIfMoved(self, physicalToWorld):
+        applied = self.appliedPhysicalToWorld
+        if any(applied.GetElement(r, c) != physicalToWorld.GetElement(r, c) for r in range(4) for c in range(4)):
+            self.reanchor(physicalToWorld)
+
     def reanchor(self, physicalToWorld):
+        self.appliedPhysicalToWorld.DeepCopy(physicalToWorld)
         vtk.vtkMatrix4x4.Multiply4x4(physicalToWorld, self.stage, self.anchor)
         if self.tableLocal is not None:
             offset = vtk.vtkTransform()
@@ -696,6 +703,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.profiler = FrameProfiler()
         self.room = VirtualRoom()
         self._roomViewWidget = None
+        self._roomRenderObserver = None
+        self._roomPhysicalToWorld = vtk.vtkMatrix4x4()
         self._tableMode = False
         self._tablePending = False
 
@@ -1057,7 +1066,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if viewNode is not None and hasattr(viewNode, "GetPassthrough") and viewNode.GetPassthrough():
             print("[VR] Passthrough on: no virtual room or table. A recentres the bundle.")
             return
-        viewWidget.connect("physicalToWorldMatrixModified()", self._onPhysicalToWorldModified)
+        self._roomRenderObserver = (renderer, renderer.AddObserver(vtk.vtkCommand.StartEvent, self._onRoomRenderStart))
         self._roomViewWidget = viewWidget
         self._tablePending = True
         self._tableMode = True
@@ -1092,23 +1101,19 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         renderWindow.SetPhysicalToWorldMatrix(matrix)
         self.room.reanchor(matrix)
 
-    def _onPhysicalToWorldModified(self):
-        if self._roomViewWidget is None:
+    def _onRoomRenderStart(self, caller, event):
+        renderWindow = self._roomViewWidget.renderWindow() if self._roomViewWidget else None
+        if renderWindow is None or not self.room.props:
             return
-        renderWindow = self._roomViewWidget.renderWindow()
-        if renderWindow is None:
-            return
-        physicalToWorld = vtk.vtkMatrix4x4()
-        renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
-        self.room.reanchor(physicalToWorld)
+        renderWindow.GetPhysicalToWorldMatrix(self._roomPhysicalToWorld)
+        self.room.followIfMoved(self._roomPhysicalToWorld)
 
     def _teardownRoom(self):
-        if self._roomViewWidget is not None:
-            try:
-                self._roomViewWidget.disconnect("physicalToWorldMatrixModified()", self._onPhysicalToWorldModified)
-            except Exception:
-                pass
-            self._roomViewWidget = None
+        if self._roomRenderObserver is not None:
+            renderer, tag = self._roomRenderObserver
+            renderer.RemoveObserver(tag)
+            self._roomRenderObserver = None
+        self._roomViewWidget = None
         self._tablePending = False
         self._tableMode = False
         self.room.teardown()

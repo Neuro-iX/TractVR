@@ -17,8 +17,16 @@ from qt import QWidget, QObject, QEvent, QApplication, Qt, QTimer
 import math
 import qt
 
-CUBE_GRAB_MARGIN_MM = 30.0
-RIGHT_CONTROLLER_NODE_NAME = "VirtualReality.RightController"
+LEFT_CONTROLLER_NODE_NAME = "VirtualReality.LeftController"
+TOOL_MIN_SIZE_MM = 5
+TOOL_MAX_SIZE_MM = 150
+TOOL_SIZE_STEP_MM = 5
+TOOL_HAND_GAP_MM = 20.0
+TOOL_START_SIZE_MM = {"cube": 10, "sphere": 20}
+TOOL_START_POSITION = (30.0, 40.0, 50.0)
+TOOL_COLOR = (1.0, 0.0, 0.0)
+TOOL_OPACITY = 0.3
+CUBE_MOVE_COUNT_MIN_MM = 0.5
 
 
 #
@@ -51,6 +59,77 @@ def _cross(a, b):
 
 def _dot(a, b):
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+def _clampToolSize(size):
+    return max(TOOL_MIN_SIZE_MM, min(TOOL_MAX_SIZE_MM, int(round(size))))
+
+
+class CuttingTool:
+    def __init__(self, kind):
+        self.kind = kind
+        self.size = TOOL_START_SIZE_MM[kind]
+        name = "VR_Cube" if kind == "cube" else "VR_Sphere"
+        if kind == "cube":
+            self.source = vtk.vtkCubeSource()
+            self.implicit = vtk.vtkBox()
+        else:
+            self.source = vtk.vtkSphereSource()
+            self.source.SetThetaResolution(32)
+            self.source.SetPhiResolution(32)
+            self.implicit = vtk.vtkSphere()
+        self.modelNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLModelNode", name)
+        self.displayNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLModelDisplayNode")
+        self.displayNode.SetColor(*TOOL_COLOR)
+        self.displayNode.SetOpacity(TOOL_OPACITY)
+        self.displayNode.SetVisibility3D(True)
+        self.modelNode.SetAndObserveDisplayNodeID(self.displayNode.GetID())
+        self.transformNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLLinearTransformNode", name + "_Center")
+        self.modelNode.SetAndObserveTransformNodeID(self.transformNode.GetID())
+        self.setCenter(TOOL_START_POSITION)
+        self.applyGeometry()
+
+    def center(self):
+        m = vtk.vtkMatrix4x4()
+        self.transformNode.GetMatrixTransformToParent(m)
+        return (m.GetElement(0, 3), m.GetElement(1, 3), m.GetElement(2, 3))
+
+    def setCenter(self, center):
+        m = vtk.vtkMatrix4x4()
+        self.transformNode.GetMatrixTransformToParent(m)
+        if max(abs(m.GetElement(i, 3) - center[i]) for i in range(3)) < 0.01:
+            return
+        for i in range(3):
+            m.SetElement(i, 3, center[i])
+        self.transformNode.SetMatrixTransformToParent(m)
+
+    def applyGeometry(self):
+        if self.kind == "cube":
+            self.source.SetXLength(self.size)
+            self.source.SetYLength(self.size)
+            self.source.SetZLength(self.size)
+        else:
+            self.source.SetRadius(self.size / 2.0)
+        self.source.Update()
+        self.modelNode.SetAndObservePolyData(self.source.GetOutput())
+        self.updateImplicit()
+
+    def updateImplicit(self):
+        c = self.center()
+        half = self.size / 2.0
+        if self.kind == "cube":
+            self.implicit.SetBounds(c[0] - half, c[0] + half, c[1] - half, c[1] + half, c[2] - half, c[2] + half)
+        else:
+            self.implicit.SetCenter(c)
+            self.implicit.SetRadius(half)
+
+    def setVisible(self, visible):
+        self.displayNode.SetVisibility(visible)
+
+    def flash(self, durationMs=200):
+        displayNode = self.displayNode
+        displayNode.SetColor(1, 1, 1)
+        QTimer.singleShot(durationMs, lambda: displayNode.SetColor(*TOOL_COLOR))
+
 
 # VR turntable rotation tuning (degrees/sec at full stick deflection)
 VR_STICK_DEADZONE = 0.15
@@ -146,7 +225,8 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.ui.startVR.clicked.connect(self.logic.onStartVR)
         self.ui.passthroughCheckBox.toggled.connect(self.logic.onPassthroughToggled)
         self.ui.cubeButton.clicked.connect(self.logic.onCubeCreate)
-        self.ui.sizeCube.valueChanged.connect(self.logic.onCubeSizeChanged)
+        self.ui.sphereButton.clicked.connect(self.logic.onSphereCreate)
+        self.ui.sizeCube.valueChanged.connect(self.logic.onToolSizeChanged)
         self.ui.saveFiber.clicked.connect(self.logic.onSaveFiber)
         self.ui.saveFiber.enabled = False
         self.ui.endTask.clicked.connect(self.logic.onEndTask)
@@ -284,10 +364,15 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._lastRotationTickTime = None
         self._rotationTimer = None  # 5.12.0 fallback: QTimer continuous tick
         self._propGrabSuppressTag = None
-        self._grabControllerNode = None
-        self._grabControllerObserverId = None
-        self._grabStartController = None
-        self._grabStartCube = None
+        self._leftControllerNode = None
+        self._leftButtonDown = {}
+
+        self.fbn = None
+        self.efr = None
+        self.implicitBool = None
+        self.tools = {}
+        self.activeTool = None
+        self._cubeCountedCenter = None
 
         self.buttonPressCount = 0
         self.buttonReleaseCount = 0
@@ -530,6 +615,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 )
                 self._buttonObserversIds.append(self._menuSuppressObserverTag)
 
+                self._propGrabSuppressTag = self.vrInteractor.AddObserver(
+                    vtk.vtkCommand.PositionProp3DEvent, self._onSuppressPropGrab, highPriority
+                )
+                self._buttonObserversIds.append(self._propGrabSuppressTag)
+
                 # Layer 2: per-control events (Slicer 5.12.3+ only).
                 try:
                     import vtkSlicerVirtualRealityModuleMRMLDisplayableManagerPython as vtkSlicerVRMRMLDM
@@ -569,11 +659,17 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     )
                     self._buttonObserversIds.append(self._rotationModifierObserverTag)
 
+                    for eventId, handler in (
+                        (ControllerEvents.LeftButton1ClickEvent, self._onShrinkToolEvent),
+                        (ControllerEvents.LeftButton2ClickEvent, self._onGrowToolEvent),
+                        (ControllerEvents.LeftTriggerClickEvent, self._onSwitchToolEvent),
+                    ):
+                        self._buttonObserversIds.append(self.vrInteractor.AddObserver(eventId, handler, highPriority))
+
                     print("[VR] Per-control OpenXR events registered (Slicer 5.12.3+).")
                     activeViewNode = vr.logic().GetVirtualRealityViewNode()
                     if activeViewNode is not None and self._runningXRBackend(vr, activeViewNode) == activeViewNode.OpenXR:
                         self._logControllerEvents(ControllerEvents)
-                        self._setupOpenXRCubeGrab(ControllerEvents)
                 except Exception as e:
                     print(f"[VR] Per-control events unavailable, falling back to Move3DEvent + QTimer (Slicer 5.12.0): {e}")
                     # Slicer 5.12.0: per-control events absent.
@@ -587,9 +683,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     )
                     self._rotationTimer = QTimer()
                     self._rotationTimer.setInterval(11)  # ~90 Hz
-                    self._rotationTimer.timeout.connect(
-                        lambda: self._applyTurntableRotation(self._leftStickX, self._leftStickY)
-                    )
+                    self._rotationTimer.timeout.connect(self._onLeftControllerMoveEvent)
                     self._rotationTimer.start()
                     print("[VR] Rotation timer started.")
 
@@ -645,72 +739,31 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     self.vrInteractor.AddObserver(getattr(ControllerEvents, name), logControlEvent, 200.0))
         print("[VR][controls] Logging controller events on OpenXR.")
 
-    def _setupOpenXRCubeGrab(self, ControllerEvents):
-        self._propGrabSuppressTag = self.vrInteractor.AddObserver(
-            vtk.vtkCommand.PositionProp3DEvent, self._onSuppressPropGrab, 100.0)
-        self._buttonObserversIds.append(self._propGrabSuppressTag)
-        self._buttonObserversIds.append(self.vrInteractor.AddObserver(
-            ControllerEvents.RightGripClickEvent, self._onRightGripEvent, 100.0))
-        print(f"[VR][grab] Right grip grabs the cube within {CUBE_GRAB_MARGIN_MM:.0f} mm of its faces.")
-
     def _onSuppressPropGrab(self, caller, event):
         caller.GetCommand(self._propGrabSuppressTag).AbortFlagOn()
 
+    def _isButtonPress(self, key, calldata):
+        ed = vtk.vtkEventDataDevice3D.SafeDownCast(calldata) if calldata is not None else None
+        if ed is not None:
+            return ed.GetAction() == vtk.vtkEventDataAction.Press
+        down = not self._leftButtonDown.get(key, False)
+        self._leftButtonDown[key] = down
+        return down
+
     @vtk.calldata_type(vtk.VTK_OBJECT)
-    def _onRightGripEvent(self, caller, event, calldata):
-        ed = vtk.vtkEventDataDevice3D.SafeDownCast(calldata)
-        if not ed:
-            return
-        if ed.GetAction() == vtk.vtkEventDataAction.Press:
-            self._startCubeGrab()
-        elif ed.GetAction() == vtk.vtkEventDataAction.Release:
-            self._endCubeGrab()
+    def _onShrinkToolEvent(self, caller, event, calldata):
+        if self._isButtonPress("x", calldata) and not self._aButtonDown:
+            self._resizeActiveTool(-TOOL_SIZE_STEP_MM)
 
-    def _worldPosition(self, transformNode):
-        m = vtk.vtkMatrix4x4()
-        transformNode.GetMatrixTransformToWorld(m)
-        return [m.GetElement(0, 3), m.GetElement(1, 3), m.GetElement(2, 3)]
+    @vtk.calldata_type(vtk.VTK_OBJECT)
+    def _onGrowToolEvent(self, caller, event, calldata):
+        if self._isButtonPress("y", calldata):
+            self._resizeActiveTool(TOOL_SIZE_STEP_MM)
 
-    def _startCubeGrab(self):
-        self._endCubeGrab()
-        if getattr(self, "t", None) is None:
-            print("[VR][grab] No cube to grab (use 'Create Cube' first).")
-            return
-        controllerNode = slicer.mrmlScene.GetFirstNodeByName(RIGHT_CONTROLLER_NODE_NAME)
-        if controllerNode is None:
-            print(f"[VR][grab] {RIGHT_CONTROLLER_NODE_NAME} transform not found, cannot grab.")
-            return
-        controller = self._worldPosition(controllerNode)
-        cube = self._worldPosition(self.t)
-        gap = max(abs(c - k) for c, k in zip(controller, cube)) - self.currentCubeSize / 2.0
-        if gap > CUBE_GRAB_MARGIN_MM:
-            print(f"[VR][grab] Missed: hand is {gap:.0f} mm outside the cube "
-                  f"(hand {[round(v) for v in controller]}, cube {[round(v) for v in cube]}).")
-            return
-        print(f"[VR][grab] Grabbed the cube ({max(gap, 0):.0f} mm outside its faces).")
-        self._grabControllerNode = controllerNode
-        self._grabStartController = controller
-        self._grabStartCube = cube
-        self._grabControllerObserverId = controllerNode.AddObserver(
-            slicer.vtkMRMLTransformNode.TransformModifiedEvent, self._onGrabControllerMoved)
-
-    def _onGrabControllerMoved(self, caller, event):
-        if self._grabStartController is None or getattr(self, "t", None) is None:
-            return
-        controller = self._worldPosition(caller)
-        mat = vtk.vtkMatrix4x4()
-        self.t.GetMatrixTransformToParent(mat)
-        for i in range(3):
-            mat.SetElement(i, 3, self._grabStartCube[i] + controller[i] - self._grabStartController[i])
-        self.t.SetMatrixTransformToParent(mat)
-
-    def _endCubeGrab(self):
-        if self._grabControllerNode is not None and self._grabControllerObserverId is not None:
-            self._grabControllerNode.RemoveObserver(self._grabControllerObserverId)
-        self._grabControllerNode = None
-        self._grabControllerObserverId = None
-        self._grabStartController = None
-        self._grabStartCube = None
+    @vtk.calldata_type(vtk.VTK_OBJECT)
+    def _onSwitchToolEvent(self, caller, event, calldata):
+        if self._isButtonPress("trigger", calldata):
+            self._switchTool()
 
     def _runningXRBackend(self, vr, viewNode):
         viewWidget = vr.viewWidget()
@@ -784,10 +837,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _onUpdateFiberButtonEvent(self, caller, event):
         if not self._bButtonDown:
             self._bButtonDown = True
-            if hasattr(self, "efr"):
+            if self.efr is not None:
                 self.onSaveFiber()
             else:
-                print("[VR] 'B' pressed but no fiber bundle/ROI exists yet (use 'Create Cube' first).")
+                print("[VR] 'B' pressed but no cutting tool exists yet (use 'Create cube' or 'Create sphere' first).")
         else:
             self._bButtonDown = False  # release
 
@@ -829,10 +882,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         ed = vtk.vtkEventDataDevice3D.SafeDownCast(calldata)
         if not ed or ed.GetAction() != vtk.vtkEventDataAction.Press:
             return
-        if hasattr(self, "efr"):
+        if self.efr is not None:
             self.onSaveFiber()
         else:
-            print("[VR] 'B' pressed but no fiber bundle/ROI exists yet (use 'Create Cube' first).")
+            print("[VR] 'B' pressed but no cutting tool exists yet (use 'Create cube' or 'Create sphere' first).")
 
     # >>> NEW: stick gauche (left_thumbstick) -> met a jour la position memorisee du stick. Cet
     # evenement ne se declenche que lorsque la valeur change (pas a chaque frame), donc on ne
@@ -859,8 +912,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     # pour rejouer la rotation en continu a partir de la derniere position memorisee du stick.
     # No @vtk.calldata_type decorator: LeftAimPoseEvent calldata type varies by SlicerVR build
     # and the decorator silently suppresses the callback when the type doesn't match VTK_OBJECT.
-    def _onLeftControllerMoveEvent(self, caller, event):
+    def _onLeftControllerMoveEvent(self, caller=None, event=None):
         self._applyTurntableRotation(self._leftStickX, self._leftStickY)
+        self._followLeftController()
 
     # >>> NEW: grip gauche (left_grip_click) -> modificateur de mode de rotation (roulis)
     @vtk.calldata_type(vtk.VTK_OBJECT)
@@ -902,7 +956,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _getFiberPivotWorld(self):
         if self._fiberPivotWorld is not None:
             return self._fiberPivotWorld
-        fbn = getattr(self, "fbn", None)
+        fbn = self.fbn
         if fbn is None:
             return None
         polyData = fbn.GetPolyData()
@@ -1009,132 +1063,141 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 node.SetSelectable(0)
 
     def onCubeCreate(self):
+        self._createTool("cube")
+
+    def onSphereCreate(self):
+        self._createTool("sphere")
+
+    def _createTool(self, kind):
+        if kind in self.tools:
+            self._activateTool(kind)
+            return
         fiberBundle = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLFiberBundleNode")
         if fiberBundle is None:
-            slicer.util.warningDisplay("Load a fiber bundle before clicking Create Cube.")
+            slicer.util.warningDisplay(f"Load a fiber bundle before clicking Create {kind}.")
             return
-        self.currentCubeSize = 10
-        # Create cube
-        self.cubeSource = vtk.vtkCubeSource()
-        self.cubeSource.SetXLength(10)
-        self.cubeSource.SetYLength(10)
-        self.cubeSource.SetZLength(10)
-        self.cubeSource.Update()
+        self._ensureFiberFilter(fiberBundle)
+        tool = CuttingTool(kind)
+        tool.setVisible(False)
+        tool.transformNode.AddObserver(
+            slicer.vtkMRMLTransformNode.TransformModifiedEvent,
+            lambda caller, event, tool=tool: self._onToolMoved(tool)
+        )
+        self.tools[kind] = tool
+        print(f"[VR][tool] {kind} created")
+        self._activateTool(kind)
+        self._updateToolButtons()
 
-        # Add model to scene
-        self.modelNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLModelNode", "VR_Cube")
-        self.modelNode.SetAndObservePolyData(self.cubeSource.GetOutput())
-        modelDisplayNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLModelDisplayNode")
-        modelDisplayNode.SetColor(1, 0, 0)  # rouge
-        modelDisplayNode.SetOpacity(0.3)
-        modelDisplayNode.SetVisibility3D(True)
-        self.modelNode.SetAndObserveDisplayNodeID(modelDisplayNode.GetID())
-        self.cubeDisplayNode = modelDisplayNode  # >>> NEW: pour le flash blanc sur Update Fiber
-        print("cube create")
-
-        # create transform
-        self.t  = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLLinearTransformNode", "center")
-        mat = vtk.vtkMatrix4x4()
-        mat.Identity()
-        mat.SetElement(0, 3, 30)  # X
-        mat.SetElement(1, 3, 40)  # Y
-        mat.SetElement(2, 3, 50)  # Z
-        self.t .SetMatrixTransformToParent(mat)
-        self.modelNode.SetAndObserveTransformNodeID(self.t .GetID())
-
-        # Get the fiber bundle node
+    def _ensureFiberFilter(self, fiberBundle):
+        if self.efr is not None and self.fbn is fiberBundle:
+            return
         self.fbn = fiberBundle
-        self.efr = self.fbn.GetExtractFromROI()
-
-        # Create implicit box
-        self.boxFunc = vtk.vtkBox()
-        self._updateBoxBounds()
-
         self.implicitBool = vtk.vtkImplicitBoolean()
-        self.implicitBool.SetOperationTypeToIntersection()
-        self.implicitBool.AddFunction(self.boxFunc)
+        self.implicitBool.SetOperationTypeToUnion()
+        self.efr = self.fbn.GetExtractFromROI()
+        self._configureFiberFilter()
+        self.fbn.SetSelectWithMarkups(True)
 
-        # Assign to ExtractFromROI
+    def _configureFiberFilter(self):
         self.efr.SetImplicitFunction(self.implicitBool)
-
-        # négative selection
         self.efr.SetExtractInside(False)
         self.efr.SetExtractBoundaryCells(False)
-
-        self.efr.Modified()
-        self.fbn.SetSelectWithMarkups(True)
-        self.efr.Update()
-
-        self.t.AddObserver(
-            slicer.vtkMRMLTransformNode.TransformModifiedEvent,
-            self.onTransformModified
-        )
-
-        # self.fbn.AddObserver(
-        #     vtk.vtkCommand.ModifiedEvent,
-        #     lambda caller, evt: slicer.util.infoDisplay(
-        #         f"{caller.GetFilteredPolyData().GetNumberOfLines()} remaining fibers"
-        #     )
-        # )
-
-        self.ui.cubeButton.enabled = False
-        self.ui.saveFiber.enabled = True
-    
-    def onTransformModified(self,caller, event):
-        self.cubeMoveCount += 1
-        mat = vtk.vtkMatrix4x4()
-        caller.GetMatrixTransformToParent(mat)
-        center = [mat.GetElement(0, 3), mat.GetElement(1, 3), mat.GetElement(2, 3)]
-
-        halfSize = self.currentCubeSize / 2.0
-
-        self.boxFunc.SetBounds(
-            center[0] - halfSize, center[0] + halfSize,
-            center[1] - halfSize, center[1] + halfSize,
-            center[2] - halfSize, center[2] + halfSize,
-        )
         self.efr.Modified()
 
-
-    def _updateBoxBounds(self):
-        mat = vtk.vtkMatrix4x4()
-        self.t.GetMatrixTransformToParent(mat)
-        halfSize = self.currentCubeSize / 2.0
-
-        center = [mat.GetElement(0, 3), mat.GetElement(1, 3), mat.GetElement(2, 3)]
-
-        self.boxFunc.SetBounds(
-            center[0] - halfSize, center[0] + halfSize,
-            center[1] - halfSize, center[1] + halfSize,
-            center[2] - halfSize, center[2] + halfSize,
-        )
-
-    def onCubeSizeChanged(self, value):
-        self.currentCubeSize = value
-        self.cubeSource.SetXLength(value)
-        self.cubeSource.SetYLength(value)
-        self.cubeSource.SetZLength(value)
-        self.cubeSource.Update()
-
-        # update the model node
-        self.modelNode.SetAndObservePolyData(self.cubeSource.GetOutput())
-        self._updateBoxBounds()
+    def _activateTool(self, kind):
+        tool = self.tools[kind]
+        previous = self.activeTool
+        if previous is not tool:
+            if previous is not None:
+                previous.setVisible(False)
+                self.implicitBool.RemoveFunction(previous.implicit)
+            self.implicitBool.AddFunction(tool.implicit)
+            tool.setVisible(True)
+            self.activeTool = tool
+        self._followLeftController()
+        self._syncSizeSlider()
         self.efr.Modified()
+        print(f"[VR][tool] {kind} active, {tool.size} mm")
 
-
-    # >>> NEW: flash bref (blanc) du cube ROI pour confirmer visuellement l'action Update Fiber
-    def _flashCubeWhite(self, durationMs=200):
-        displayNode = getattr(self, "cubeDisplayNode", None)
-        if displayNode is None:
+    def _switchTool(self):
+        if self.activeTool is None:
+            print("[VR][tool] Left trigger: create the cube or the sphere first.")
             return
-        displayNode.SetColor(1, 1, 1)
-        # Restaure toujours la couleur d'origine connue (rouge) plutot que de mémoriser la
-        # couleur "actuelle", pour rester correct meme si Update Fiber est declenche plusieurs
-        # fois rapidement (flashs qui se chevauchent).
-        QTimer.singleShot(durationMs, lambda: displayNode.SetColor(1, 0, 0))
+        self._createTool("sphere" if self.activeTool.kind == "cube" else "cube")
+
+    def _onToolMoved(self, tool):
+        tool.updateImplicit()
+        if tool is self.activeTool and self.efr is not None:
+            self.efr.Modified()
+        if tool.kind == "cube":
+            center = tool.center()
+            last = self._cubeCountedCenter
+            if last is None or _norm([c - l for c, l in zip(center, last)]) >= CUBE_MOVE_COUNT_MIN_MM:
+                self.cubeMoveCount += 1
+                self._cubeCountedCenter = center
+
+    def _followLeftController(self):
+        tool = self.activeTool
+        if tool is None or self.vrInteractor is None:
+            return
+        node = self._leftControllerNode
+        if node is None or node.GetScene() is None:
+            node = slicer.mrmlScene.GetFirstNodeByName(LEFT_CONTROLLER_NODE_NAME)
+            self._leftControllerNode = node
+            if node is None:
+                return
+        m = vtk.vtkMatrix4x4()
+        node.GetMatrixTransformToWorld(m)
+        forward = _normalize((-m.GetElement(0, 2), -m.GetElement(1, 2), -m.GetElement(2, 2)))
+        if forward == (0.0, 0.0, 0.0):
+            return
+        offset = TOOL_HAND_GAP_MM + tool.size / 2.0
+        tool.setCenter([m.GetElement(i, 3) + forward[i] * offset for i in range(3)])
+
+    def _setActiveToolSize(self, size):
+        tool = self.activeTool
+        if tool is None:
+            return False
+        size = _clampToolSize(size)
+        if size == tool.size:
+            return False
+        tool.size = size
+        tool.applyGeometry()
+        self._followLeftController()
+        self.efr.Modified()
+        return True
+
+    def _resizeActiveTool(self, delta):
+        if self.activeTool is None:
+            print("[VR][tool] X/Y: create the cube or the sphere first.")
+            return
+        if self._setActiveToolSize(self.activeTool.size + delta):
+            self._syncSizeSlider()
+        print(f"[VR][tool] {self.activeTool.kind} size {self.activeTool.size} mm")
+
+    def onToolSizeChanged(self, value):
+        self._setActiveToolSize(value)
+
+    def _syncSizeSlider(self):
+        if self.ui is None or self.activeTool is None:
+            return
+        slider = self.ui.sizeCube
+        slider.blockSignals(True)
+        slider.setValue(self.activeTool.size)
+        slider.blockSignals(False)
+
+    def _updateToolButtons(self):
+        if self.ui is None:
+            return
+        self.ui.cubeButton.enabled = "cube" not in self.tools
+        self.ui.sphereButton.enabled = "sphere" not in self.tools
+        self.ui.saveFiber.enabled = bool(self.tools)
 
     def onSaveFiber(self):
-        self._flashCubeWhite()
+        if self.efr is None:
+            return
+        if self.activeTool is not None:
+            self.activeTool.flash()
         self.updateClickCount += 1
         self.efr.Update()
         outputPD = self.efr.GetOutput()
@@ -1147,10 +1210,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
         self.fbn.SetMeshConnection(passThrough.GetOutputPort())
         self.efr = self.fbn.GetExtractFromROI()
-        self.efr.SetImplicitFunction(self.implicitBool)
-        self.efr.SetExtractInside(False)
-        self.efr.SetExtractBoundaryCells(False)
-        self.efr.Modified()
+        self._configureFiberFilter()
 
        # >>> NEW: nettoyage des observeurs VR
     def _teardownVRSensors(self):
@@ -1166,7 +1226,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._leftStickObserverTag = None
         self._rotationModifierObserverTag = None
         self._propGrabSuppressTag = None
-        self._endCubeGrab()
+        self._leftControllerNode = None
+        self._leftButtonDown.clear()
         if self._rotationTimer is not None:
             self._rotationTimer.stop()
             self._rotationTimer = None

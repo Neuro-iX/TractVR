@@ -66,11 +66,14 @@
       </item>
       <item row="0" column="1">
        <widget class="QSlider" name="sizeCube">
+        <property name="toolTip">
+         <string>Size of the active cube or sphere, in mm. X and Y on the left controller change it in VR.</string>
+        </property>
         <property name="minimum">
-         <number>-50</number>
+         <number>5</number>
         </property>
         <property name="maximum">
-         <number>50</number>
+         <number>150</number>
         </property>
         <property name="value">
          <number>10</number>
@@ -81,6 +84,13 @@
        </widget>
       </item>
       <item row="1" column="0">
+       <widget class="QPushButton" name="sphereButton">
+        <property name="text">
+         <string>Create sphere</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="0">
        <widget class="QPushButton" name="saveFiber">
         <property name="text">
          <string>Update Fiber</string>

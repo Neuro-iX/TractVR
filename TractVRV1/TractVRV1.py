@@ -628,6 +628,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.profiler = FrameProfiler()
         self.room = VirtualRoom()
         self._roomViewWidget = None
+        self._tableMode = False
         self._tablePending = False
 
         self.buttonPressCount = 0
@@ -961,13 +962,14 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if renderer is None:
             print("[VR] Virtual room skipped: no VR renderer.")
             return
+        viewNode = vr.logic().GetVirtualRealityViewNode()
+        if viewNode is not None and hasattr(viewNode, "GetPassthrough") and viewNode.GetPassthrough():
+            print("[VR] Passthrough on: no virtual room or table. A recentres the bundle.")
+            return
         viewWidget.connect("physicalToWorldMatrixModified()", self._onPhysicalToWorldModified)
         self._roomViewWidget = viewWidget
         self._tablePending = True
-        viewNode = vr.logic().GetVirtualRealityViewNode()
-        if viewNode is not None and hasattr(viewNode, "GetPassthrough") and viewNode.GetPassthrough():
-            print("[VR] Passthrough on: virtual room hidden, table only.")
-            return
+        self._tableMode = True
         physicalToWorld = vtk.vtkMatrix4x4()
         renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
         self.room.build(renderer, physicalToWorld)
@@ -1016,6 +1018,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 pass
             self._roomViewWidget = None
         self._tablePending = False
+        self._tableMode = False
         self.room.teardown()
 
     def onPassthroughToggled(self, checked):
@@ -1164,6 +1167,33 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _onAButtonEvent(self, caller, event):
         self._aButtonDown = not self._aButtonDown
+        if self._aButtonDown and not self._tableMode:
+            with self.profiler.timed("A: recentre bundle"):
+                self._recenterFiberBundleInView()
+
+    def _recenterFiberBundleInView(self):
+        pivot = self._getFiberPivotWorld()
+        head = self._headTransformNode
+        if pivot is None or head is None:
+            print("[VR] 'A' pressed but no fiber bundle or headset pose is available yet.")
+            return
+        renderWindow = slicer.modules.virtualreality.viewWidget().renderWindow()
+        if renderWindow is None:
+            return
+        m = vtk.vtkMatrix4x4()
+        head.GetMatrixTransformToParent(m)
+        headPos = (m.GetElement(0, 3), m.GetElement(1, 3), m.GetElement(2, 3))
+        forward = _normalize((-m.GetElement(0, 2), -m.GetElement(1, 2), -m.GetElement(2, 2)))
+        distance = _norm([p - h for p, h in zip(pivot, headPos)])
+        target = [h + f * distance for h, f in zip(headPos, forward)]
+        shift = vtk.vtkTransform()
+        shift.Translate(pivot[0] - target[0], pivot[1] - target[1], pivot[2] - target[2])
+        currentMatrix = vtk.vtkMatrix4x4()
+        renderWindow.GetPhysicalToWorldMatrix(currentMatrix)
+        newMatrix = vtk.vtkMatrix4x4()
+        vtk.vtkMatrix4x4.Multiply4x4(shift.GetMatrix(), currentMatrix, newMatrix)
+        renderWindow.SetPhysicalToWorldMatrix(newMatrix)
+        print(f"[VR] 'A': fiber bundle centred in view at {distance:.0f} mm.")
 
     # Layer 1 Menu3DEvent handler (Slicer 5.12.0): aborts the menu and calls onSaveFiber().
     # In Slicer 5.12.3 the SlicerVR manifest replaces the VTK one so Menu3DEvent never

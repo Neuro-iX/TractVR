@@ -16,6 +16,8 @@ from datetime import datetime
 from qt import QWidget, QObject, QEvent, QApplication, Qt, QTimer
 import math
 import qt
+import numpy as np
+from vtk.util.numpy_support import vtk_to_numpy
 
 LEFT_CONTROLLER_NODE_NAME = "VirtualReality.LeftController"
 TOOL_MIN_SIZE_MM = 5
@@ -27,6 +29,8 @@ TOOL_START_POSITION = (30.0, 40.0, 50.0)
 TOOL_COLOR = (1.0, 0.0, 0.0)
 TOOL_OPACITY = 0.3
 CUBE_MOVE_COUNT_MIN_MM = 0.5
+CUT_REFRESH_MS = 100
+FIBER_CHUNK_POINTS = 16
 
 
 #
@@ -122,6 +126,18 @@ class CuttingTool:
             self.implicit.SetCenter(c)
             self.implicit.SetRadius(half)
 
+    def contains(self, points):
+        c = np.array(self.center())
+        half = self.size / 2.0
+        if self.kind == "cube":
+            return np.all(np.abs(points - c) <= half, axis=1)
+        return ((points - c) ** 2).sum(axis=1) <= half * half
+
+    def bounds(self):
+        c = np.array(self.center())
+        half = self.size / 2.0
+        return c - half, c + half
+
     def setVisible(self, visible):
         self.displayNode.SetVisibility(visible)
 
@@ -129,6 +145,43 @@ class CuttingTool:
         displayNode = self.displayNode
         displayNode.SetColor(1, 1, 1)
         QTimer.singleShot(durationMs, lambda: displayNode.SetColor(*TOOL_COLOR))
+
+
+class FiberIndex:
+    def __init__(self, polyData):
+        self.source = polyData
+        self.mtime = polyData.GetMTime() if polyData is not None else 0
+        lines = polyData.GetLines() if polyData is not None else None
+        if lines is None or lines.GetNumberOfCells() == 0 or polyData.GetPoints() is None:
+            self.points = np.zeros((0, 3))
+            self.fiberOfPoint = np.zeros(0, dtype=np.int64)
+            self.chunkStarts = self.chunkEnds = np.zeros(0, dtype=np.int64)
+            self.lower = self.upper = np.zeros((0, 3))
+            return
+        offsets = vtk_to_numpy(lines.GetOffsetsArray()).astype(np.int64)
+        connectivity = vtk_to_numpy(lines.GetConnectivityArray())
+        counts = np.diff(offsets)
+        self.points = vtk_to_numpy(polyData.GetPoints().GetData())[connectivity]
+        self.fiberOfPoint = np.repeat(np.arange(len(counts)), counts)
+        positionInFiber = np.arange(len(connectivity)) - offsets[:-1][self.fiberOfPoint]
+        self.chunkStarts = np.nonzero(positionInFiber % FIBER_CHUNK_POINTS == 0)[0]
+        self.chunkEnds = np.append(self.chunkStarts[1:], len(connectivity))
+        self.lower = np.minimum.reduceat(self.points, self.chunkStarts, axis=0)
+        self.upper = np.maximum.reduceat(self.points, self.chunkStarts, axis=0)
+
+    def matches(self, polyData):
+        return polyData is self.source and (polyData is None or polyData.GetMTime() == self.mtime)
+
+    def fibersInside(self, tool):
+        lo, hi = tool.bounds()
+        near = np.all(self.upper >= lo, axis=1) & np.all(self.lower <= hi, axis=1)
+        if not near.any():
+            return np.zeros(0, dtype=np.int64)
+        starts = self.chunkStarts[near]
+        lengths = self.chunkEnds[near] - starts
+        pointIds = np.arange(lengths.sum()) + np.repeat(starts - np.cumsum(lengths) + lengths, lengths)
+        inside = tool.contains(self.points[pointIds])
+        return np.unique(self.fiberOfPoint[pointIds[inside]])
 
 
 # VR turntable rotation tuning (degrees/sec at full stick deflection)
@@ -373,6 +426,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.tools = {}
         self.activeTool = None
         self._cubeCountedCenter = None
+        self._fiberIndex = None
+        self._appliedCut = None
+        self._cutTimer = QTimer()
+        self._cutTimer.setSingleShot(True)
+        self._cutTimer.setInterval(CUT_REFRESH_MS)
+        self._cutTimer.timeout.connect(self._refreshCut)
 
         self.buttonPressCount = 0
         self.buttonReleaseCount = 0
@@ -667,9 +726,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                         self._buttonObserversIds.append(self.vrInteractor.AddObserver(eventId, handler, highPriority))
 
                     print("[VR] Per-control OpenXR events registered (Slicer 5.12.3+).")
-                    activeViewNode = vr.logic().GetVirtualRealityViewNode()
-                    if activeViewNode is not None and self._runningXRBackend(vr, activeViewNode) == activeViewNode.OpenXR:
-                        self._logControllerEvents(ControllerEvents)
                 except Exception as e:
                     print(f"[VR] Per-control events unavailable, falling back to Move3DEvent + QTimer (Slicer 5.12.0): {e}")
                     # Slicer 5.12.0: per-control events absent.
@@ -724,20 +780,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             settings.setValue(XR_BACKEND_SETTING, viewNode.GetXRBackendAsString(backendWithoutPassthrough))
         elif savedDefaultBackend is not None:
             settings.setValue(XR_BACKEND_SETTING, savedDefaultBackend)
-
-    def _logControllerEvents(self, ControllerEvents):
-        quiet = ("Pose", "Move3D", "Thumbstick", "Mouse", "Render", "Timer", "UserEvent", "Modified")
-        def logStandardEvent(caller, event):
-            if not any(word in event for word in quiet):
-                print(f"[VR][controls] {event}")
-        self._buttonObserversIds.append(self.vrInteractor.AddObserver(vtk.vtkCommand.AnyEvent, logStandardEvent, 200.0))
-        for name in dir(ControllerEvents):
-            if name.endswith("ClickEvent"):
-                def logControlEvent(caller, event, name=name):
-                    print(f"[VR][controls] {name}")
-                self._buttonObserversIds.append(
-                    self.vrInteractor.AddObserver(getattr(ControllerEvents, name), logControlEvent, 200.0))
-        print("[VR][controls] Logging controller events on OpenXR.")
 
     def _onSuppressPropGrab(self, caller, event):
         caller.GetCommand(self._propGrabSuppressTag).AbortFlagOn()
@@ -1116,7 +1158,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self.activeTool = tool
         self._followLeftController()
         self._syncSizeSlider()
-        self.efr.Modified()
+        self._refreshCut(force=True)
         print(f"[VR][tool] {kind} active, {tool.size} mm")
 
     def _switchTool(self):
@@ -1126,9 +1168,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._createTool("sphere" if self.activeTool.kind == "cube" else "cube")
 
     def _onToolMoved(self, tool):
-        tool.updateImplicit()
-        if tool is self.activeTool and self.efr is not None:
-            self.efr.Modified()
+        if tool is self.activeTool and not self._cutTimer.isActive():
+            self._cutTimer.start()
         if tool.kind == "cube":
             center = tool.center()
             last = self._cubeCountedCenter
@@ -1164,8 +1205,23 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         tool.size = size
         tool.applyGeometry()
         self._followLeftController()
-        self.efr.Modified()
+        self._refreshCut(force=True)
         return True
+
+    def _refreshCut(self, force=False):
+        tool = self.activeTool
+        if tool is None or self.efr is None:
+            return
+        source = self.efr.GetInput()
+        if self._fiberIndex is None or not self._fiberIndex.matches(source):
+            self._fiberIndex = FiberIndex(source)
+            self._appliedCut = None
+        cut = self._fiberIndex.fibersInside(tool)
+        if not force and self._appliedCut is not None and np.array_equal(cut, self._appliedCut):
+            return
+        self._appliedCut = cut
+        tool.updateImplicit()
+        self.efr.Modified()
 
     def _resizeActiveTool(self, delta):
         if self.activeTool is None:
@@ -1198,6 +1254,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         if self.activeTool is not None:
             self.activeTool.flash()
+            self._cutTimer.stop()
+            self.activeTool.updateImplicit()
         self.updateClickCount += 1
         self.efr.Update()
         outputPD = self.efr.GetOutput()
@@ -1211,6 +1269,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.fbn.SetMeshConnection(passThrough.GetOutputPort())
         self.efr = self.fbn.GetExtractFromROI()
         self._configureFiberFilter()
+        self._fiberIndex = None
+        self._appliedCut = None
 
        # >>> NEW: nettoyage des observeurs VR
     def _teardownVRSensors(self):

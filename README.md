@@ -46,6 +46,7 @@ This module is intended for trained professionals using tractography tools in a 
 8. Press **B** on the right controller, or click **Update Fiber** in the module, to remove those fibers for good. The tool flashes white to confirm.
 9. Repeat the move and update steps as needed until the fiber bundle is cleaned
 10. When the task is completed, click on **End** in the TractVR module
+11. To start over, or to load a new version of TractVR, click **Restart Slicer** below **End**. If a session is running, Slicer asks first, because the session's results are saved only by **End**.
 
 ### Open a bundle and the cube at every start
 Slicer runs `%USERPROFILE%\.slicerrc.py` each time it starts. Save this in that file, with the path of your bundle. Slicer then loads the bundle, opens TractVRV1 and creates the cube, so usage starts at step 5.

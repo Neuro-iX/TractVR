@@ -605,9 +605,16 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.ui.saveFiber.clicked.connect(self.logic.onSaveFiber)
         self.ui.saveFiber.enabled = False
         self.ui.endTask.clicked.connect(self.logic.onEndTask)
+        self.ui.restartSlicer.clicked.connect(self.onRestartSlicer)
 
         # Make sure parameter node is initialized (needed for module reload)
         self.initializeParameterNode()
+
+    def onRestartSlicer(self):
+        if self.logic.timeRunning and not slicer.util.confirmOkCancelDisplay(
+                "A session is running. Restart Slicer without clicking End? This session's results are not saved."):
+            return
+        slicer.util.restart()
 
     def cleanup(self) -> None:
         """Called when the application closes and the module widget is destroyed."""

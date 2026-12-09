@@ -79,7 +79,7 @@ def _dot(a, b):
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 TEXTURE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Resources", "Textures")
-WALL_TEXTURE_FILE = "tiles_0099_color_1k.jpg"
+WALL_TEXTURE_FILE = "tiles_0099_color_256_soft.jpg"
 FLOOR_TEXTURE_FILE = "wood_0057_color_1k.jpg"
 WALL_TEXTURE_TILE_M = 2.0
 FLOOR_TEXTURE_TILE_M = 1.0
@@ -177,6 +177,18 @@ def _stats(values):
     return f"n={n} avg {sum(v) / n:.2f} p95 {v[min(n - 1, int(0.95 * n))]:.2f} max {v[-1]:.2f} ms"
 
 
+def _poseDiffers(matrix, rotation, center):
+    moved = max(abs(matrix.GetElement(r, 3) - center[r]) for r in range(3)) >= 0.01
+    turned = max(abs(matrix.GetElement(r, c) - rotation[r][c]) for r in range(3) for c in range(3)) >= 1e-4
+    return moved or turned
+
+def _writePose(matrix, rotation, center):
+    for r in range(3):
+        for c in range(3):
+            matrix.SetElement(r, c, rotation[r][c])
+        matrix.SetElement(r, 3, center[r])
+
+
 class FrameProfiler:
     def __init__(self):
         self.reset()
@@ -246,8 +258,59 @@ class CuttingTool:
         self.implicitTransform = vtk.vtkTransform()
         if kind == "cube":
             self.implicit.SetTransform(self.implicitTransform)
+        self.vrActor = None
+        self.vrRenderer = None
+        self.vrPose = vtk.vtkMatrix4x4()
+        self.nodeBehind = False
         self.setCenter(TOOL_START_POSITION)
         self.applyGeometry()
+
+    def attachVR(self, renderer):
+        self.detachVR()
+        mapper = vtk.vtkPolyDataMapper()
+        mapper.SetInputConnection(self.source.GetOutputPort())
+        actor = vtk.vtkActor()
+        actor.SetMapper(mapper)
+        actor.PickableOff()
+        actor.GetProperty().SetColor(*TOOL_COLOR)
+        actor.GetProperty().SetOpacity(TOOL_OPACITY)
+        actor.SetVisibility(self.displayNode.GetVisibility())
+        self.vrPose.DeepCopy(self.pose())
+        actor.SetUserMatrix(self.vrPose)
+        renderer.AddViewProp(actor)
+        self.vrActor = actor
+        self.vrRenderer = renderer
+        self.displayNode.RemoveAllViewNodeIDs()
+        for viewNode in slicer.util.getNodesByClass("vtkMRMLAbstractViewNode"):
+            if not viewNode.IsA("vtkMRMLVirtualRealityViewNode"):
+                self.displayNode.AddViewNodeID(viewNode.GetID())
+        if self.displayNode.GetNumberOfViewNodeIDs() == 0:
+            self.displayNode.SetVisibility3D(False)
+
+    def detachVR(self):
+        if self.vrActor is None:
+            return
+        self.vrRenderer.RemoveViewProp(self.vrActor)
+        self.vrActor = None
+        self.vrRenderer = None
+        self.displayNode.RemoveAllViewNodeIDs()
+        self.displayNode.SetVisibility3D(True)
+        self.catchUpNode()
+
+    def follow(self, rotation, center):
+        if self.vrActor is None:
+            return self.setPose(rotation, center)
+        if not _poseDiffers(self.vrPose, rotation, center):
+            return False
+        _writePose(self.vrPose, rotation, center)
+        self.nodeBehind = True
+        return True
+
+    def catchUpNode(self):
+        if not self.nodeBehind:
+            return
+        self.nodeBehind = False
+        self.transformNode.SetMatrixTransformToParent(self.vrPose)
 
     def pose(self):
         m = vtk.vtkMatrix4x4()
@@ -264,15 +327,11 @@ class CuttingTool:
 
     def setPose(self, rotation, center):
         m = self.pose()
-        moved = max(abs(m.GetElement(r, 3) - center[r]) for r in range(3)) >= 0.01
-        turned = max(abs(m.GetElement(r, c) - rotation[r][c]) for r in range(3) for c in range(3)) >= 1e-4
-        if not moved and not turned:
-            return
-        for r in range(3):
-            for c in range(3):
-                m.SetElement(r, c, rotation[r][c])
-            m.SetElement(r, 3, center[r])
+        if not _poseDiffers(m, rotation, center):
+            return False
+        _writePose(m, rotation, center)
         self.transformNode.SetMatrixTransformToParent(m)
+        return True
 
     def setCenter(self, center):
         self.setPose(self.rotation(), center)
@@ -317,11 +376,17 @@ class CuttingTool:
 
     def setVisible(self, visible):
         self.displayNode.SetVisibility(visible)
+        if self.vrActor is not None:
+            self.vrActor.SetVisibility(visible)
+
+    def setColor(self, color):
+        self.displayNode.SetColor(*color)
+        if self.vrActor is not None:
+            self.vrActor.GetProperty().SetColor(*color)
 
     def flash(self, durationMs=200):
-        displayNode = self.displayNode
-        displayNode.SetColor(1, 1, 1)
-        QTimer.singleShot(durationMs, lambda: displayNode.SetColor(*TOOL_COLOR))
+        self.setColor((1, 1, 1))
+        QTimer.singleShot(durationMs, lambda: self.setColor(TOOL_COLOR))
 
 
 class FiberIndex:
@@ -432,18 +497,20 @@ class VirtualRoom:
 
     def followIfMoved(self, physicalToWorld):
         applied = self.appliedPhysicalToWorld
-        if any(applied.GetElement(r, c) != physicalToWorld.GetElement(r, c) for r in range(4) for c in range(4)):
-            self.reanchor(physicalToWorld)
+        if all(applied.GetElement(r, c) == physicalToWorld.GetElement(r, c) for r in range(4) for c in range(4)):
+            return False
+        self.reanchor(physicalToWorld)
+        return True
 
     def reanchor(self, physicalToWorld):
         self.appliedPhysicalToWorld.DeepCopy(physicalToWorld)
         vtk.vtkMatrix4x4.Multiply4x4(physicalToWorld, self.stage, self.anchor)
+        self.anchor.Modified()
         if self.tableLocal is not None:
             offset = vtk.vtkTransform()
             offset.Translate(*self.tableLocal)
             vtk.vtkMatrix4x4.Multiply4x4(self.anchor, offset.GetMatrix(), self.tableAnchor)
-        for prop in self.props + self.tableProps:
-            prop.Modified()
+            self.tableAnchor.Modified()
 
     def teardown(self):
         if self.renderer is not None:
@@ -703,7 +770,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.profiler = FrameProfiler()
         self.room = VirtualRoom()
         self._roomViewWidget = None
-        self._roomRenderObserver = None
+        self._frameRenderWindow = None
+        self._frameObserverTags = []
+        self._frameStartedAt = None
+        self._vrRenderer = None
         self._roomPhysicalToWorld = vtk.vtkMatrix4x4()
         self._tableMode = False
         self._tablePending = False
@@ -913,6 +983,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             # vr.viewWidget().SetGestureButtonToGrip()
             print("VR works")
             self._reportPassthrough(vr)
+            self._attachFrameObservers(vr)
             self._updateRoom(vr)
 
             if resetSession:
@@ -1066,7 +1137,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if viewNode is not None and hasattr(viewNode, "GetPassthrough") and viewNode.GetPassthrough():
             print("[VR] Passthrough on: no virtual room or table. A recentres the bundle.")
             return
-        self._roomRenderObserver = (renderer, renderer.AddObserver(vtk.vtkCommand.StartEvent, self._onRoomRenderStart))
         self._roomViewWidget = viewWidget
         self._tablePending = True
         self._tableMode = True
@@ -1101,18 +1171,45 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         renderWindow.SetPhysicalToWorldMatrix(matrix)
         self.room.reanchor(matrix)
 
-    def _onRoomRenderStart(self, caller, event):
-        renderWindow = self._roomViewWidget.renderWindow() if self._roomViewWidget else None
-        if renderWindow is None or not self.room.props:
+    def _attachFrameObservers(self, vr):
+        renderWindow = vr.viewWidget().renderWindow() if vr.viewWidget() else None
+        renderer = renderWindow.GetRenderers().GetFirstRenderer() if renderWindow else None
+        if renderer is None:
             return
-        renderWindow.GetPhysicalToWorldMatrix(self._roomPhysicalToWorld)
-        self.room.followIfMoved(self._roomPhysicalToWorld)
+        self._frameRenderWindow = renderWindow
+        self._frameObserverTags = [
+            renderWindow.AddObserver(vtk.vtkCommand.StartEvent, self._onFrameStart),
+            renderWindow.AddObserver(vtk.vtkCommand.EndEvent, self._onFrameEnd),
+        ]
+        self._vrRenderer = renderer
+        for tool in self.tools.values():
+            tool.attachVR(renderer)
+
+    def _detachFrameObservers(self):
+        if self._frameRenderWindow is not None:
+            for tag in self._frameObserverTags:
+                self._frameRenderWindow.RemoveObserver(tag)
+        self._frameRenderWindow = None
+        self._frameObserverTags = []
+        self._frameStartedAt = None
+        self._vrRenderer = None
+        for tool in self.tools.values():
+            tool.detachVR()
+
+    def _onFrameStart(self, caller, event):
+        if self.room.props:
+            started = time.perf_counter()
+            caller.GetPhysicalToWorldMatrix(self._roomPhysicalToWorld)
+            if self.room.followIfMoved(self._roomPhysicalToWorld):
+                self.profiler.add("Room follows the view", (time.perf_counter() - started) * 1000.0)
+        self._frameStartedAt = time.perf_counter()
+
+    def _onFrameEnd(self, caller, event):
+        if self._frameStartedAt is not None:
+            self.profiler.add("Render, both eyes", (time.perf_counter() - self._frameStartedAt) * 1000.0)
+            self._frameStartedAt = None
 
     def _teardownRoom(self):
-        if self._roomRenderObserver is not None:
-            renderer, tag = self._roomRenderObserver
-            renderer.RemoveObserver(tag)
-            self._roomRenderObserver = None
         self._roomViewWidget = None
         self._tablePending = False
         self._tableMode = False
@@ -1504,6 +1601,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._ensureFiberFilter(fiberBundle)
         tool = CuttingTool(kind)
         tool.setVisible(False)
+        if self._vrRenderer is not None:
+            tool.attachVR(self._vrRenderer)
         tool.transformNode.AddObserver(
             slicer.vtkMRMLTransformNode.TransformModifiedEvent,
             lambda caller, event, tool=tool: self._onToolMoved(tool)
@@ -1581,7 +1680,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         forward = [-a for a in axes[2]]
         offset = TOOL_HAND_GAP_MM + tool.size / 2.0
         rotation = [[axes[c][r] for c in range(3)] for r in range(3)]
-        tool.setPose(rotation, [m.GetElement(i, 3) + forward[i] * offset for i in range(3)])
+        if tool.follow(rotation, [m.GetElement(i, 3) + forward[i] * offset for i in range(3)]) and not self._cutTimer.isActive():
+            self._cutTimer.start()
 
     def _setActiveToolSize(self, size):
         tool = self.activeTool
@@ -1600,6 +1700,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         tool = self.activeTool
         if tool is None or self.efr is None:
             return
+        if tool.nodeBehind:
+            with self.profiler.timed("Tool node catches up"):
+                tool.catchUpNode()
         if not force and self._isRotating():
             self._cutTimer.start()
             return
@@ -1708,6 +1811,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.activeTool is not None:
             self.activeTool.flash()
             self._cutTimer.stop()
+            self.activeTool.catchUpNode()
             self.activeTool.updateImplicit()
         self._syncCutBundleTransform()
         self.updateClickCount += 1
@@ -1731,6 +1835,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
        # >>> NEW: nettoyage des observeurs VR
     def _teardownVRSensors(self):
         self._disarmFreezeWatchdog()
+        self._detachFrameObservers()
         self._teardownRoom()
         self._leftStickX = 0.0
         self._leftStickY = 0.0

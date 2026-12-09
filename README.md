@@ -80,6 +80,7 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Right **B** | Update Fiber: remove the fibers inside the active tool |
 | Right **A** | Switch between the virtual room and passthrough. The switch happens when you release A. Holding A and X together still moves the scene and does not switch. |
 | Right stick click | Passthrough only: bring the fiber bundle to the centre of your view, at the same distance |
+| Both sticks clicked together | Reconnect the headset. The session keeps running and the bundle keeps its edits. |
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
 | Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight |

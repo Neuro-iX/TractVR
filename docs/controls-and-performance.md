@@ -18,6 +18,7 @@ Both cost columns give the main-thread time TractVR adds. The headless column wa
 | Update fiber | Right B | Removes the fibers inside the tool for good. The tool flashes white. | Once per press | 43 ms | 66 ms |
 | Place the table | Automatic, passthrough off | Places the table in front of you and sets the bundle above it | Once, on the first headset pose after Start VR | not measured | not measured |
 | Switch mode | Right A, on release | Switches between the virtual room and passthrough. The headset reconnects. A held with X moves the scene and does not switch. | Once per release | not measured | not measured |
+| Reconnect | Both sticks clicked together | Reconnects the headset, the same way the A switch does, without changing the mode | Once per press | not measured | not measured |
 | Recentre | Right stick click, passthrough only. Also runs once on the first headset pose in passthrough. | Brings the bundle to the centre of your view at the same distance | Once per press | headset only | 1.8 ms |
 | Headset tracking | Automatic | Adds up the headset distance and rotation for the session log | Every headset pose change | 0.01 ms | 0.04 ms |
 
@@ -38,6 +39,8 @@ Each line gives the count, average, 95th percentile and maximum, in milliseconds
 ```
 
 The frame interval lines measure the whole frame, rendering included. If the turning line shows many more slow frames than the resting line while the TractVR command costs stay small, the time goes to Slicer or SlicerVR rather than to TractVR.
+
+A `[VR][stall]` line appears when the headset stops receiving frames for 2 s. It says when the last headset pose and the last left controller pose arrived. A second line reports when frames resume.
 
 The `Render, both eyes` line shows where a frame's time goes. It is the time Slicer takes to draw one frame for both eyes. A Quest 3 at 72 Hz needs it under 13.9 ms. Above that, Slicer delivers every second refresh at best, and the Quest fills the gaps with shifted old images. Fine wall patterns shimmer during those gaps.
 

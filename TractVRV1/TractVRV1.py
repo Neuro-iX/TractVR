@@ -26,6 +26,8 @@ LEFT_CONTROLLER_NODE_NAME = "VirtualReality.LeftController"
 TOOL_MIN_SIZE_MM = 1
 TOOL_MAX_SIZE_MM = 75
 FREEZE_DUMP_AFTER_S = 5.0
+STALL_CHECK_MS = 1000
+STALL_AFTER_S = 2.0
 FREEZE_REARM_EVERY_S = 0.5
 TOOL_SIZE_STEP_MM = 5
 TOOL_SIZE_LADDER_MM = (1, 3) + tuple(range(TOOL_SIZE_STEP_MM, TOOL_MAX_SIZE_MM + 1, TOOL_SIZE_STEP_MM))
@@ -735,6 +737,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._bButtonDown = False  # state flag: True between press and release
         self._aButtonDown = False
         self._aChord = False
+        self._stickDown = {}
 
         # >>> NEW: left stick turntable rotation + modifier (roll) button
         self._leftStickObserverTag = None
@@ -773,6 +776,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._frameObserverTags = []
         self._frameStartedAt = None
         self._vrRenderer = None
+        self._lastFrameAt = None
+        self._lastHeadsetPoseAt = None
+        self._lastLeftPoseAt = None
+        self._stallTimer = None
+        self._stallSince = None
         self._tableMode = False
         self._tablePending = False
         self._recentrePending = False
@@ -891,6 +899,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     # >>> NEW: callback mouvement HMD (intègre translation & rotation)
 
     def _onHMDTransformModified(self, caller, event):
+        self._lastHeadsetPoseAt = time.monotonic()
         self._armFreezeWatchdog()
         with self.profiler.timed("Headset tracking"):
             self._trackHMDPose(caller)
@@ -1076,6 +1085,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                         self.vrInteractor.AddObserver(
                             ControllerEvents.RightThumbstickClickEvent, self._onRightStickClickEvent, highPriority)
                     )
+                    self._buttonObserversIds.append(
+                        self.vrInteractor.AddObserver(
+                            ControllerEvents.LeftThumbstickClickEvent, self._onLeftStickClickEvent, highPriority)
+                    )
 
                     # Right "B" (right_button2_click) -> Update Fiber.
                     # _onUpdateFiberButtonEvent handles the vtkEventDataDevice calldata used by
@@ -1193,6 +1206,25 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._vrRenderer = renderer
         for tool in self.tools.values():
             tool.attachVR(renderer)
+        self._lastFrameAt = time.monotonic()
+        self._stallSince = None
+        self._stallTimer = QTimer()
+        self._stallTimer.setInterval(STALL_CHECK_MS)
+        self._stallTimer.timeout.connect(self._checkStall)
+        self._stallTimer.start()
+
+    def _checkStall(self):
+        now = time.monotonic()
+        def ago(t):
+            return "never" if t is None else f"{now - t:.1f} s ago"
+        stalled = self._lastFrameAt is not None and now - self._lastFrameAt > STALL_AFTER_S
+        if stalled and self._stallSince is None:
+            self._stallSince = self._lastFrameAt
+            print(f"[VR][stall] Headset frames stopped {ago(self._lastFrameAt)}. "
+                  f"Last headset pose {ago(self._lastHeadsetPoseAt)}, last left controller pose {ago(self._lastLeftPoseAt)}.")
+        elif not stalled and self._stallSince is not None:
+            print(f"[VR][stall] Headset frames resumed after {now - self._stallSince:.1f} s.")
+            self._stallSince = None
 
     def _detachFrameObservers(self):
         if self._frameRenderWindow is not None:
@@ -1202,6 +1234,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._frameObserverTags = []
         self._frameStartedAt = None
         self._vrRenderer = None
+        if self._stallTimer is not None:
+            self._stallTimer.stop()
+            self._stallTimer = None
         for tool in self.tools.values():
             tool.detachVR()
 
@@ -1209,6 +1244,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._frameStartedAt = time.perf_counter()
 
     def _onFrameEnd(self, caller, event):
+        self._lastFrameAt = time.monotonic()
         if self._frameStartedAt is not None:
             self.profiler.add("Render, both eyes", (time.perf_counter() - self._frameStartedAt) * 1000.0)
             self._frameStartedAt = None
@@ -1386,9 +1422,26 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onRightStickClickEvent(self, caller, event, calldata):
-        if self._isButtonPress("rightStick", calldata) and not self._tableMode:
+        self._onStickClick("right", calldata)
+
+    @vtk.calldata_type(vtk.VTK_OBJECT)
+    def _onLeftStickClickEvent(self, caller, event, calldata):
+        self._onStickClick("left", calldata)
+
+    def _onStickClick(self, side, calldata):
+        pressed = self._isButtonPress(side + "Stick", calldata)
+        self._stickDown[side] = pressed
+        if not pressed:
+            return
+        if self._stickDown.get("left" if side == "right" else "right"):
+            QTimer.singleShot(0, self._reconnectVR)
+        elif side == "right" and not self._tableMode:
             with self.profiler.timed("Right stick click: recentre bundle"):
                 self._recenterFiberBundleInView()
+
+    def _reconnectVR(self):
+        print("[VR] Both sticks clicked: reconnecting the headset.")
+        self.onStartVR(resetSession=False)
 
     def _recenterFiberBundleInView(self):
         pivot = self._getFiberPivotWorld()
@@ -1454,6 +1507,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     # No @vtk.calldata_type decorator: LeftAimPoseEvent calldata type varies by SlicerVR build
     # and the decorator silently suppresses the callback when the type doesn't match VTK_OBJECT.
     def _onLeftControllerMoveEvent(self, caller=None, event=None):
+        self._lastLeftPoseAt = time.monotonic()
         self.profiler.frame("stick turning bundle" if self._isRotating() else "stick at rest")
         with self.profiler.timed("Left stick: turn bundle"):
             self._applyTurntableRotation(self._leftStickX, self._leftStickY)
@@ -1872,6 +1926,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._bButtonDown = False
         self._aButtonDown = False
         self._aChord = False
+        self._stickDown = {}
         self._leftStickObserverTag = None
         self._rotationModifierObserverTag = None
         self._propGrabSuppressTag = None

@@ -50,7 +50,7 @@ This module is intended for trained professionals using tractography tools in a 
 ### VR controls
 | Control | Action |
 | --- | --- |
-| Move the left controller | Move the active tool, cube or sphere |
+| Move and turn the left controller | Move and turn the active tool, cube or sphere |
 | Left trigger | Switch between cube and sphere. The first press creates the other tool. |
 | Left **X** | Shrink the active tool by 5 mm (min 5 mm) |
 | Left **Y** | Grow the active tool by 5 mm (max 150 mm) |
@@ -64,6 +64,8 @@ This module is intended for trained professionals using tractography tools in a 
 Clicking **End** appends one row to `Resources/Logs/tractvrV1_log.csv`. The row holds the task duration, the number of updates and cube moves (sphere moves are not counted), the remaining fiber count, the controller button counts, and the distance and rotation of the headset.
 
 Left trigger, X and Y need Slicer 5.12.3.
+
+[docs/controls-and-performance.md](docs/controls-and-performance.md) lists each control with its computation time per frame.
 
 ## Passthrough (mixed reality)
 Passthrough shows the fiber bundle and the cube over the real room. It needs a Meta Quest 3 on Quest Link, a Meta developer account and the passthrough settings of the Meta Quest Link PC app.

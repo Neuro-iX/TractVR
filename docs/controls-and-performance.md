@@ -18,7 +18,7 @@ Both cost columns give the main-thread time TractVR adds. The headless column wa
 | Update fiber | Right B | Removes the fibers inside the tool for good. The tool flashes white. | Once per press | 43 ms | 66 ms |
 | Place the table | Automatic, passthrough off | Places the table in front of you and sets the bundle above it | Once, on the first headset pose after Start VR | not measured | not measured |
 | Switch mode | Right A, on release | Switches between the virtual room and passthrough. The headset reconnects. A held with X moves the scene and does not switch. | Once per release | not measured | not measured |
-| Recentre | Right stick click, passthrough only | Brings the bundle to the centre of your view at the same distance | Once per press | headset only | 1.8 ms |
+| Recentre | Right stick click, passthrough only. Also runs once on the first headset pose in passthrough. | Brings the bundle to the centre of your view at the same distance | Once per press | headset only | 1.8 ms |
 | Headset tracking | Automatic | Adds up the headset distance and rotation for the session log | Every headset pose change | 0.01 ms | 0.04 ms |
 
 In the headset, Slicer delivered a new image every 27 ms on average, about 36 per second, both with the stick at rest and while it turned the bundle. That is about twice the 13.9 ms budget, so the headset shows each image at least twice. About 1 frame in 11 at rest and 1 in 27 while turning took 40 ms or more, and those are the visible stutters.

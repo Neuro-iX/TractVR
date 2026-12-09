@@ -768,6 +768,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._vrRenderer = None
         self._tableMode = False
         self._tablePending = False
+        self._recentrePending = False
 
         self.buttonPressCount = 0
         self.buttonReleaseCount = 0
@@ -889,6 +890,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self._tablePending and isinstance(caller, slicer.vtkMRMLTransformNode):
             with self.profiler.timed("Table placement"):
                 self._placeTable(caller)
+        if self._recentrePending and isinstance(caller, slicer.vtkMRMLTransformNode):
+            self._recentrePending = False
+            with self.profiler.timed("Passthrough start: recentre bundle"):
+                self._recenterFiberBundleInView()
 
     def _trackHMDPose(self, caller):
          # On lit la pose depuis le node qui a changé (caller) sinon depuis le HMD connu
@@ -1119,6 +1124,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._initHMDTracking()
 
     def _updateRoom(self, vr):
+        viewNode = vr.logic().GetVirtualRealityViewNode()
+        if viewNode is not None and hasattr(viewNode, "GetPassthrough") and viewNode.GetPassthrough():
+            print("[VR] Passthrough on: no virtual room or table. The bundle comes in front of you. Right stick click recentres it.")
+            self._recentrePending = True
+            return
         if not VirtualRoom.available():
             print("[VR] Virtual room needs the VRStage module of SlicerVirtualReality. It is not installed.")
             return
@@ -1128,16 +1138,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if renderer is None:
             print("[VR] Virtual room skipped: no VR renderer.")
             return
-        viewNode = vr.logic().GetVirtualRealityViewNode()
-        if viewNode is not None and hasattr(viewNode, "GetPassthrough") and viewNode.GetPassthrough():
-            print("[VR] Passthrough on: no virtual room or table. Right stick click recentres the bundle.")
-            return
         self._roomViewWidget = viewWidget
         self._tablePending = True
         self._tableMode = True
 
     def _placeTable(self, headNode):
         self._tablePending = False
+        self._recentrePending = False
         renderWindow = self._roomViewWidget.renderWindow() if self._roomViewWidget else None
         renderer = renderWindow.GetRenderers().GetFirstRenderer() if renderWindow else None
         if renderer is None:
@@ -1202,6 +1209,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _teardownRoom(self):
         self._roomViewWidget = None
         self._tablePending = False
+        self._recentrePending = False
         self._tableMode = False
         self.room.teardown()
 

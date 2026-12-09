@@ -38,17 +38,14 @@ Each line gives the count, average, 95th percentile and maximum, in milliseconds
 
 The frame interval lines measure the whole frame, rendering included. If the turning line shows many more slow frames than the resting line while the TractVR command costs stay small, the time goes to Slicer or SlicerVR rather than to TractVR.
 
-Two lines show where a frame's time goes:
-
-- `Render, both eyes` is the time Slicer takes to draw one frame for both eyes. A Quest 3 at 72 Hz needs it under 13.9 ms. Above that, Slicer delivers every second refresh at best, and the Quest fills the gaps with shifted old images. Fine wall patterns shimmer during those gaps.
-- `Room follows the view` appears only on frames where the room had to move with the view, for example while the right stick flies you. Its count tells how many frames moved the room.
+The `Render, both eyes` line shows where a frame's time goes. It is the time Slicer takes to draw one frame for both eyes. A Quest 3 at 72 Hz needs it under 13.9 ms. Above that, Slicer delivers every second refresh at best, and the Quest fills the gaps with shifted old images. Fine wall patterns shimmer during those gaps.
 
 The tuning constants are at the top of `TractVRV1/TractVRV1.py`. `CUT_REFRESH_MS` sets how often the live cut may refresh. `PERF_REPORT_SECONDS` sets how often the log summary prints.
 
 ## Decisions from the 2026-12-09 frame-time review
 
 - **Tool drawing.** In VR, TractVR draws the tool with its own VTK actor and hides the tool's model in the VR view. It moves that actor every frame and moves Slicer's tool node only every 100 ms, at the cut check, and before B. Moving the node every frame cost 4.5 ms per frame because every Slicer view reacted to it. The cut reacts as fast as before because it already ran at most every 100 ms.
-- **Room anchoring.** The room checks the view once per frame, at the VR render window's start, instead of once per eye. A move updates the two shared position matrices and nothing else. TractVR keeps this check rather than SlicerVR's "view moved" signal, which can arrive after the frame and makes the room trail by one frame.
-- **Flying.** The right stick keeps flying in room mode, even though it moves you away from the table.
+- **Room anchoring.** The room, the table and the bundle share world space. TractVR places the room once, when the table is placed, and never moves it after. Flying with the right stick moves you through the room, and the bundle stays above the table. An earlier version moved the room with every view change so it stayed around you. That cost a check every frame, and it left the bundle behind the table whenever the view moved.
+- **Flying.** The right stick keeps flying in room mode. It moves you, not the room, the table or the bundle.
 - **Wall texture.** The walls use a 256-pixel copy of the tiles, blurred by 0.7 pixels, with 60% of the original contrast. In an offscreen test with a 1 cm sidestep, the image changed 44% less than with the 1k original, and the pattern stayed readable. A copy at 50% contrast changed even less but looked washed out. Going back to VRStage's plain walls was rejected because the tiles were wanted.
 - **Target.** The first goal is a steady 28 ms, so every frame lands on the second 72 Hz refresh with no drops to 40 to 90 ms. A full 13.9 ms is the next goal if `Render, both eyes` shows frames close to it.

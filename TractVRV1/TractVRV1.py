@@ -447,7 +447,6 @@ class VirtualRoom:
         self.anchor = vtk.vtkMatrix4x4()
         self.tableAnchor = vtk.vtkMatrix4x4()
         self.stage = vtk.vtkMatrix4x4()
-        self.appliedPhysicalToWorld = vtk.vtkMatrix4x4()
         self.tableLocal = None
         self.props = []
         self.tableProps = []
@@ -495,15 +494,7 @@ class VirtualRoom:
             renderer.AddViewProp(prop)
         self.renderer = renderer
 
-    def followIfMoved(self, physicalToWorld):
-        applied = self.appliedPhysicalToWorld
-        if all(applied.GetElement(r, c) == physicalToWorld.GetElement(r, c) for r in range(4) for c in range(4)):
-            return False
-        self.reanchor(physicalToWorld)
-        return True
-
     def reanchor(self, physicalToWorld):
-        self.appliedPhysicalToWorld.DeepCopy(physicalToWorld)
         vtk.vtkMatrix4x4.Multiply4x4(physicalToWorld, self.stage, self.anchor)
         self.anchor.Modified()
         if self.tableLocal is not None:
@@ -774,7 +765,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._frameObserverTags = []
         self._frameStartedAt = None
         self._vrRenderer = None
-        self._roomPhysicalToWorld = vtk.vtkMatrix4x4()
         self._tableMode = False
         self._tablePending = False
 
@@ -1197,11 +1187,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             tool.detachVR()
 
     def _onFrameStart(self, caller, event):
-        if self.room.props:
-            started = time.perf_counter()
-            caller.GetPhysicalToWorldMatrix(self._roomPhysicalToWorld)
-            if self.room.followIfMoved(self._roomPhysicalToWorld):
-                self.profiler.add("Room follows the view", (time.perf_counter() - started) * 1000.0)
         self._frameStartedAt = time.perf_counter()
 
     def _onFrameEnd(self, caller, event):

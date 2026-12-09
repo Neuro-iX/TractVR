@@ -288,15 +288,23 @@ class FiberIndex:
     def matches(self, polyData):
         return polyData is self.source and (polyData is None or polyData.GetMTime() == self.mtime)
 
-    def fibersInside(self, tool):
+    def fibersInside(self, tool, toWorld=None):
         lo, hi = tool.bounds()
+        if toWorld is not None:
+            rotation, translation = toWorld[:3, :3], toWorld[:3, 3]
+            corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+            local = (corners - translation) @ np.linalg.inv(rotation).T
+            lo, hi = local.min(axis=0), local.max(axis=0)
         near = np.all(self.upper >= lo, axis=1) & np.all(self.lower <= hi, axis=1)
         if not near.any():
             return np.zeros(0, dtype=np.int64)
         starts = self.chunkStarts[near]
         lengths = self.chunkEnds[near] - starts
         pointIds = np.arange(lengths.sum()) + np.repeat(starts - np.cumsum(lengths) + lengths, lengths)
-        inside = tool.contains(self.points[pointIds])
+        points = self.points[pointIds]
+        if toWorld is not None:
+            points = points @ rotation.T + translation
+        inside = tool.contains(points)
         return np.unique(self.fiberOfPoint[pointIds[inside]])
 
 
@@ -626,6 +634,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._cubeCountedCenter = None
         self._fiberIndex = None
         self._appliedCut = None
+        self._bundleTransformNode = None
+        self._cutBundleTransform = vtk.vtkTransform()
         self._cutTimer = QTimer()
         self._cutTimer.setSingleShot(True)
         self._cutTimer.setInterval(CUT_REFRESH_MS)
@@ -1288,17 +1298,19 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     # fois puis mis en cache (le bundle n'est pas déplacé par la rotation, donc son centre
     # monde reste stable).
     def _getFiberPivotWorld(self):
-        if self._fiberPivotWorld is not None:
+        if self._fiberPivotWorld is None:
+            fbn = self.fbn
+            if fbn is None:
+                return None
+            polyData = fbn.GetPolyData()
+            if polyData is None or polyData.GetNumberOfPoints() == 0:
+                return None
+            center = polyData.GetCenter()
+            self._fiberPivotWorld = (center[0], center[1], center[2])
+        toWorld = self._bundleToWorld()
+        if toWorld is None:
             return self._fiberPivotWorld
-        fbn = self.fbn
-        if fbn is None:
-            return None
-        polyData = fbn.GetPolyData()
-        if polyData is None or polyData.GetNumberOfPoints() == 0:
-            return None
-        center = polyData.GetCenter()
-        self._fiberPivotWorld = (center[0], center[1], center[2])
-        return self._fiberPivotWorld
+        return tuple(_transformPoint(toWorld, self._fiberPivotWorld))
 
     # >>> NEW: direction "devant" du HMD (monde), projetée à l'horizontale (composante
     # verticale retirée) pour ne pas dépendre de l'inclinaison de la tête.
@@ -1383,11 +1395,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
         orbit.Translate(pivot[0], pivot[1], pivot[2])
 
-        currentMatrix = vtk.vtkMatrix4x4()
-        renderWindow.GetPhysicalToWorldMatrix(currentMatrix)
-        newMatrix = vtk.vtkMatrix4x4()
-        vtk.vtkMatrix4x4.Multiply4x4(orbit.GetMatrix(), currentMatrix, newMatrix)
-        self._setPhysicalToWorld(renderWindow, newMatrix)
+        rotation = vtk.vtkMatrix4x4()
+        vtk.vtkMatrix4x4.Invert(orbit.GetMatrix(), rotation)
+        self._rotateBundle(rotation)
 
     def disableSelection(self):
         nodeClasses = ("vtkMRMLScalarVolumeNode", "vtkMRMLFiberBundleNode", "vtkMRMLSegmentationNode")
@@ -1428,6 +1438,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.fbn = fiberBundle
         self.implicitBool = vtk.vtkImplicitBoolean()
         self.implicitBool.SetOperationTypeToUnion()
+        self.implicitBool.SetTransform(self._cutBundleTransform)
+        self._bundleTransformNode = None
+        self._syncCutBundleTransform()
         self.efr = self.fbn.GetExtractFromROI()
         self._configureFiberFilter()
         self.fbn.SetSelectWithMarkups(True)
@@ -1514,15 +1527,61 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self._fiberIndex is None or not self._fiberIndex.matches(source):
             self._fiberIndex = FiberIndex(source)
             self._appliedCut = None
-        cut = self._fiberIndex.fibersInside(tool)
+        toWorld = self._bundleToWorld()
+        cut = self._fiberIndex.fibersInside(tool, None if toWorld is None else np.array(
+            [[toWorld.GetElement(r, c) for c in range(4)] for r in range(4)]))
         if not force and self._appliedCut is not None and np.array_equal(cut, self._appliedCut):
             self.profiler.add("Cut check, fibers unchanged", (time.perf_counter() - started) * 1000.0)
             return
         self._appliedCut = cut
         tool.updateImplicit()
+        self._syncCutBundleTransform()
         self.efr.Modified()
         self._updateFiberDisplay()
         self.profiler.add("Cut refresh, fibers changed", (time.perf_counter() - started) * 1000.0)
+
+    def _bundleToWorld(self):
+        if self.fbn is None or self.fbn.GetParentTransformNode() is None:
+            return None
+        matrix = vtk.vtkMatrix4x4()
+        self.fbn.GetParentTransformNode().GetMatrixTransformToWorld(matrix)
+        return matrix
+
+    def _syncCutBundleTransform(self):
+        toWorld = self._bundleToWorld()
+        if toWorld is None:
+            toWorld = vtk.vtkMatrix4x4()
+        self._cutBundleTransform.SetMatrix(toWorld)
+
+    def _ensureBundleTransform(self):
+        if self.fbn is None:
+            return None
+        node = self._bundleTransformNode
+        if node is not None and slicer.mrmlScene.IsNodePresent(node) and self.fbn.GetParentTransformNode() is node:
+            return node
+        node = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLLinearTransformNode", "TractVR bundle rotation")
+        previous = self.fbn.GetParentTransformNode()
+        if previous is not None:
+            node.SetAndObserveTransformNodeID(previous.GetID())
+        self.fbn.SetAndObserveTransformNodeID(node.GetID())
+        self._bundleTransformNode = node
+        return node
+
+    def _rotateBundle(self, worldRotation):
+        node = self._ensureBundleTransform()
+        if node is None:
+            return
+        toWorld = vtk.vtkMatrix4x4()
+        node.GetMatrixTransformToWorld(toWorld)
+        rotated = vtk.vtkMatrix4x4()
+        vtk.vtkMatrix4x4.Multiply4x4(worldRotation, toWorld, rotated)
+        parent = node.GetParentTransformNode()
+        if parent is not None:
+            fromWorld = vtk.vtkMatrix4x4()
+            parent.GetMatrixTransformFromWorld(fromWorld)
+            vtk.vtkMatrix4x4.Multiply4x4(fromWorld, rotated, rotated)
+        node.SetMatrixTransformToParent(rotated)
+        self._cutTimer.start()
 
     def _updateFiberDisplay(self):
         for i in range(self.fbn.GetNumberOfDisplayNodes()):
@@ -1564,6 +1623,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self.activeTool.flash()
             self._cutTimer.stop()
             self.activeTool.updateImplicit()
+        self._syncCutBundleTransform()
         self.updateClickCount += 1
         self.efr.Update()
         outputPD = self.efr.GetOutput()

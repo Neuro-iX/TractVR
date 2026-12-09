@@ -14,6 +14,7 @@ import time
 import csv
 from datetime import datetime
 from qt import QWidget, QObject, QEvent, QApplication, Qt, QTimer
+import contextlib
 import math
 import qt
 import numpy as np
@@ -31,6 +32,8 @@ TOOL_OPACITY = 0.3
 CUBE_MOVE_COUNT_MIN_MM = 0.5
 CUT_REFRESH_MS = 100
 FIBER_CHUNK_POINTS = 16
+PERF_REPORT_SECONDS = 10
+PERF_FRAME_GAP_MAX_MS = 250
 
 
 #
@@ -67,6 +70,56 @@ def _dot(a, b):
 def _clampToolSize(size):
     return max(TOOL_MIN_SIZE_MM, min(TOOL_MAX_SIZE_MM, int(round(size))))
 
+def _stats(values):
+    v = sorted(values)
+    n = len(v)
+    return f"n={n} avg {sum(v) / n:.2f} p95 {v[min(n - 1, int(0.95 * n))]:.2f} max {v[-1]:.2f} ms"
+
+
+class FrameProfiler:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.lastFrame = None
+        self.windowStart = time.perf_counter()
+        self.window = ({}, {})
+        self.session = ({}, {})
+
+    def frame(self, state):
+        now = time.perf_counter()
+        if self.lastFrame is not None:
+            gapMs = (now - self.lastFrame) * 1000.0
+            if gapMs < PERF_FRAME_GAP_MAX_MS:
+                for frames, _ in (self.window, self.session):
+                    frames.setdefault(state, []).append(gapMs)
+        self.lastFrame = now
+        if now - self.windowStart >= PERF_REPORT_SECONDS:
+            self.report(f"last {now - self.windowStart:.0f} s", self.window)
+            self.window = ({}, {})
+            self.windowStart = now
+
+    def add(self, name, ms):
+        for _, costs in (self.window, self.session):
+            costs.setdefault(name, []).append(ms)
+
+    @contextlib.contextmanager
+    def timed(self, name):
+        start = time.perf_counter()
+        try:
+            yield
+        finally:
+            self.add(name, (time.perf_counter() - start) * 1000.0)
+
+    def report(self, title, data):
+        frames, costs = data
+        for state, gaps in sorted(frames.items()):
+            median = sorted(gaps)[len(gaps) // 2]
+            slow = sum(1 for g in gaps if g > 1.5 * median)
+            print(f"[VR][perf] {title} | frame interval, {state}: {_stats(gaps)}, {slow} frames over 1.5x median")
+        for name, values in sorted(costs.items()):
+            print(f"[VR][perf] {title} | {name}: {_stats(values)}")
+
 
 class CuttingTool:
     def __init__(self, kind):
@@ -89,22 +142,39 @@ class CuttingTool:
         self.modelNode.SetAndObserveDisplayNodeID(self.displayNode.GetID())
         self.transformNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLLinearTransformNode", name + "_Center")
         self.modelNode.SetAndObserveTransformNodeID(self.transformNode.GetID())
+        self.implicitTransform = vtk.vtkTransform()
+        if kind == "cube":
+            self.implicit.SetTransform(self.implicitTransform)
         self.setCenter(TOOL_START_POSITION)
         self.applyGeometry()
 
-    def center(self):
+    def pose(self):
         m = vtk.vtkMatrix4x4()
         self.transformNode.GetMatrixTransformToParent(m)
+        return m
+
+    def center(self):
+        m = self.pose()
         return (m.GetElement(0, 3), m.GetElement(1, 3), m.GetElement(2, 3))
 
-    def setCenter(self, center):
-        m = vtk.vtkMatrix4x4()
-        self.transformNode.GetMatrixTransformToParent(m)
-        if max(abs(m.GetElement(i, 3) - center[i]) for i in range(3)) < 0.01:
+    def rotation(self):
+        m = self.pose()
+        return np.array([[m.GetElement(r, c) for c in range(3)] for r in range(3)])
+
+    def setPose(self, rotation, center):
+        m = self.pose()
+        moved = max(abs(m.GetElement(r, 3) - center[r]) for r in range(3)) >= 0.01
+        turned = max(abs(m.GetElement(r, c) - rotation[r][c]) for r in range(3) for c in range(3)) >= 1e-4
+        if not moved and not turned:
             return
-        for i in range(3):
-            m.SetElement(i, 3, center[i])
+        for r in range(3):
+            for c in range(3):
+                m.SetElement(r, c, rotation[r][c])
+            m.SetElement(r, 3, center[r])
         self.transformNode.SetMatrixTransformToParent(m)
+
+    def setCenter(self, center):
+        self.setPose(self.rotation(), center)
 
     def applyGeometry(self):
         if self.kind == "cube":
@@ -121,7 +191,10 @@ class CuttingTool:
         c = self.center()
         half = self.size / 2.0
         if self.kind == "cube":
-            self.implicit.SetBounds(c[0] - half, c[0] + half, c[1] - half, c[1] + half, c[2] - half, c[2] + half)
+            self.implicit.SetBounds(-half, half, -half, half, -half, half)
+            toLocal = vtk.vtkMatrix4x4()
+            vtk.vtkMatrix4x4.Invert(self.pose(), toLocal)
+            self.implicitTransform.SetMatrix(toLocal)
         else:
             self.implicit.SetCenter(c)
             self.implicit.SetRadius(half)
@@ -130,12 +203,15 @@ class CuttingTool:
         c = np.array(self.center())
         half = self.size / 2.0
         if self.kind == "cube":
-            return np.all(np.abs(points - c) <= half, axis=1)
+            return np.all(np.abs((points - c) @ self.rotation()) <= half, axis=1)
         return ((points - c) ** 2).sum(axis=1) <= half * half
 
     def bounds(self):
         c = np.array(self.center())
         half = self.size / 2.0
+        if self.kind == "cube":
+            extent = half * np.abs(self.rotation()).sum(axis=1)
+            return c - extent, c + extent
         return c - half, c + half
 
     def setVisible(self, visible):
@@ -432,6 +508,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._cutTimer.setSingleShot(True)
         self._cutTimer.setInterval(CUT_REFRESH_MS)
         self._cutTimer.timeout.connect(self._refreshCut)
+        self.profiler = FrameProfiler()
 
         self.buttonPressCount = 0
         self.buttonReleaseCount = 0
@@ -525,6 +602,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     # >>> NEW: callback mouvement HMD (intègre translation & rotation)
     def _onHMDTransformModified(self, caller, event):
+        with self.profiler.timed("Headset tracking"):
+            self._trackHMDPose(caller)
+
+    def _trackHMDPose(self, caller):
          # On lit la pose depuis le node qui a changé (caller) sinon depuis le HMD connu
         node = caller if isinstance(caller, slicer.vtkMRMLTransformNode) else self._headTransformNode
         if not node:
@@ -615,6 +696,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self.updateClickCount = 0
                 self.cubeMoveCount = 0
                 self.timeRunning = True
+                self.profiler.reset()
 
                 # Reset métriques à chaque session
                 self.buttonPressCount = 0
@@ -795,17 +877,20 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onShrinkToolEvent(self, caller, event, calldata):
         if self._isButtonPress("x", calldata) and not self._aButtonDown:
-            self._resizeActiveTool(-TOOL_SIZE_STEP_MM)
+            with self.profiler.timed("X/Y: resize tool"):
+                self._resizeActiveTool(-TOOL_SIZE_STEP_MM)
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onGrowToolEvent(self, caller, event, calldata):
         if self._isButtonPress("y", calldata):
-            self._resizeActiveTool(TOOL_SIZE_STEP_MM)
+            with self.profiler.timed("X/Y: resize tool"):
+                self._resizeActiveTool(TOOL_SIZE_STEP_MM)
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onSwitchToolEvent(self, caller, event, calldata):
         if self._isButtonPress("trigger", calldata):
-            self._switchTool()
+            with self.profiler.timed("Left trigger: switch tool"):
+                self._switchTool()
 
     def _runningXRBackend(self, vr, viewNode):
         viewWidget = vr.viewWidget()
@@ -889,7 +974,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _onRecenterButtonEvent(self, caller, event):
         self._aButtonDown = not self._aButtonDown
         if self._aButtonDown:
-            self._recenterFiberBundleInView()
+            with self.profiler.timed("A: recentre bundle"):
+                self._recenterFiberBundleInView()
 
     def _recenterFiberBundleInView(self):
         pivot = self._getFiberPivotWorld()
@@ -955,8 +1041,14 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     # No @vtk.calldata_type decorator: LeftAimPoseEvent calldata type varies by SlicerVR build
     # and the decorator silently suppresses the callback when the type doesn't match VTK_OBJECT.
     def _onLeftControllerMoveEvent(self, caller=None, event=None):
-        self._applyTurntableRotation(self._leftStickX, self._leftStickY)
-        self._followLeftController()
+        self.profiler.frame("stick turning bundle" if self._isRotating() else "stick at rest")
+        with self.profiler.timed("Left stick: turn bundle"):
+            self._applyTurntableRotation(self._leftStickX, self._leftStickY)
+        with self.profiler.timed("Tool follows left controller"):
+            self._followLeftController()
+
+    def _isRotating(self):
+        return abs(self._leftStickX) >= VR_STICK_DEADZONE or abs(self._leftStickY) >= VR_STICK_DEADZONE
 
     # >>> NEW: grip gauche (left_grip_click) -> modificateur de mode de rotation (roulis)
     @vtk.calldata_type(vtk.VTK_OBJECT)
@@ -1189,11 +1281,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 return
         m = vtk.vtkMatrix4x4()
         node.GetMatrixTransformToWorld(m)
-        forward = _normalize((-m.GetElement(0, 2), -m.GetElement(1, 2), -m.GetElement(2, 2)))
-        if forward == (0.0, 0.0, 0.0):
+        axes = [_normalize((m.GetElement(0, c), m.GetElement(1, c), m.GetElement(2, c))) for c in range(3)]
+        if (0.0, 0.0, 0.0) in axes:
             return
+        forward = [-a for a in axes[2]]
         offset = TOOL_HAND_GAP_MM + tool.size / 2.0
-        tool.setCenter([m.GetElement(i, 3) + forward[i] * offset for i in range(3)])
+        rotation = [[axes[c][r] for c in range(3)] for r in range(3)]
+        tool.setPose(rotation, [m.GetElement(i, 3) + forward[i] * offset for i in range(3)])
 
     def _setActiveToolSize(self, size):
         tool = self.activeTool
@@ -1212,16 +1306,29 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         tool = self.activeTool
         if tool is None or self.efr is None:
             return
+        if not force and self._isRotating():
+            self._cutTimer.start()
+            return
+        started = time.perf_counter()
         source = self.efr.GetInput()
         if self._fiberIndex is None or not self._fiberIndex.matches(source):
             self._fiberIndex = FiberIndex(source)
             self._appliedCut = None
         cut = self._fiberIndex.fibersInside(tool)
         if not force and self._appliedCut is not None and np.array_equal(cut, self._appliedCut):
+            self.profiler.add("Cut check, fibers unchanged", (time.perf_counter() - started) * 1000.0)
             return
         self._appliedCut = cut
         tool.updateImplicit()
         self.efr.Modified()
+        self._updateFiberDisplay()
+        self.profiler.add("Cut refresh, fibers changed", (time.perf_counter() - started) * 1000.0)
+
+    def _updateFiberDisplay(self):
+        for i in range(self.fbn.GetNumberOfDisplayNodes()):
+            displayNode = self.fbn.GetNthDisplayNode(i)
+            if displayNode.GetVisibility() and displayNode.GetOutputPolyDataConnection() is not None:
+                displayNode.GetOutputPolyDataConnection().GetProducer().Update()
 
     def _resizeActiveTool(self, delta):
         if self.activeTool is None:
@@ -1252,6 +1359,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def onSaveFiber(self):
         if self.efr is None:
             return
+        started = time.perf_counter()
         if self.activeTool is not None:
             self.activeTool.flash()
             self._cutTimer.stop()
@@ -1271,6 +1379,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._configureFiberFilter()
         self._fiberIndex = None
         self._appliedCut = None
+        self._updateFiberDisplay()
+        self.profiler.add("B: update fiber", (time.perf_counter() - started) * 1000.0)
 
        # >>> NEW: nettoyage des observeurs VR
     def _teardownVRSensors(self):
@@ -1336,6 +1446,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             # >>> NEW: print métriques VR
             print(f"[VR] Press: {self.buttonPressCount} | Release: {self.buttonReleaseCount} | Interactions: {self.interactionCount}")
             print(f"[VR] HMD distance: {self.hmdDistance_mm:.1f} mm | rotation: {self.hmdRotation_deg:.1f}°")
+            self.profiler.report("session", self.profiler.session)
 
             self.saveResultsToFile(duration, self.updateClickCount, self.cubeMoveCount, numFibers,self.buttonPressCount,
                 self.buttonReleaseCount,

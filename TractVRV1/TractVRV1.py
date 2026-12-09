@@ -365,7 +365,7 @@ class VirtualRoom:
             center=(0.0, 0.0035, 0.0), innerRadius=TABLE_RADIUS_M * 0.92,
             outerRadius=TABLE_RADIUS_M, height=0.005, color=RIM_BAND_COLOR)
         column = Props.discActor(
-            center=(0.0, -TABLE_COLUMN_LENGTH_M / 2.0, 0.0),
+            center=(0.0, -TABLE_TOP_THICKNESS_M / 2.0 - TABLE_COLUMN_LENGTH_M / 2.0, 0.0),
             radius=TABLE_COLUMN_RADIUS_M, height=TABLE_COLUMN_LENGTH_M, color=COLUMN_COLOR)
         self.tableProps = [top, rim, column]
         self.reanchor(physicalToWorld)

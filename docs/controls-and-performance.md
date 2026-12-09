@@ -4,22 +4,24 @@ The headset shows a smooth image only when Slicer finishes each frame in time. A
 
 ## Commands
 
-The cost column is the main-thread time TractVR adds. It was measured in Slicer 5.12.3 without a headset, on `FiberBundle1.vtk` (1,272 fibers, 119,185 points), with a 20 mm tool. The headset column waits for the next session's `[VR][perf]` log.
+Both cost columns give the main-thread time TractVR adds. The headless column was measured in Slicer 5.12.3 without a headset, on `FiberBundle1.vtk` (1,272 fibers, 119,185 points), with a 20 mm tool. The headset column is the average from a 3.5-minute session on 2026-12-09 with the same bundle, on a Quest 3 over Quest Link with passthrough.
 
 | Command | Input | What it does | When it runs | Cost, headless | Cost, headset |
 | --- | --- | --- | --- | --- | --- |
-| Move the tool | Move and turn the left controller | The active cube or sphere follows the controller, 20 mm in front of it, and turns with it | Every frame | 0.06 ms | next session |
-| Live cut check | Automatic | Checks whether the fibers inside the tool changed | At most every 100 ms, paused while the left stick turns the bundle | 0.4 ms | next session |
-| Live cut refresh | Automatic | Hides the fibers that pass through the tool and recolours the rest | Only when the check finds a change | 21 ms | next session |
-| Turn the bundle | Left stick left/right, forward/back | Turns or tilts the bundle around its centre | Every frame while the stick is pushed | headset only | next session |
-| Roll the bundle | Left grip held + left stick left/right | Rolls the bundle around your line of sight | Every frame while the stick is pushed | headset only | next session |
-| Switch tool | Left trigger | Switches between cube and sphere. The first press creates the other tool. | Once per press | 22 ms | next session |
-| Resize tool | Left X shrinks, left Y grows | Changes the active tool by 5 mm, from 5 to 150 mm | Once per press | 24 ms | next session |
-| Update fiber | Right B | Removes the fibers inside the tool for good. The tool flashes white. | Once per press | 43 ms | next session |
-| Recentre | Right A | Brings the bundle to the centre of your view at the same distance | Once per press | headset only | next session |
-| Headset tracking | Automatic | Adds up the headset distance and rotation for the session log | Every headset pose change | 0.01 ms | next session |
+| Move the tool | Move and turn the left controller | The active cube or sphere follows the controller, 20 mm in front of it, and turns with it | Every frame | 0.06 ms | 4.5 ms (p95 12.7) |
+| Live cut check | Automatic | Checks whether the fibers inside the tool changed | At most every 100 ms, paused while the left stick turns the bundle | 0.4 ms | 0.7 ms |
+| Live cut refresh | Automatic | Hides the fibers that pass through the tool and recolours the rest | Only when the check finds a change | 21 ms | 18 ms |
+| Turn the bundle | Left stick left/right, forward/back | Turns or tilts the bundle around its centre | Every frame while the stick is pushed | headset only | 0.4 ms |
+| Roll the bundle | Left grip held + left stick left/right | Rolls the bundle around your line of sight | Every frame while the stick is pushed | headset only | 0.4 ms |
+| Switch tool | Left trigger | Switches between cube and sphere. The first press creates the other tool. | Once per press | 22 ms | 20 ms |
+| Resize tool | Left X shrinks, left Y grows | Changes the active tool by 5 mm, from 5 to 150 mm | Once per press | 24 ms | 17 ms |
+| Update fiber | Right B | Removes the fibers inside the tool for good. The tool flashes white. | Once per press | 43 ms | 66 ms |
+| Recentre | Right A | Brings the bundle to the centre of your view at the same distance | Once per press | headset only | 1.8 ms |
+| Headset tracking | Automatic | Adds up the headset distance and rotation for the session log | Every headset pose change | 0.01 ms | 0.04 ms |
 
-The per-frame commands stay far under the frame budget. The live cut refresh takes about one and a half frames, and it runs at most 10 times a second, so it can drop up to 10 frames a second while the tool crosses fibers. Each button press drops two or three frames once.
+In the headset, Slicer delivered a new image every 27 ms on average, about 36 per second, both with the stick at rest and while it turned the bundle. That is about twice the 13.9 ms budget, so the headset shows each image at least twice. About 1 frame in 11 at rest and 1 in 27 while turning took 40 ms or more, and those are the visible stutters.
+
+TractVR's own per-frame work adds up to about 5 ms of each 27 ms frame. Almost all of it is the tool following the hand, which takes 4.5 ms in the headset against 0.06 ms headless. The extra time goes to Slicer reacting each time the tool moves. The other 22 ms per frame are spent outside TractVR's code, most likely in rendering.
 
 ## Reading the log in the next session
 

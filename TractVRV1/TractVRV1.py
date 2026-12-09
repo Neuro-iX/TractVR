@@ -34,6 +34,13 @@ CUT_REFRESH_MS = 100
 FIBER_CHUNK_POINTS = 16
 PERF_REPORT_SECONDS = 10
 PERF_FRAME_GAP_MAX_MS = 250
+TABLE_DISTANCE_M = 0.6
+TABLE_BELOW_HEAD_M = 0.6
+TABLE_RADIUS_M = 0.3
+TABLE_TOP_THICKNESS_M = 0.04
+TABLE_COLUMN_RADIUS_M = 0.06
+TABLE_COLUMN_LENGTH_M = 1.5
+BUNDLE_CLEARANCE_M = 0.05
 
 
 #
@@ -66,6 +73,37 @@ def _cross(a, b):
 
 def _dot(a, b):
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+def _transformPoint(matrix, point):
+    return matrix.MultiplyPoint((point[0], point[1], point[2], 1.0))[:3]
+
+
+def _tablePlacement(physicalToWorld, headWorld, pivotWorld, bundleRadiusWorld):
+    worldToPhysical = vtk.vtkMatrix4x4()
+    vtk.vtkMatrix4x4.Invert(physicalToWorld, worldToPhysical)
+    headPos = [headWorld.GetElement(r, 3) for r in range(3)]
+    headPhysical = _transformPoint(worldToPhysical, headPos)
+    forwardWorld = [-headWorld.GetElement(r, 2) for r in range(3)]
+    forwardPhysical = [sum(worldToPhysical.GetElement(r, c) * forwardWorld[c] for c in range(3)) for r in range(3)]
+    forwardPhysical[1] = 0.0
+    if _norm(forwardPhysical) < 1e-6:
+        forwardPhysical = [0.0, 0.0, -1.0]
+    forwardPhysical = _normalize(forwardPhysical)
+    tableTop = (
+        headPhysical[0] + forwardPhysical[0] * TABLE_DISTANCE_M,
+        headPhysical[1] - TABLE_BELOW_HEAD_M,
+        headPhysical[2] + forwardPhysical[2] * TABLE_DISTANCE_M)
+    if pivotWorld is None:
+        return tableTop, None
+    worldPerMeter = _norm([physicalToWorld.GetElement(r, 0) for r in range(3)])
+    target = (tableTop[0], tableTop[1] + bundleRadiusWorld / worldPerMeter + BUNDLE_CLEARANCE_M, tableTop[2])
+    targetWorld = _transformPoint(physicalToWorld, target)
+    shift = vtk.vtkTransform()
+    shift.Translate(*[p - t for p, t in zip(pivotWorld, targetWorld)])
+    placed = vtk.vtkMatrix4x4()
+    vtk.vtkMatrix4x4.Multiply4x4(shift.GetMatrix(), physicalToWorld, placed)
+    return tableTop, placed
+
 
 def _clampToolSize(size):
     return max(TOOL_MIN_SIZE_MM, min(TOOL_MAX_SIZE_MM, int(round(size))))
@@ -271,7 +309,10 @@ VR_ROLL_SPEED_DEG_PER_SEC = 60.0
 class VirtualRoom:
     def __init__(self):
         self.anchor = vtk.vtkMatrix4x4()
+        self.tableAnchor = vtk.vtkMatrix4x4()
+        self.tableTop = None
         self.props = []
+        self.tableProps = []
         self.renderer = None
 
     @staticmethod
@@ -287,7 +328,6 @@ class VirtualRoom:
         from VRStageLib.Constants import (
             COLUMN_COLOR, FLOOR_BASE_COLOR, FLOOR_RADIUS_M, FLOOR_THICKNESS_M,
             OVERHEAD_LIGHT_COLOR, WALL_BASE_COLOR)
-        self.teardown()
         floor = Props.discActor(
             center=(0.0, FLOOR_THICKNESS_M / 2.0, 0.0),
             radius=FLOOR_RADIUS_M, height=FLOOR_THICKNESS_M, color=FLOOR_BASE_COLOR)
@@ -300,22 +340,48 @@ class VirtualRoom:
         ceiling = Props.ceilingLightActor(COLUMN_COLOR, OVERHEAD_LIGHT_COLOR)
         self.props = [floor, floorGrid, walls, ceiling]
         self.reanchor(physicalToWorld)
-        for prop in self.props:
+        self._addProps(renderer, self.props, self.anchor)
+
+    def buildTable(self, renderer, physicalToWorld, tableTop):
+        from VRStageLib import Props
+        from VRStageLib.Constants import COLUMN_COLOR, RIM_BAND_COLOR, TABLE_RING_COLOR
+        self.tableTop = tableTop
+        top = Props.discActor(
+            center=(0.0, -TABLE_TOP_THICKNESS_M / 2.0, 0.0),
+            radius=TABLE_RADIUS_M, height=TABLE_TOP_THICKNESS_M, color=TABLE_RING_COLOR)
+        rim = Props.annulusActor(
+            center=(0.0, 0.0035, 0.0), innerRadius=TABLE_RADIUS_M * 0.92,
+            outerRadius=TABLE_RADIUS_M, height=0.005, color=RIM_BAND_COLOR)
+        column = Props.discActor(
+            center=(0.0, -TABLE_COLUMN_LENGTH_M / 2.0, 0.0),
+            radius=TABLE_COLUMN_RADIUS_M, height=TABLE_COLUMN_LENGTH_M, color=COLUMN_COLOR)
+        self.tableProps = [top, rim, column]
+        self.reanchor(physicalToWorld)
+        self._addProps(renderer, self.tableProps, self.tableAnchor)
+
+    def _addProps(self, renderer, props, anchor):
+        for prop in props:
             prop.PickableOff()
-            prop.SetUserMatrix(self.anchor)
+            prop.SetUserMatrix(anchor)
             renderer.AddViewProp(prop)
         self.renderer = renderer
 
     def reanchor(self, physicalToWorld):
         self.anchor.DeepCopy(physicalToWorld)
-        for prop in self.props:
+        if self.tableTop is not None:
+            offset = vtk.vtkTransform()
+            offset.Translate(*self.tableTop)
+            vtk.vtkMatrix4x4.Multiply4x4(physicalToWorld, offset.GetMatrix(), self.tableAnchor)
+        for prop in self.props + self.tableProps:
             prop.Modified()
 
     def teardown(self):
         if self.renderer is not None:
-            for prop in self.props:
+            for prop in self.props + self.tableProps:
                 self.renderer.RemoveViewProp(prop)
         self.props = []
+        self.tableProps = []
+        self.tableTop = None
         self.renderer = None
 
 
@@ -562,6 +628,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.profiler = FrameProfiler()
         self.room = VirtualRoom()
         self._roomViewWidget = None
+        self._tablePending = False
 
         self.buttonPressCount = 0
         self.buttonReleaseCount = 0
@@ -657,6 +724,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _onHMDTransformModified(self, caller, event):
         with self.profiler.timed("Headset tracking"):
             self._trackHMDPose(caller)
+        if self._tablePending and isinstance(caller, slicer.vtkMRMLTransformNode):
+            with self.profiler.timed("Table placement"):
+                self._placeTable(caller)
 
     def _trackHMDPose(self, caller):
          # On lit la pose depuis le node qui a changé (caller) sinon depuis le HMD connu
@@ -825,7 +895,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                         self.vrInteractor.AddObserver(ControllerEvents.RightButton1ClickEvent, self._onVRButtonEvent)
                     )
                     self._buttonObserversIds.append(
-                        self.vrInteractor.AddObserver(ControllerEvents.RightButton1ClickEvent, self._onRecenterButtonEvent)
+                        self.vrInteractor.AddObserver(ControllerEvents.RightButton1ClickEvent, self._onAButtonEvent)
                     )
 
                     # Right "B" (right_button2_click) -> Update Fiber.
@@ -882,10 +952,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._initHMDTracking()
 
     def _updateRoom(self, vr):
-        viewNode = vr.logic().GetVirtualRealityViewNode()
-        if viewNode is not None and hasattr(viewNode, "GetPassthrough") and viewNode.GetPassthrough():
-            print("[VR] Passthrough on: virtual room hidden.")
-            return
         if not VirtualRoom.available():
             print("[VR] Virtual room needs the VRStage module of SlicerVirtualReality. It is not installed.")
             return
@@ -895,12 +961,42 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if renderer is None:
             print("[VR] Virtual room skipped: no VR renderer.")
             return
+        viewWidget.connect("physicalToWorldMatrixModified()", self._onPhysicalToWorldModified)
+        self._roomViewWidget = viewWidget
+        self._tablePending = True
+        viewNode = vr.logic().GetVirtualRealityViewNode()
+        if viewNode is not None and hasattr(viewNode, "GetPassthrough") and viewNode.GetPassthrough():
+            print("[VR] Passthrough on: virtual room hidden, table only.")
+            return
         physicalToWorld = vtk.vtkMatrix4x4()
         renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
         self.room.build(renderer, physicalToWorld)
-        viewWidget.connect("physicalToWorldMatrixModified()", self._onPhysicalToWorldModified)
-        self._roomViewWidget = viewWidget
         print("[VR] Virtual room shown.")
+
+    def _placeTable(self, headNode):
+        self._tablePending = False
+        renderWindow = self._roomViewWidget.renderWindow() if self._roomViewWidget else None
+        renderer = renderWindow.GetRenderers().GetFirstRenderer() if renderWindow else None
+        if renderer is None:
+            return
+        physicalToWorld = vtk.vtkMatrix4x4()
+        renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
+        headWorld = vtk.vtkMatrix4x4()
+        headNode.GetMatrixTransformToParent(headWorld)
+        pivot = self._getFiberPivotWorld()
+        radius = 0.0
+        if pivot is not None:
+            b = self.fbn.GetPolyData().GetBounds()
+            radius = _norm([b[1] - b[0], b[3] - b[2], b[5] - b[4]]) / 2.0
+        tableTop, placed = _tablePlacement(physicalToWorld, headWorld, pivot, radius)
+        if placed is not None:
+            physicalToWorld = placed
+        self.room.buildTable(renderer, physicalToWorld, tableTop)
+        if placed is not None:
+            renderWindow.SetPhysicalToWorldMatrix(placed)
+            print("[VR] Table placed in front of you, fiber bundle set above it.")
+        else:
+            print("[VR] Table placed in front of you. No fiber bundle to set on it.")
 
     def _onPhysicalToWorldModified(self):
         if self._roomViewWidget is None:
@@ -919,6 +1015,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             except Exception:
                 pass
             self._roomViewWidget = None
+        self._tablePending = False
         self.room.teardown()
 
     def onPassthroughToggled(self, checked):
@@ -1065,35 +1162,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         else:
             self._bButtonDown = False  # release
 
-    def _onRecenterButtonEvent(self, caller, event):
+    def _onAButtonEvent(self, caller, event):
         self._aButtonDown = not self._aButtonDown
-        if self._aButtonDown:
-            with self.profiler.timed("A: recentre bundle"):
-                self._recenterFiberBundleInView()
-
-    def _recenterFiberBundleInView(self):
-        pivot = self._getFiberPivotWorld()
-        head = self._headTransformNode
-        if pivot is None or head is None:
-            print("[VR] 'A' pressed but no fiber bundle or headset pose is available yet.")
-            return
-        renderWindow = slicer.modules.virtualreality.viewWidget().renderWindow()
-        if renderWindow is None:
-            return
-        m = vtk.vtkMatrix4x4()
-        head.GetMatrixTransformToParent(m)
-        headPos = (m.GetElement(0, 3), m.GetElement(1, 3), m.GetElement(2, 3))
-        forward = _normalize((-m.GetElement(0, 2), -m.GetElement(1, 2), -m.GetElement(2, 2)))
-        distance = _norm([p - h for p, h in zip(pivot, headPos)])
-        target = [h + f * distance for h, f in zip(headPos, forward)]
-        shift = vtk.vtkTransform()
-        shift.Translate(pivot[0] - target[0], pivot[1] - target[1], pivot[2] - target[2])
-        currentMatrix = vtk.vtkMatrix4x4()
-        renderWindow.GetPhysicalToWorldMatrix(currentMatrix)
-        newMatrix = vtk.vtkMatrix4x4()
-        vtk.vtkMatrix4x4.Multiply4x4(shift.GetMatrix(), currentMatrix, newMatrix)
-        renderWindow.SetPhysicalToWorldMatrix(newMatrix)
-        print(f"[VR] 'A': fiber bundle centred in view at {distance:.0f} mm.")
 
     # Layer 1 Menu3DEvent handler (Slicer 5.12.0): aborts the menu and calls onSaveFiber().
     # In Slicer 5.12.3 the SlicerVR manifest replaces the VTK one so Menu3DEvent never

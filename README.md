@@ -55,7 +55,6 @@ This module is intended for trained professionals using tractography tools in a 
 | Left **X** | Shrink the active tool by 5 mm (min 5 mm) |
 | Left **Y** | Grow the active tool by 5 mm (max 150 mm) |
 | Right **B** | Update Fiber: remove the fibers inside the active tool |
-| Right **A** | Bring the fiber bundle to the centre of your view, at the same distance |
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
 | Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight |
@@ -68,7 +67,9 @@ Left trigger, X and Y need Slicer 5.12.3.
 [docs/controls-and-performance.md](docs/controls-and-performance.md) lists each control with its computation time per frame.
 
 ## Virtual room
-With passthrough off, TractVR places you in a 6 m virtual room with a floor grid, walls and a lit ceiling. The room stays fixed around you while the left stick turns the bundle and A recentres it. TractVR borrows the room from the VR Stage module of SlicerVirtualReality. Without that module, the background stays empty.
+With passthrough off, TractVR places you in a 6 m virtual room with a floor grid, walls and a lit ceiling. TractVR borrows the room from the VR Stage module of SlicerVirtualReality. Without that module, the background stays empty.
+
+On the first headset pose after **Start VR**, a table appears 60 cm in front of you, 60 cm below your eyes, with the fiber bundle centred 5 cm above it. The table also appears in passthrough mode. The room and the table stay fixed while the left stick turns the bundle. To move the table, stand where you want to work and click **Start VR** again.
 
 ## Passthrough (mixed reality)
 Passthrough shows the fiber bundle and the cube over the real room. It needs a Meta Quest 3 on Quest Link, a Meta developer account and the passthrough settings of the Meta Quest Link PC app.

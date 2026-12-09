@@ -79,6 +79,63 @@ def _cross(a, b):
 def _dot(a, b):
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
+TEXTURE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Resources", "Textures")
+WALL_TEXTURE_FILE = "tiles_0099_color_1k.jpg"
+FLOOR_TEXTURE_FILE = "wood_0057_color_1k.jpg"
+WALL_TEXTURE_TILE_M = 1.0
+FLOOR_TEXTURE_TILE_M = 1.0
+
+
+def _imageTexture(fileName):
+    reader = vtk.vtkJPEGReader()
+    reader.SetFileName(os.path.join(TEXTURE_DIR, fileName))
+    texture = vtk.vtkTexture()
+    texture.SetInputConnection(reader.GetOutputPort())
+    texture.InterpolateOn()
+    texture.RepeatOn()
+    texture.MipmapOn()
+    return texture
+
+
+def _roomPanel(origin, point1, point2, texture, tileMeters, color=(1.0, 1.0, 1.0)):
+    plane = vtk.vtkPlaneSource()
+    plane.SetOrigin(origin)
+    plane.SetPoint1(point1)
+    plane.SetPoint2(point2)
+    tile = vtk.vtkTransformTextureCoords()
+    tile.SetInputConnection(plane.GetOutputPort())
+    tile.SetScale(
+        math.dist(origin, point1) / tileMeters, math.dist(origin, point2) / tileMeters, 1.0)
+    mapper = vtk.vtkPolyDataMapper()
+    mapper.SetInputConnection(tile.GetOutputPort())
+    actor = vtk.vtkActor()
+    actor.SetMapper(mapper)
+    actor.SetTexture(texture)
+    actor.GetProperty().SetColor(*color)
+    actor.GetProperty().BackfaceCullingOn()
+    actor.GetProperty().SetAmbient(0.5)
+    actor.GetProperty().SetDiffuse(0.5)
+    return actor
+
+
+def _roomPanels():
+    from VRStageLib import Props
+    from VRStageLib.Constants import ROOM_CENTER_Y_M, ROOM_SIZE_M, WALL_BASE_COLOR
+    w, d = ROOM_SIZE_M[0] / 2.0, ROOM_SIZE_M[2] / 2.0
+    b, t = ROOM_CENTER_Y_M - ROOM_SIZE_M[1] / 2.0, ROOM_CENTER_Y_M + ROOM_SIZE_M[1] / 2.0
+    wall = _imageTexture(WALL_TEXTURE_FILE)
+    floor = _imageTexture(FLOOR_TEXTURE_FILE)
+    ceiling = Props.arrayToTexture(Props.wallPanelTexture(WALL_BASE_COLOR))
+    return [
+        _roomPanel((-w, b, -d), (w, b, -d), (-w, t, -d), wall, WALL_TEXTURE_TILE_M),
+        _roomPanel((w, b, d), (-w, b, d), (w, t, d), wall, WALL_TEXTURE_TILE_M),
+        _roomPanel((-w, b, d), (-w, b, -d), (-w, t, d), wall, WALL_TEXTURE_TILE_M),
+        _roomPanel((w, b, -d), (w, b, d), (w, t, -d), wall, WALL_TEXTURE_TILE_M),
+        _roomPanel((-w, b, d), (w, b, d), (-w, b, -d), floor, FLOOR_TEXTURE_TILE_M),
+        _roomPanel((-w, t, -d), (w, t, -d), (-w, t, d), ceiling, ROOM_SIZE_M[0] / 6.0, WALL_BASE_COLOR),
+    ]
+
+
 def _transformPoint(matrix, point):
     return matrix.MultiplyPoint((point[0], point[1], point[2], 1.0))[:3]
 
@@ -341,20 +398,9 @@ class VirtualRoom:
 
     def build(self, renderer, physicalToWorld, stage):
         from VRStageLib import Props
-        from VRStageLib.Constants import (
-            COLUMN_COLOR, FLOOR_BASE_COLOR, FLOOR_RADIUS_M, FLOOR_THICKNESS_M,
-            OVERHEAD_LIGHT_COLOR, WALL_BASE_COLOR)
-        floor = Props.discActor(
-            center=(0.0, FLOOR_THICKNESS_M / 2.0, 0.0),
-            radius=FLOOR_RADIUS_M, height=FLOOR_THICKNESS_M, color=FLOOR_BASE_COLOR)
-        floorGrid = Props.texturedDiscActor(
-            center=(0.0, FLOOR_THICKNESS_M + 0.001, 0.0), radius=FLOOR_RADIUS_M,
-            texture=Props.arrayToTexture(Props.floorPanelTexture(FLOOR_BASE_COLOR)),
-            ambient=0.55, diffuse=0.35)
-        walls = Props.roomActor(
-            WALL_BASE_COLOR, Props.arrayToTexture(Props.wallPanelTexture(WALL_BASE_COLOR)))
-        ceiling = Props.ceilingLightActor(COLUMN_COLOR, OVERHEAD_LIGHT_COLOR)
-        self.props = [floor, floorGrid, walls, ceiling]
+        from VRStageLib.Constants import COLUMN_COLOR, OVERHEAD_LIGHT_COLOR
+        ceilingLight = Props.ceilingLightActor(COLUMN_COLOR, OVERHEAD_LIGHT_COLOR)
+        self.props = _roomPanels() + [ceilingLight]
         self.stage.DeepCopy(stage)
         self.reanchor(physicalToWorld)
         self._addProps(renderer, self.props, self.anchor)

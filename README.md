@@ -77,7 +77,8 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Left **X** | Shrink the active tool one step: 75, 70 … 10, 5, 3, 1 mm |
 | Left **Y** | Grow the active tool one step: 1, 3, 5, 10 … 75 mm |
 | Right **B** | Update Fiber: remove the fibers inside the active tool |
-| Right **A** | Passthrough only: bring the fiber bundle to the centre of your view, at the same distance |
+| Right **A** | Switch between the virtual room and passthrough. The switch happens when you release A. Holding A and X together still moves the scene and does not switch. |
+| Right stick click | Passthrough only: bring the fiber bundle to the centre of your view, at the same distance |
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
 | Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight |
@@ -92,7 +93,7 @@ Left trigger, X and Y need Slicer 5.12.3.
 ## Virtual room
 With passthrough off, TractVR places you in a 6 m virtual room with a floor grid, walls and a lit ceiling. TractVR borrows the room from the VR Stage module of SlicerVirtualReality. Without that module, the background stays empty.
 
-On the first headset pose after **Start VR**, the room appears centred on you and facing where you look. A table stands at the same spot in the room every time: 60 cm in front of you and 60 cm below your eyes. The fiber bundle is centred 5 cm above it. The left stick turns the bundle in place above the table, and the room and the table do not move. The right stick flies you through the room, and the bundle stays above the table. To move the table, stand where you want to work and click **Start VR** again. In passthrough mode there is no room or table, and right A recentres the bundle instead.
+On the first headset pose after **Start VR**, the room appears centred on you and facing where you look. A table stands at the same spot in the room every time: 60 cm in front of you and 60 cm below your eyes. The fiber bundle is centred 5 cm above it. The left stick turns the bundle in place above the table, and the room and the table do not move. The right stick flies you through the room, and the bundle stays above the table. To move the table, stand where you want to work and click **Start VR** again. In passthrough mode there is no room or table, and a right stick click recentres the bundle instead. Right A switches between the two modes. The headset reconnects, which takes a few seconds, and the session counters keep running.
 
 The walls wear the Tiles 0099 marble texture and the floor wears the Wood 0057 hexagon texture, both from [TextureCan](https://www.texturecan.com) under CC0. The wall pattern repeats every 2 m and the floor pattern every metre. The wall copy is a 256-pixel version with softer edges and lower contrast. A fine, high-contrast pattern shimmers in the headset when Slicer misses a frame and the Quest fills the gap with a shifted old image. Walking out of the room hides the wall nearest to you, so you can look back in. To change a texture, put its colour JPEG in `TractVRV1/Resources/Textures` and set `WALL_TEXTURE_FILE` or `FLOOR_TEXTURE_FILE` in `TractVRV1.py`.
 

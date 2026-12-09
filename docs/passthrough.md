@@ -73,7 +73,8 @@ SlicerVirtualReality maps some Quest buttons differently on OpenXR than on OpenV
 | Move the scene with both hands | Both grips | A and X held together. X does not shrink the tool while A is held. |
 | Fly forward and back | Right thumbstick | Right thumbstick or right trigger |
 | Update Fiber | Right B | Right B |
-| Centre the fiber bundle in view | Not available: the bundle sits on the table | Right A |
+| Centre the fiber bundle in view | Not available: the bundle sits on the table | Right stick click |
+| Switch between room and passthrough | Right A, on release | Right A, on release |
 | Turn and tilt the fiber bundle | Left thumbstick | Left thumbstick |
 | Roll the fiber bundle | Left grip held and left thumbstick | Left grip held and left thumbstick |
 

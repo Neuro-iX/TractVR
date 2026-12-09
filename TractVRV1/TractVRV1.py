@@ -727,6 +727,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._menuSuppressObserverTag = None
         self._bButtonDown = False  # state flag: True between press and release
         self._aButtonDown = False
+        self._aChord = False
 
         # >>> NEW: left stick turntable rotation + modifier (roll) button
         self._leftStickObserverTag = None
@@ -1059,6 +1060,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     self._buttonObserversIds.append(
                         self.vrInteractor.AddObserver(ControllerEvents.RightButton1ClickEvent, self._onAButtonEvent)
                     )
+                    self._buttonObserversIds.append(
+                        self.vrInteractor.AddObserver(
+                            ControllerEvents.RightThumbstickClickEvent, self._onRightStickClickEvent, highPriority)
+                    )
 
                     # Right "B" (right_button2_click) -> Update Fiber.
                     # _onUpdateFiberButtonEvent handles the vtkEventDataDevice calldata used by
@@ -1125,7 +1130,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         viewNode = vr.logic().GetVirtualRealityViewNode()
         if viewNode is not None and hasattr(viewNode, "GetPassthrough") and viewNode.GetPassthrough():
-            print("[VR] Passthrough on: no virtual room or table. A recentres the bundle.")
+            print("[VR] Passthrough on: no virtual room or table. Right stick click recentres the bundle.")
             return
         self._roomViewWidget = viewWidget
         self._tablePending = True
@@ -1249,7 +1254,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onShrinkToolEvent(self, caller, event, calldata):
-        if self._isButtonPress("x", calldata) and not self._aButtonDown:
+        pressed = self._isButtonPress("x", calldata)
+        if pressed and self._aButtonDown:
+            self._aChord = True
+        elif pressed:
             with self.profiler.timed("X/Y: resize tool"):
                 self._resizeActiveTool(-TOOL_SIZE_STEP_MM)
 
@@ -1344,17 +1352,34 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         else:
             self._bButtonDown = False  # release
 
-    def _onAButtonEvent(self, caller, event):
-        self._aButtonDown = not self._aButtonDown
-        if self._aButtonDown and not self._tableMode:
-            with self.profiler.timed("A: recentre bundle"):
+    @vtk.calldata_type(vtk.VTK_OBJECT)
+    def _onAButtonEvent(self, caller, event, calldata):
+        wasDown = self._aButtonDown
+        self._aButtonDown = self._isButtonPress("a", calldata)
+        if self._aButtonDown:
+            self._aChord = False
+        elif wasDown and not self._aChord:
+            QTimer.singleShot(0, self._togglePassthrough)
+
+    def _togglePassthrough(self):
+        if self.ui is None:
+            print("[VR] A: passthrough needs the TractVR module panel.")
+            return
+        checkBox = self.ui.passthroughCheckBox
+        print(f"[VR] A: switching to {'the virtual room' if checkBox.checked else 'passthrough'}.")
+        checkBox.checked = not checkBox.checked
+
+    @vtk.calldata_type(vtk.VTK_OBJECT)
+    def _onRightStickClickEvent(self, caller, event, calldata):
+        if self._isButtonPress("rightStick", calldata) and not self._tableMode:
+            with self.profiler.timed("Right stick click: recentre bundle"):
                 self._recenterFiberBundleInView()
 
     def _recenterFiberBundleInView(self):
         pivot = self._getFiberPivotWorld()
         head = self._headTransformNode
         if pivot is None or head is None:
-            print("[VR] 'A' pressed but no fiber bundle or headset pose is available yet.")
+            print("[VR] Right stick click: no fiber bundle or headset pose is available yet.")
             return
         renderWindow = slicer.modules.virtualreality.viewWidget().renderWindow()
         if renderWindow is None:
@@ -1831,6 +1856,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._menuSuppressObserverTag = None
         self._bButtonDown = False
         self._aButtonDown = False
+        self._aChord = False
         self._leftStickObserverTag = None
         self._rotationModifierObserverTag = None
         self._propGrabSuppressTag = None

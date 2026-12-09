@@ -47,6 +47,28 @@ This module is intended for trained professionals using tractography tools in a 
 9. Repeat the move and update steps as needed until the fiber bundle is cleaned
 10. When the task is completed, click on **End** in the TractVR module
 
+### Open a bundle and the cube at every start
+Slicer runs `%USERPROFILE%\.slicerrc.py` each time it starts. Save this in that file, with the path of your bundle. Slicer then loads the bundle, opens TractVRV1 and creates the cube, so usage starts at step 5.
+
+```python
+TRACTVR_FIBER_BUNDLE = r"C:\path\to\FiberBundle.vtk"
+
+
+def _openTractVR():
+    import os
+    import slicer
+    if slicer.util.mainWindow() is None or not os.path.exists(TRACTVR_FIBER_BUNDLE):
+        return
+    slicer.util.loadFiberBundle(TRACTVR_FIBER_BUNDLE)
+    slicer.util.selectModule("TractVRV1")
+    slicer.util.getModuleWidget("TractVRV1").ui.cubeButton.click()
+
+
+qt.QTimer.singleShot(0, _openTractVR)
+```
+
+Slicer starts normally when the file is missing or the bundle path does not exist. The file does nothing in runs without a main window, such as `--no-main-window` scripts. Slicer runs this file after its startup signal, so the timer is what starts the function. Delete or rename the file to stop it.
+
 ### VR controls
 | Control | Action |
 | --- | --- |

@@ -23,11 +23,12 @@ import numpy as np
 from vtk.util.numpy_support import vtk_to_numpy
 
 LEFT_CONTROLLER_NODE_NAME = "VirtualReality.LeftController"
-TOOL_MIN_SIZE_MM = 3
+TOOL_MIN_SIZE_MM = 1
 TOOL_MAX_SIZE_MM = 75
 FREEZE_DUMP_AFTER_S = 5.0
 FREEZE_REARM_EVERY_S = 0.5
 TOOL_SIZE_STEP_MM = 5
+TOOL_SIZE_LADDER_MM = (1, 3) + tuple(range(TOOL_SIZE_STEP_MM, TOOL_MAX_SIZE_MM + 1, TOOL_SIZE_STEP_MM))
 TOOL_HAND_GAP_MM = 20.0
 TOOL_START_SIZE_MM = {"cube": 10, "sphere": 20}
 TOOL_START_POSITION = (30.0, 40.0, 50.0)
@@ -1624,9 +1625,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         size = self.activeTool.size
         if delta > 0:
-            target = (size // TOOL_SIZE_STEP_MM + 1) * TOOL_SIZE_STEP_MM
+            target = next((s for s in TOOL_SIZE_LADDER_MM if s > size), TOOL_MAX_SIZE_MM)
         else:
-            target = ((size - 1) // TOOL_SIZE_STEP_MM) * TOOL_SIZE_STEP_MM
+            target = next((s for s in reversed(TOOL_SIZE_LADDER_MM) if s < size), TOOL_MIN_SIZE_MM)
         if self._setActiveToolSize(target):
             self._syncSizeSlider()
         print(f"[VR][tool] {self.activeTool.kind} size {self.activeTool.size} mm")

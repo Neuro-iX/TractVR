@@ -14,7 +14,7 @@ Both cost columns give the main-thread time TractVR adds. The headless column wa
 | Turn the bundle | Left stick left/right, forward/back | Turns or tilts the bundle around its centre | Every frame while the stick is pushed | headset only | 0.4 ms |
 | Roll the bundle | Left grip held + left stick left/right | Rolls the bundle around your line of sight | Every frame while the stick is pushed | headset only | 0.4 ms |
 | Switch tool | Left trigger | Switches between cube and sphere. The first press creates the other tool. | Once per press | 22 ms | 20 ms |
-| Resize tool | Left X shrinks, left Y grows | Changes the active tool by 5 mm, from 3 to 75 mm | Once per press | 24 ms | 17 ms |
+| Resize tool | Left X shrinks, left Y grows | Steps the active tool through 1, 3, 5 mm, then multiples of 5 up to 75 mm | Once per press | 24 ms | 17 ms |
 | Update fiber | Right B | Removes the fibers inside the tool for good. The tool flashes white. | Once per press | 43 ms | 66 ms |
 | Place the table | Automatic, passthrough off | Places the table in front of you and sets the bundle above it | Once, on the first headset pose after Start VR | not measured | not measured |
 | Recentre | Right A, passthrough only | Brings the bundle to the centre of your view at the same distance | Once per press | headset only | 1.8 ms |

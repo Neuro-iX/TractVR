@@ -39,26 +39,31 @@ This module is intended for trained professionals using tractography tools in a 
 1. Launch **3D Slicer**
 2. Open the **TractVRV1** module
 3. Load the fiber bundle
-4. Click on **Create cube** to create the ROI cube used for fiber editing. The button refuses to run until a fiber bundle is loaded.
+4. Click on **Create cube** or **Create sphere** to create the tool used for fiber editing. Both buttons refuse to run until a fiber bundle is loaded. The slider sets the size of the active tool, from 5 to 150 mm.
 5. Connect the VR headset and make sure that **Steam** and **SteamVR** are installed and running
 6. Start the VR environment by clicking on **Start VR**
-7. In the VR environment, grab the red cube with the controller and move it to the region where fibers need to be removed
-8. Press **B** on the right controller, or click **Update Fiber** in the module, to remove the fibers inside the cube. The cube flashes white to confirm.
-9. Repeat the cube movement and update steps as needed until the fiber bundle is cleaned
+7. In the VR environment, the red tool follows your left controller, 20 mm in front of it. Move it to the region where fibers need to be removed. The fibers passing through it disappear.
+8. Press **B** on the right controller, or click **Update Fiber** in the module, to remove those fibers for good. The tool flashes white to confirm.
+9. Repeat the move and update steps as needed until the fiber bundle is cleaned
 10. When the task is completed, click on **End** in the TractVR module
 
 ### VR controls
 | Control | Action |
 | --- | --- |
-| Grab the red cube | Move the ROI cube |
-| Right **B** | Update Fiber: remove the fibers inside the cube |
+| Move the left controller | Move the active tool, cube or sphere |
+| Left trigger | Switch between cube and sphere. The first press creates the other tool. |
+| Left **X** | Shrink the active tool by 5 mm (min 5 mm) |
+| Left **Y** | Grow the active tool by 5 mm (max 150 mm) |
+| Right **B** | Update Fiber: remove the fibers inside the active tool |
 | Right **A** | Bring the fiber bundle to the centre of your view, at the same distance |
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
 | Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight |
 
 ### Session log
-Clicking **End** appends one row to `Resources/Logs/tractvrV1_log.csv`. The row holds the task duration, the number of updates and cube moves, the remaining fiber count, the controller button counts, and the distance and rotation of the headset.
+Clicking **End** appends one row to `Resources/Logs/tractvrV1_log.csv`. The row holds the task duration, the number of updates and cube moves (sphere moves are not counted), the remaining fiber count, the controller button counts, and the distance and rotation of the headset.
+
+Left trigger, X and Y need Slicer 5.12.3.
 
 ## Passthrough (mixed reality)
 Passthrough shows the fiber bundle and the cube over the real room. It needs a Meta Quest 3 on Quest Link, a Meta developer account and the passthrough settings of the Meta Quest Link PC app.

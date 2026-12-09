@@ -1,6 +1,6 @@
 # Passthrough (mixed reality) setup and troubleshooting
 
-Passthrough shows the fiber bundle and the red ROI cube over the real room, seen through the cameras of a Meta Quest 3. This guide covers the headset, the Meta account, the PC apps and the checks that tell where a setup is stuck.
+Passthrough shows the fiber bundle and the red cutting tool over the real room, seen through the cameras of a Meta Quest 3. This guide covers the headset, the Meta account, the PC apps and the checks that tell where a setup is stuck.
 
 ## How it works
 TractVR has two VR modes:
@@ -58,7 +58,7 @@ A taskbar icon pinned from a running Slicer window points to `bin\SlicerApp-real
 
 ## 5. Run a passthrough session
 1. Load the fiber bundle.
-2. Click **Create cube**.
+2. Click **Create cube** or **Create sphere**.
 3. Tick **Passthrough (mixed reality)**.
 4. Click **Start VR**.
 
@@ -69,15 +69,15 @@ SlicerVirtualReality maps some Quest buttons differently on OpenXR than on OpenV
 
 | Action | OpenVR (normal) | OpenXR (passthrough) |
 | --- | --- | --- |
-| Grab the red cube | Right trigger | Right grip, held with the hand within 3 cm of the cube |
-| Move the scene with both hands | Both grips | A and X held together |
+| Move the cube or sphere | Left controller | Left controller |
+| Move the scene with both hands | Both grips | A and X held together. X does not shrink the tool while A is held. |
 | Fly forward and back | Right thumbstick | Right thumbstick or right trigger |
 | Update Fiber | Right B | Right B |
 | Centre the fiber bundle in view | Right A | Right A |
 | Turn and tilt the fiber bundle | Left thumbstick | Left thumbstick |
 | Roll the fiber bundle | Left grip held and left thumbstick | Left grip held and left thumbstick |
 
-On OpenXR the Python console prints a `[VR][controls]` line for each controller event. Those lines show which button SlicerVirtualReality received. Each right grip press also prints a `[VR][grab]` line. It says whether the hand caught the cube, or how far outside the cube it was.
+On OpenXR the Python console prints a `[VR][controls]` line for each controller event. Those lines show which button SlicerVirtualReality received. Each tool change prints a `[VR][tool]` line with the active tool and its size.
 
 ## Troubleshooting
 Slicer writes one log per session in `%LOCALAPPDATA%\Temp\Slicer\`, named `Slicer_5.12.3_<revision>_<date>_<time>.log`. Search it for the messages below.

@@ -78,23 +78,24 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Control | Action |
 | --- | --- |
 | Move and turn the left controller | Move and turn the active tool, cube or sphere |
-| Left trigger | Switch between cube and sphere. The first press creates the other tool. |
-| Left **X** | Shrink the active tool one step: 75, 70 … 10, 5, 3, 1 mm |
-| Left **Y** | Grow the active tool one step: 1, 3, 5, 10 … 75 mm |
+| Left grip, press and release | Cycle the tool: cube, sphere, no tool, then cube again. With no tool, no fibers are cut. |
+| Left trigger | Move the MRI slice 1 mm down. Hold to keep moving. |
+| Right trigger | Move the MRI slice 1 mm up. Hold to keep moving. |
+| Left **X** | Shrink the active tool one step: 50, 45 … 10, 5, 3, 1 mm |
+| Left **Y** | Grow the active tool one step: 1, 3, 5, 10 … 50 mm |
 | Right **B** | Update Fiber: remove the fibers inside the active tool |
 | Right **A** | Reconnect the headset when you release A. The session keeps running and the bundle keeps its edits. Holding A and X together moves the scene and does not reconnect. |
 | Right stick click | Passthrough only: bring the fiber bundle to the centre of your view, at the same distance |
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
-| Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight |
-| Left menu button (three bars) | Open or close the menu, 2 cm above the left controller. Its rows are MRI, Structures and Mode. |
+| Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight. A grip press that rolls does not cycle the tool. |
+| Left menu button (three bars) | Open or close the panel titled Menu, 2 cm above the left controller. Its rows are MRI, Structures and Mode. The MRI row shows the plane and slice number, such as Coronal 109/218. |
 | Left thumbstick forward/back, menu open | Move the highlight up or down the menu |
-| Left trigger, menu open | Select the highlighted row. MRI opens the MRI list. In the MRI list, it shows the Coronal, Sagittal or Axial T1 slice, or hides it with Off. Structures turns the hippocampus and amygdala on or off. Mode switches between the virtual room and passthrough without reconnecting the headset. |
-| Left thumbstick right, menu open on MRI | Unroll the MRI list to the right of the menu: Off, Coronal, Sagittal, Axial |
-| Left thumbstick left, MRI list open | Roll the MRI list back |
-| Left **X** or **Y**, menu open | Move the slice 1 mm down or up. Hold to keep moving. The menu title shows the slice number. |
+| Left thumbstick click, menu open | Select the highlighted row. MRI opens the MRI plane list. In the MRI list, it shows the Coronal, Sagittal or Axial T1 slice, or hides it with Off. Structures turns the hippocampus and amygdala on or off. Mode switches between the virtual room and passthrough without reconnecting the headset. |
+| Left thumbstick right, menu open on MRI | Unroll the MRI plane list to the right of the menu: Off, Coronal, Sagittal, Axial |
+| Left thumbstick left, MRI plane list open | Roll the MRI plane list back |
 
-While the menu is open, the left stick, the left trigger, X and Y drive the menu only. The bundle does not turn, the tool does not switch and its size does not change.
+While the menu is open, the left stick drives the menu only and the bundle does not turn. The triggers, the grip and X and Y keep working.
 
 ### Anatomy
 Click **Load anatomy** and pick a FreeSurfer subject folder. TractVR loads `mri/T1.mgz` and builds the left and right hippocampus and amygdala from `mri/aseg.mgz`, at 50% opacity in FreeSurfer colours. The slice and the structures move and turn with the fiber bundle. The cube and the sphere never cut them. This is a prototype: TractVR centres the anatomy on the bundle instead of registering it, so the overlay is only anatomically right once the bundle and the MRI come from the same subject in the same space. [docs/decisions/anatomy-menu.md](docs/decisions/anatomy-menu.md) records the design.
@@ -102,14 +103,14 @@ Click **Load anatomy** and pick a FreeSurfer subject folder. TractVR loads `mri/
 ### Session log
 Clicking **End** appends one row to `Resources/Logs/tractvrV1_log.csv`. The row holds the task duration, the number of updates and cube moves (sphere moves are not counted), the remaining fiber count, the controller button counts, and the distance and rotation of the headset.
 
-Left trigger, X and Y need Slicer 5.12.3.
+The triggers, the grip, X and Y need Slicer 5.12.3.
 
 [docs/controls-and-performance.md](docs/controls-and-performance.md) lists each control with its computation time per frame.
 
 ## Virtual room
 With passthrough off, TractVR places you in a 6 m virtual room with a floor grid, walls and a lit ceiling. TractVR borrows the room from the VR Stage module of SlicerVirtualReality. Without that module, the background stays empty.
 
-On the first headset pose after **Start VR**, the room appears centred on you and facing where you look. Two round steps stand on the floor 60 cm in front of you. The bottom step is 1.2 m wide and the top step 60 cm wide, each 4 cm thick. The fiber bundle floats above them, its lowest point 5 cm above a level 60 cm below your eyes. The left stick turns the bundle in place, and the room and the steps do not move. The right stick flies you through the room, and the bundle stays above the steps. To move the steps, stand where you want to work and click **Start VR** again. In passthrough mode there is no room or steps. The bundle comes in front of you on the first headset pose, and a right stick click recentres it again. In room mode, a dark shell 12 m around your head hides the real room when you fly out of the virtual one. The Mode row of the menu switches between the two modes. The headset stays connected and the session counters keep running.
+On the first headset pose after **Start VR**, the room appears centred on you and facing where you look. Three round steps stand on the floor 60 cm in front of you. The bottom step is 1.2 m wide, the middle step 90 cm and the top step 60 cm, each 4 cm thick. The fiber bundle floats above them, its lowest point 5 cm above a level 60 cm below your eyes. The left stick turns the bundle in place, and the room and the steps do not move. The right stick flies you through the room, and the bundle stays above the steps. To move the steps, stand where you want to work and click **Start VR** again. In passthrough mode there is no room or steps. The bundle comes in front of you on the first headset pose, and a right stick click recentres it again. In room mode, a dark shell 12 m around your head hides the real room when you fly out of the virtual one. The Mode row of the menu switches between the two modes. The headset stays connected and the session counters keep running.
 
 The walls wear the Tiles 0099 marble texture and the floor wears the Wood 0057 hexagon texture, both from [TextureCan](https://www.texturecan.com) under CC0. The wall pattern repeats every 2 m and the floor pattern every metre. The wall copy is a 256-pixel version with softer edges and lower contrast. A fine, high-contrast pattern shimmers in the headset when Slicer misses a frame and the Quest fills the gap with a shifted old image. Walking out of the room hides the wall nearest to you, so you can look back in. To change a texture, put its colour JPEG in `TractVRV1/Resources/Textures` and set `WALL_TEXTURE_FILE` or `FLOOR_TEXTURE_FILE` in `TractVRV1.py`.
 

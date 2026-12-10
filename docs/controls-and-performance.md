@@ -13,17 +13,17 @@ Both cost columns give the main-thread time TractVR adds. The headless column wa
 | Live cut refresh | Automatic | Hides the fibers that pass through the tool and recolours the rest | Only when the check finds a change | 21 ms | 18 ms |
 | Turn the bundle | Left stick left/right, forward/back | Turns or tilts the bundle around its centre | Every frame while the stick is pushed | headset only | 0.4 ms |
 | Roll the bundle | Left grip held + left stick left/right | Rolls the bundle around your line of sight | Every frame while the stick is pushed | headset only | 0.4 ms |
-| Switch tool | Left trigger | Switches between cube and sphere. The first press creates the other tool. | Once per press | 22 ms | 20 ms |
-| Resize tool | Left X shrinks, left Y grows | Steps the active tool through 1, 3, 5 mm, then multiples of 5 up to 75 mm | Once per press | 24 ms | 17 ms |
+| Cycle tool | Left grip, released without a roll | Cycles cube, sphere, no tool. With no tool, all fibers show. | Once per release | 22 ms, measured for the old cube and sphere switch | 20 ms, same |
+| Resize tool | Left X shrinks, left Y grows | Steps the active tool through 1, 3, 5 mm, then multiples of 5 up to 50 mm | Once per press | 24 ms | 17 ms |
 | Update fiber | Right B | Removes the fibers inside the tool for good. The tool flashes white. | Once per press | 43 ms | 66 ms |
-| Place the steps | Automatic, passthrough off | Places two round floor steps in front of you and sets the bundle above them | Once, on the first headset pose after Start VR | not measured | not measured |
+| Place the steps | Automatic, passthrough off | Places three round floor steps in front of you and sets the bundle above them | Once, on the first headset pose after Start VR | not measured | not measured |
 | Switch mode | Mode row of the menu | Adds or removes the virtual room. The headset stays connected on OpenXR with passthrough. | Once per press | not measured | not measured |
 | Reconnect | Right A, on release | Reconnects the headset without changing the mode. A second reconnect within 4 s is ignored. A held with X moves the scene and does not reconnect. | Once per release | not measured | not measured |
 | Recentre | Right stick click, passthrough only. Also runs once on the first headset pose in passthrough. | Brings the bundle to the centre of your view at the same distance | Once per press | headset only | 1.8 ms |
-| Menu | Left menu button | Opens or closes the menu 2 cm above the left controller. While it is open, the stick and the trigger drive the menu. | Every frame while open, for the stick and the placement | not measured | not measured |
-| Select menu row | Left trigger, menu open | MRI unrolls the MRI list. A pick in the list shows or hides the T1 slice. Structures toggles the hippocampus and amygdala. Mode switches the mode. | Once per press | not measured | not measured |
+| Menu | Left menu button | Opens or closes the menu 2 cm above the left controller. While it is open, the left stick drives the menu. | Every frame while open, for the stick and the placement | not measured | not measured |
+| Select menu row | Left stick click, menu open | MRI unrolls the MRI list. A pick in the list shows or hides the T1 slice. Structures toggles the hippocampus and amygdala. Mode switches the mode. | Once per press | not measured | not measured |
 | MRI list | Left stick right on MRI, left to roll back | Shows Off, Coronal, Sagittal, Axial to the right of the menu | Once per push | not measured | not measured |
-| Move the slice | X or Y, menu open | Moves the slice 1 mm down or up, repeating while held | Once per step | not measured | not measured |
+| Move the slice | Left trigger down, right trigger up | Moves the slice 1 mm, repeating while held. Works with the menu open or closed. | Once per step | not measured | not measured |
 | Headset tracking | Automatic | Adds up the headset distance and rotation for the session log | Every headset pose change | 0.01 ms | 0.04 ms |
 
 In the headset, Slicer delivered a new image every 27 ms on average, about 36 per second, both with the stick at rest and while it turned the bundle. That is about twice the 13.9 ms budget, so the headset shows each image at least twice. About 1 frame in 11 at rest and 1 in 27 while turning took 40 ms or more, and those are the visible stutters.

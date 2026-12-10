@@ -28,7 +28,7 @@ from TractVRV1Lib.vr_menu import MENU_MAIN_ROWS, MENU_MRI_ROWS, VRMenu
 
 LEFT_CONTROLLER_NODE_NAME = "VirtualReality.LeftController"
 TOOL_MIN_SIZE_MM = 1
-TOOL_MAX_SIZE_MM = 75
+TOOL_MAX_SIZE_MM = 50
 FREEZE_DUMP_AFTER_S = 5.0
 STALL_CHECK_MS = 1000
 STALL_AFTER_S = 2.0
@@ -38,6 +38,7 @@ TOOL_SIZE_LADDER_MM = (1, 3) + tuple(range(TOOL_SIZE_STEP_MM, TOOL_MAX_SIZE_MM +
 TOOL_HAND_GAP_MM = 20.0
 TOOL_START_SIZE_MM = {"cube": 10, "sphere": 20}
 TOOL_START_POSITION = (30.0, 40.0, 50.0)
+TOOL_CYCLE = ("cube", "sphere", None)
 TOOL_COLOR = (1.0, 0.0, 0.0)
 TOOL_OPACITY = 0.3
 CUBE_MOVE_COUNT_MIN_MM = 0.5
@@ -49,6 +50,7 @@ TABLE_DISTANCE_M = 0.6
 TABLE_BELOW_HEAD_M = 0.6
 STEP_TOP_RADIUS_M = 0.3
 STEP_BOTTOM_RADIUS_M = 2 * STEP_TOP_RADIUS_M
+STEP_MIDDLE_RADIUS_M = (STEP_TOP_RADIUS_M + STEP_BOTTOM_RADIUS_M) / 2.0
 STEP_THICKNESS_M = 0.04
 BUNDLE_CLEARANCE_M = 0.05
 MENU_STICK_PRESS = 0.6
@@ -541,13 +543,16 @@ class VirtualRoom:
         bottom = Props.discActor(
             center=(0.0, STEP_THICKNESS_M / 2.0, 0.0),
             radius=STEP_BOTTOM_RADIUS_M, height=STEP_THICKNESS_M, color=TABLE_RING_COLOR)
-        top = Props.discActor(
+        middle = Props.discActor(
             center=(0.0, STEP_THICKNESS_M * 1.5, 0.0),
+            radius=STEP_MIDDLE_RADIUS_M, height=STEP_THICKNESS_M, color=TABLE_RING_COLOR)
+        top = Props.discActor(
+            center=(0.0, STEP_THICKNESS_M * 2.5, 0.0),
             radius=STEP_TOP_RADIUS_M, height=STEP_THICKNESS_M, color=TABLE_RING_COLOR)
         rim = Props.annulusActor(
-            center=(0.0, STEP_THICKNESS_M * 2.0 + 0.0035, 0.0), innerRadius=STEP_TOP_RADIUS_M * 0.92,
+            center=(0.0, STEP_THICKNESS_M * 3.0 + 0.0035, 0.0), innerRadius=STEP_TOP_RADIUS_M * 0.92,
             outerRadius=STEP_TOP_RADIUS_M, height=0.005, color=RIM_BAND_COLOR)
-        self.tableProps = [bottom, top, rim]
+        self.tableProps = [bottom, middle, top, rim]
         self.reanchor(physicalToWorld)
         self._addProps(renderer, self.tableProps, self.tableAnchor)
 
@@ -817,6 +822,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._leftStickX = 0.0
         self._leftStickY = 0.0
         self._modifierHeld = False
+        self._gripRolled = False
         self._backendBeforePassthrough = None
         self._fiberPivotWorld = None
         self._lastRotationTickTime = None
@@ -1196,10 +1202,15 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     )
                     self._buttonObserversIds.append(self._rotationModifierObserverTag)
 
+                    self._rightTriggerObserverTag = self.vrInteractor.AddObserver(
+                        ControllerEvents.RightTriggerClickEvent, self._onRightTriggerEvent, highPriority
+                    )
+                    self._buttonObserversIds.append(self._rightTriggerObserverTag)
+
                     for eventId, handler in (
                         (ControllerEvents.LeftButton1ClickEvent, self._onShrinkToolEvent),
                         (ControllerEvents.LeftButton2ClickEvent, self._onGrowToolEvent),
-                        (ControllerEvents.LeftTriggerClickEvent, self._onSwitchToolEvent),
+                        (ControllerEvents.LeftTriggerClickEvent, self._onLeftTriggerEvent),
                         (ControllerEvents.LeftMenuClickEvent, self._onMenuButtonEvent),
                     ):
                         self._buttonObserversIds.append(self.vrInteractor.AddObserver(eventId, handler, highPriority))
@@ -1401,8 +1412,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         pressed = self._isButtonPress("x", calldata)
         if pressed and self._aButtonDown:
             self._aChord = True
-        elif self.menu.isOpen:
-            self._holdSlice(-1, pressed)
         elif pressed:
             with self.profiler.timed("X/Y: resize tool"):
                 self._resizeActiveTool(-TOOL_SIZE_STEP_MM)
@@ -1410,22 +1419,20 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onGrowToolEvent(self, caller, event, calldata):
         pressed = self._isButtonPress("y", calldata)
-        if self.menu.isOpen:
-            self._holdSlice(1, pressed)
-        elif pressed:
+        if pressed:
             with self.profiler.timed("X/Y: resize tool"):
                 self._resizeActiveTool(TOOL_SIZE_STEP_MM)
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
-    def _onSwitchToolEvent(self, caller, event, calldata):
-        if not self._isButtonPress("trigger", calldata):
-            return
-        if self.menu.isOpen:
-            with self.profiler.timed("Left trigger: menu select"):
-                self._selectMenuRow()
-            return
-        with self.profiler.timed("Left trigger: switch tool"):
-            self._switchTool()
+    def _onLeftTriggerEvent(self, caller, event, calldata):
+        with self.profiler.timed("Triggers: step MRI slice"):
+            self._holdSlice(-1, self._isButtonPress("leftTrigger", calldata))
+
+    @vtk.calldata_type(vtk.VTK_OBJECT)
+    def _onRightTriggerEvent(self, caller, event, calldata):
+        caller.GetCommand(self._rightTriggerObserverTag).AbortFlagOn()
+        with self.profiler.timed("Triggers: step MRI slice"):
+            self._holdSlice(1, self._isButtonPress("rightTrigger", calldata))
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onMenuButtonEvent(self, caller, event, calldata):
@@ -1463,14 +1470,17 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _updateMenuLabels(self):
         a = self.anatomy
-        title = a.sliceLabel() if a.loaded() else "No anatomy loaded"
         current = "Off" if a.plane is None else a.plane
-        self.menu.main.setLabels(title, [
-            f"   MRI: {current.lower() if a.plane is None else current}  >",
+        if not a.loaded():
+            mri = "no anatomy"
+        else:
+            mri = "off" if a.plane is None else a.sliceLabel()
+        self.menu.main.setLabels("Menu", [
+            f"   MRI: {mri}  >",
             f"   Structures: {'on' if a.structuresVisible else 'off'}",
             f"   Mode: {'passthrough' if self._passthroughMode() else 'room'}",
         ])
-        self.menu.sub.setLabels("MRI slice", [("> " if name == current else "   ") + name for name in MENU_MRI_ROWS])
+        self.menu.sub.setLabels("MRI plane", [("> " if name == current else "   ") + name for name in MENU_MRI_ROWS])
 
     def _openMriSubmenu(self):
         if not self.anatomy.loaded():
@@ -1518,15 +1528,18 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             elif x < 0 and self.menu.subOpen:
                 self.menu.closeSub()
                 print("[VR][menu] MRI submenu closed")
+        self._placeMenu()
+
+    def _sliceTick(self):
         now = time.monotonic()
         if self._sliceHeld and self._sliceRepeatAt is not None and now >= self._sliceRepeatAt:
             self._sliceRepeatAt = now + SLICE_REPEAT_EVERY_S
             self._stepSlice(self._sliceHeld)
-        self._placeMenu()
 
     def _stepSlice(self, direction):
         if self.anatomy.moveSlice(direction * SLICE_STEP_MM):
             self._updateMenuLabels()
+            print(f"[VR][anatomy] {self.anatomy.sliceLabel()}")
 
     def _holdSlice(self, direction, pressed):
         if pressed:
@@ -1670,7 +1683,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _onStickClick(self, side, calldata):
         if not self._isButtonPress(side + "Stick", calldata):
             return
-        if side == "right" and not self._tableMode:
+        if side == "left" and self.menu.isOpen:
+            with self.profiler.timed("Left stick click: menu select"):
+                self._selectMenuRow()
+        elif side == "right" and not self._tableMode:
             with self.profiler.timed("Right stick click: recentre bundle"):
                 self._recenterFiberBundleInView()
 
@@ -1752,6 +1768,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         else:
             with self.profiler.timed("Left stick: turn bundle"):
                 self._applyTurntableRotation(self._leftStickX, self._leftStickY)
+        self._sliceTick()
         with self.profiler.timed("Tool follows left controller"):
             self._followLeftController()
 
@@ -1775,8 +1792,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         if ed.GetAction() == vtk.vtkEventDataAction.Press:
             self._modifierHeld = True
+            self._gripRolled = False
         elif ed.GetAction() == vtk.vtkEventDataAction.Release:
             self._modifierHeld = False
+            if not self._gripRolled:
+                with self.profiler.timed("Left grip: cycle tool"):
+                    self._cycleTool()
 
     # Slicer 5.12.0 fallback: Move3DEvent fires every frame for each tracked device
     # (HMD + both controllers). Filter for the left controller only. Use the event as
@@ -1886,6 +1907,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         orbit.Translate(-pivot[0], -pivot[1], -pivot[2])
 
         if self._modifierHeld:
+            self._gripRolled = True
             # Left -> object appears to roll clockwise as the user faces it, about the
             # horizontal direction the user is currently looking.
             rollAngle = x * VR_ROLL_SPEED_DEG_PER_SEC * dt
@@ -1974,11 +1996,26 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._refreshCut(force=True)
         print(f"[VR][tool] {kind} active, {tool.size} mm")
 
-    def _switchTool(self):
-        if self.activeTool is None:
-            print("[VR][tool] Left trigger: create the cube or the sphere first.")
+    def _cycleTool(self):
+        current = self.activeTool.kind if self.activeTool is not None else None
+        following = TOOL_CYCLE[(TOOL_CYCLE.index(current) + 1) % len(TOOL_CYCLE)]
+        if following is None:
+            self._deactivateTool()
+        else:
+            self._createTool(following)
+
+    def _deactivateTool(self):
+        tool = self.activeTool
+        if tool is None:
             return
-        self._createTool("sphere" if self.activeTool.kind == "cube" else "cube")
+        tool.setVisible(False)
+        self.implicitBool.RemoveFunction(tool.implicit)
+        self.activeTool = None
+        self._cutTimer.stop()
+        self._appliedCut = None
+        self.efr.Modified()
+        self._updateFiberDisplay()
+        print("[VR][tool] no tool, all fibers shown")
 
     def _onToolMoved(self, tool):
         if tool is self.activeTool and not self._cutTimer.isActive():
@@ -2099,8 +2136,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _updateFiberDisplay(self):
         for i in range(self.fbn.GetNumberOfDisplayNodes()):
             displayNode = self.fbn.GetNthDisplayNode(i)
-            if displayNode.GetVisibility() and displayNode.GetOutputPolyDataConnection() is not None:
-                displayNode.GetOutputPolyDataConnection().GetProducer().Update()
+            if displayNode.GetVisibility() and displayNode.GetOutputMeshConnection() is not None:
+                displayNode.GetOutputMeshConnection().GetProducer().Update()
 
     def _resizeActiveTool(self, delta):
         if self.activeTool is None:

@@ -209,6 +209,18 @@ def _writePose(matrix, rotation, center):
         matrix.SetElement(r, 3, center[r])
 
 
+def _restartSlicer():
+    import subprocess
+    flags = 0
+    if os.name == "nt":
+        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    subprocess.Popen(
+        [slicer.app.launcherExecutableFilePath] + list(slicer.app.arguments())[1:],
+        close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        creationflags=flags)
+    slicer.app.quit()
+
+
 class FrameProfiler:
     def __init__(self):
         self.reset()
@@ -676,7 +688,7 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         if self.logic.timeRunning and not slicer.util.confirmOkCancelDisplay(
                 "A session is running. Restart Slicer without clicking End? This session's results are not saved."):
             return
-        slicer.util.restart()
+        _restartSlicer()
 
     def cleanup(self) -> None:
         """Called when the application closes and the module widget is destroyed."""

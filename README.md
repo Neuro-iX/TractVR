@@ -89,12 +89,13 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
 | Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight. A grip press that rolls does not cycle the tool. |
-| Left menu button (three bars) | Open or close the panel titled Menu, 2 cm above the left controller. Its rows are MRI, Structures and Passthrough. The MRI row shows the plane and slice number, such as Coronal 109/218. |
+| Left menu button (three bars) | Open or close the panel titled Menu, 4 cm above the left controller. Its rows are MRI, Structures and Passthrough. The MRI row shows the plane and slice number, such as Coronal 109/218, and a > that marks its list. |
 | Left thumbstick forward/back, menu open | Move the highlight up or down the menu |
 | Left thumbstick right, menu open on MRI | Unroll the MRI plane list to the right of the menu: Off, Coronal, Sagittal, Axial. The highlight starts on the current plane. |
-| Left thumbstick left, MRI plane list open | Show the highlighted plane, or hide the slice with Off, and roll the list back |
-| Left thumbstick left, menu open on Structures | Turn the hippocampus and amygdala on or off |
-| Left thumbstick left, menu open on Passthrough | Switch passthrough on or off. Off shows the virtual room. The headset stays connected. |
+| Left thumbstick forward/back, MRI plane list open | Show the highlighted plane at once, or hide the slice on Off |
+| Left thumbstick left, MRI plane list open | Roll the list back |
+| Left thumbstick right, menu open on Structures | Turn the hippocampus and amygdala on or off |
+| Left thumbstick right, menu open on Passthrough | Switch passthrough on or off. Off shows the virtual room. The headset stays connected. |
 
 While the menu is open, the left stick drives the menu only and the bundle does not turn. The triggers, the grip and X and Y keep working.
 
@@ -111,14 +112,14 @@ The triggers, the grip, X and Y need Slicer 5.12.3.
 ## Virtual room
 With passthrough off, TractVR places you in a 6 m virtual room with a floor grid, walls and a lit ceiling. TractVR borrows the room from the VR Stage module of SlicerVirtualReality. Without that module, the background stays empty.
 
-On the first headset pose after **Start VR**, the room appears centred on you and facing where you look. Three round steps stand on the floor 60 cm in front of you. The bottom step is 1.2 m wide, the middle step 90 cm and the top step 60 cm, each 4 cm thick. The steps use the wood of the floor, and each has a dark brown border 2.4 cm wide around its top edge. The fiber bundle floats above them, its lowest point 5 cm above a level 60 cm below your eyes. The left stick turns the bundle in place, and the room and the steps do not move. The right stick flies you through the room, and the bundle stays above the steps. To move the steps, stand where you want to work and click **Start VR** again. In passthrough mode there is no room or steps. The bundle comes in front of you on the first headset pose, and a right stick click recentres it again. In room mode, a dark shell 12 m around your head hides the real room when you fly out of the virtual one. The Passthrough row of the menu switches between the two modes. When you take the headset off, TractVR pauses. When you pick it up again, TractVR reconnects it on its own. The headset stays connected and the session counters keep running.
+On the first headset pose after **Start VR**, the room appears centred on you and facing where you look. Three round steps stand on the floor 60 cm in front of you. The bottom step is 1.2 m wide, the middle step 90 cm and the top step 60 cm, each 4 cm thick. The steps use the wood of the floor, and each has a dark brown border 2.4 cm wide that covers its whole side. The fiber bundle floats above them, its lowest point 5 cm above a level 60 cm below your eyes. The left stick turns the bundle in place, and the room and the steps do not move. The right stick flies you through the room, and the bundle stays above the steps. To move the steps, stand where you want to work and click **Start VR** again. In passthrough mode there is no room or steps. The bundle comes in front of you on the first headset pose, and a right stick click recentres it again. In room mode, a dark shell 12 m around your head hides the real room when you fly out of the virtual one. The Passthrough row of the menu switches between the two modes. When the headset stops receiving images for 5 s after a working session, for example because you took it off, TractVR reconnects it once on its own. The headset stays connected and the session counters keep running.
 
 The walls wear the Tiles 0099 marble texture and the floor wears the Wood 0057 hexagon texture, both from [TextureCan](https://www.texturecan.com) under CC0. The wall pattern repeats every 2 m and the floor pattern every metre. The wall copy is a 256-pixel version with softer edges and lower contrast. A fine, high-contrast pattern shimmers in the headset when Slicer misses a frame and the Quest fills the gap with a shifted old image. Walking out of the room hides the wall nearest to you, so you can look back in. To change a texture, put its colour JPEG in `TractVRV1/Resources/Textures` and set `WALL_TEXTURE_FILE` or `FLOOR_TEXTURE_FILE` in `TractVRV1.py`.
 
 ## Passthrough (mixed reality)
 Passthrough shows the fiber bundle and the cube over the real room. It needs a Meta Quest 3 on Quest Link, a Meta developer account and the passthrough settings of the Meta Quest Link PC app.
 
-To use it, tick **Passthrough (mixed reality)** in the TractVR module and click **Start VR**, or push the left stick left on the Passthrough row of the VR menu. Some controls change in this mode.
+To use it, tick **Passthrough (mixed reality)** in the TractVR module and click **Start VR**, or push the left stick right on the Passthrough row of the VR menu. Some controls change in this mode.
 
 [docs/passthrough.md](docs/passthrough.md) covers the account, headset and PC setup, the controls in passthrough mode and the troubleshooting steps.
 

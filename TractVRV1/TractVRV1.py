@@ -21,7 +21,7 @@ import tempfile
 import math
 import qt
 import numpy as np
-from vtk.util.numpy_support import vtk_to_numpy
+from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 
 from TractVRV1Lib.anatomy import AnatomyOverlay
 from TractVRV1Lib.vr_menu import MENU_MAIN_ROWS, MENU_MRI_ROWS, VRMenu
@@ -32,10 +32,9 @@ TOOL_MAX_SIZE_MM = 50
 FREEZE_DUMP_AFTER_S = 5.0
 STALL_CHECK_MS = 1000
 STALL_AFTER_S = 2.0
-HEADSET_STILL_MM = 10.0
-HEADSET_STILL_DEG = 3.0
-HEADSET_REST_BEFORE_RESUME_S = 3.0
-HEADSET_RESUME_ANYWAY_AFTER_S = 10.0
+HEADSET_RECONNECT_AFTER_S = 3.0
+HEADSET_RECONNECT_EVERY_S = 15.0
+FRAMES_BEFORE_AUTO_RECONNECT = 30
 FREEZE_REARM_EVERY_S = 0.5
 TOOL_SIZE_STEP_MM = 5
 TOOL_SIZE_LADDER_MM = (1, 3) + tuple(range(TOOL_SIZE_STEP_MM, TOOL_MAX_SIZE_MM + 1, TOOL_SIZE_STEP_MM))
@@ -58,6 +57,7 @@ STEP_MIDDLE_RADIUS_M = (STEP_TOP_RADIUS_M + STEP_BOTTOM_RADIUS_M) / 2.0
 STEP_THICKNESS_M = 0.04
 STEP_BORDER_WIDTH_M = 0.024
 STEP_BORDER_COLOR = (0.24, 0.14, 0.07)
+STEP_RESOLUTION = 128
 BUNDLE_CLEARANCE_M = 0.05
 MENU_STICK_PRESS = 0.6
 MENU_STICK_RELEASE = 0.3
@@ -157,24 +157,64 @@ def _roomPanels():
     ]
 
 
-def _woodStep(level, radius, texture):
-    disc = vtk.vtkCylinderSource()
-    disc.SetRadius(radius)
-    disc.SetHeight(STEP_THICKNESS_M)
-    disc.SetCenter(0.0, STEP_THICKNESS_M * (level + 0.5), 0.0)
-    disc.SetResolution(64)
-    tile = vtk.vtkTextureMapToPlane()
-    tile.SetInputConnection(disc.GetOutputPort())
-    tile.SetOrigin(0.0, 0.0, 0.0)
-    tile.SetPoint1(FLOOR_TEXTURE_TILE_M, 0.0, 0.0)
-    tile.SetPoint2(0.0, 0.0, -FLOOR_TEXTURE_TILE_M)
+def _flatRing(innerRadius, outerRadius, y):
+    disk = vtk.vtkDiskSource()
+    disk.SetInnerRadius(innerRadius)
+    disk.SetOuterRadius(outerRadius)
+    disk.SetRadialResolution(1 if innerRadius > 0.0 else 8)
+    disk.SetCircumferentialResolution(STEP_RESOLUTION)
+    place = vtk.vtkTransform()
+    place.Translate(0.0, y, 0.0)
+    place.RotateX(-90.0)
+    turn = vtk.vtkTransformPolyDataFilter()
+    turn.SetTransform(place)
+    turn.SetInputConnection(disk.GetOutputPort())
+    turn.Update()
+    ring = vtk.vtkPolyData()
+    ring.DeepCopy(turn.GetOutput())
+    return ring
+
+
+def _woodTop(innerRadius, outerRadius, y, texture):
+    surface = _flatRing(innerRadius, outerRadius, y)
+    points = vtk_to_numpy(surface.GetPoints().GetData())
+    tcoords = numpy_to_vtk(np.column_stack((points[:, 0], -points[:, 2])) / FLOOR_TEXTURE_TILE_M, deep=True)
+    tcoords.SetName("TCoords")
+    surface.GetPointData().SetTCoords(tcoords)
     mapper = vtk.vtkPolyDataMapper()
-    mapper.SetInputConnection(tile.GetOutputPort())
+    mapper.SetInputData(surface)
     actor = vtk.vtkActor()
     actor.SetMapper(mapper)
     actor.SetTexture(texture)
     actor.GetProperty().SetAmbient(0.5)
     actor.GetProperty().SetDiffuse(0.5)
+    actor.GetProperty().BackfaceCullingOn()
+    return actor
+
+
+def _stepBorder(innerRadius, outerRadius, bottom, top):
+    ring = _flatRing(innerRadius, outerRadius, top)
+    extrude = vtk.vtkLinearExtrusionFilter()
+    extrude.SetInputData(ring)
+    extrude.SetExtrusionTypeToVectorExtrusion()
+    extrude.SetVector(0.0, bottom - top, 0.0)
+    extrude.CappingOff()
+    joined = vtk.vtkAppendPolyData()
+    joined.AddInputConnection(extrude.GetOutputPort())
+    joined.AddInputData(ring)
+    normals = vtk.vtkPolyDataNormals()
+    normals.SetInputConnection(joined.GetOutputPort())
+    normals.SetFeatureAngle(60.0)
+    normals.ConsistencyOn()
+    normals.AutoOrientNormalsOn()
+    normals.Update()
+    mapper = vtk.vtkPolyDataMapper()
+    mapper.SetInputData(normals.GetOutput())
+    actor = vtk.vtkActor()
+    actor.SetMapper(mapper)
+    actor.GetProperty().SetColor(*STEP_BORDER_COLOR)
+    actor.GetProperty().SetAmbient(0.3)
+    actor.GetProperty().SetDiffuse(0.7)
     return actor
 
 
@@ -564,15 +604,15 @@ class VirtualRoom:
         self.shellPose.Modified()
 
     def buildTable(self, renderer, physicalToWorld, tableLocal):
-        from VRStageLib import Props
         self.tableLocal = (tableLocal[0], 0.0, tableLocal[2])
         wood = _imageTexture(FLOOR_TEXTURE_FILE)
+        radii = (STEP_BOTTOM_RADIUS_M, STEP_MIDDLE_RADIUS_M, STEP_TOP_RADIUS_M)
         self.tableProps = []
-        for level, radius in enumerate((STEP_BOTTOM_RADIUS_M, STEP_MIDDLE_RADIUS_M, STEP_TOP_RADIUS_M)):
-            self.tableProps.append(_woodStep(level, radius, wood))
-            self.tableProps.append(Props.annulusActor(
-                center=(0.0, STEP_THICKNESS_M * (level + 1) + 0.0035, 0.0),
-                innerRadius=radius - STEP_BORDER_WIDTH_M, outerRadius=radius, height=0.005, color=STEP_BORDER_COLOR))
+        for level, radius in enumerate(radii):
+            bottom, top = STEP_THICKNESS_M * level, STEP_THICKNESS_M * (level + 1)
+            inner = radii[level + 1] if level + 1 < len(radii) else 0.0
+            self.tableProps.append(_woodTop(inner, radius - STEP_BORDER_WIDTH_M, top, wood))
+            self.tableProps.append(_stepBorder(radius - STEP_BORDER_WIDTH_M, radius, bottom, top))
         self.reanchor(physicalToWorld)
         self._addProps(renderer, self.tableProps, self.tableAnchor)
 
@@ -879,9 +919,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._lastLeftPoseAt = None
         self._stallTimer = None
         self._stallSince = None
+        self._autoReconnectAt = None
         self._stallHeadPose = None
-        self._stallStillSince = None
-        self._stallMoved = False
+        self._framesSinceAttach = 0
         self._tableMode = False
         self._tablePending = False
         self._recentrePending = False
@@ -1334,8 +1374,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._lastFrameAt = time.monotonic()
         self._stallSince = None
         self._stallHeadPose = None
-        self._stallStillSince = None
-        self._stallMoved = False
+        self._framesSinceAttach = 0
         self._stallTimer = QTimer()
         self._stallTimer.setInterval(STALL_CHECK_MS)
         self._stallTimer.timeout.connect(self._checkStall)
@@ -1349,13 +1388,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if stalled and self._stallSince is None:
             self._stallSince = self._lastFrameAt
             self._stallHeadPose = self._headPose()
-            self._stallStillSince = now
-            self._stallMoved = False
             print(f"[VR][stall] Headset frames stopped {ago(self._lastFrameAt)}. "
-                  f"Last headset pose {ago(self._lastHeadsetPoseAt)}, last left controller pose {ago(self._lastLeftPoseAt)}. "
-                  "TractVR pauses until the headset moves again.")
+                  f"Last headset pose {ago(self._lastHeadsetPoseAt)}, last left controller pose {ago(self._lastLeftPoseAt)}.")
         elif stalled:
-            self._watchHeadsetWhilePaused(now, ago)
+            self._reconnectIfStillStalled(now)
         elif self._stallSince is not None:
             print(f"[VR][stall] Headset frames resumed after {now - self._stallSince:.1f} s.")
             self._stallSince = None
@@ -1369,30 +1405,24 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         return ((m.GetElement(0, 3), m.GetElement(1, 3), m.GetElement(2, 3)),
                 (-m.GetElement(0, 2), -m.GetElement(1, 2), -m.GetElement(2, 2)))
 
-    def _watchHeadsetWhilePaused(self, now, ago):
-        pose, last = self._headPose(), self._stallHeadPose
-        self._stallHeadPose = pose
-        if pose is None or last is None:
+    def _reconnectIfStillStalled(self, now):
+        if self._framesSinceAttach < FRAMES_BEFORE_AUTO_RECONNECT:
             return
-        movedMm = _norm([a - b for a, b in zip(pose[0], last[0])])
-        turnedDeg = _angle_deg(pose[1], last[1])
-        if movedMm < HEADSET_STILL_MM and turnedDeg < HEADSET_STILL_DEG:
-            if self._stallMoved:
-                self._stallStillSince = now
-                self._stallMoved = False
+        stalledFor = now - self._stallSince
+        if stalledFor < HEADSET_RECONNECT_AFTER_S:
             return
-        restedFor = now - self._stallStillSince if not self._stallMoved else 0.0
-        self._stallMoved = True
-        pausedFor = now - self._stallSince
-        print(f"[VR][stall] Headset moved {movedMm:.0f} mm, {turnedDeg:.0f} deg after resting {restedFor:.1f} s, "
-              f"paused {pausedFor:.1f} s. Last headset pose {ago(self._lastHeadsetPoseAt)}.")
-        if restedFor >= HEADSET_REST_BEFORE_RESUME_S or pausedFor >= HEADSET_RESUME_ANYWAY_AFTER_S:
-            QTimer.singleShot(0, self._resumeAfterHeadsetBack)
+        if self._autoReconnectAt is not None and now - self._autoReconnectAt < HEADSET_RECONNECT_EVERY_S:
+            return
+        self._autoReconnectAt = now
+        pose, start = self._headPose(), self._stallHeadPose
+        moved = "unknown" if pose is None or start is None else f"{_norm([a - b for a, b in zip(pose[0], start[0])]):.0f} mm"
+        print(f"[VR][stall] No headset frames for {stalledFor:.1f} s, headset pose moved {moved} since: reconnecting the headset.")
+        QTimer.singleShot(0, self._reconnectAfterStall)
 
-    def _resumeAfterHeadsetBack(self):
-        if self._stallSince is None or not self._restartAllowed("Headset back"):
+    def _reconnectAfterStall(self):
+        if self._stallSince is None:
             return
-        print("[VR][stall] Headset back: reconnecting the headset.")
+        self._lastModeSwitchAt = time.monotonic()
         self.onStartVR(resetSession=False)
 
     def _detachFrameObservers(self):
@@ -1415,6 +1445,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _onFrameEnd(self, caller, event):
         self._lastFrameAt = time.monotonic()
+        self._framesSinceAttach += 1
         if self._frameStartedAt is not None:
             self.profiler.add(f"Render, both eyes, {self._sceneLabel()}", (time.perf_counter() - self._frameStartedAt) * 1000.0)
             self._frameStartedAt = None
@@ -1541,7 +1572,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         else:
             mri = "off" if a.plane is None else a.sliceLabel()
         self.menu.main.setLabels("Menu", [
-            f"   MRI: {mri}",
+            f"   MRI: {mri}  >",
             f"   Structures: {'on' if a.structuresVisible else 'off'}",
             f"   Passthrough: {'on' if self._passthroughMode() else 'off'}",
         ])
@@ -1555,23 +1586,28 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.menu.openSub(MENU_MRI_ROWS.index(current))
         print("[VR][menu] MRI submenu opened")
 
-    def _menuStickRight(self):
-        if not self.menu.subOpen and MENU_MAIN_ROWS[self.menu.main.highlight] == "MRI":
-            self._openMriSubmenu()
-
     def _menuStickLeft(self):
+        if self.menu.subOpen:
+            self.menu.closeSub()
+            print("[VR][menu] MRI plane list closed")
+
+    def _menuStickUpDown(self, step):
+        self.menu.move(step)
         if self.menu.subOpen:
             row = MENU_MRI_ROWS[self.menu.sub.highlight]
             self.anatomy.setPlane(None if row == "Off" else row)
-            self.menu.closeSub()
             self._updateMenuLabels()
-            print(f"[VR][menu] MRI {row} selected: {self.anatomy.sliceLabel()}")
+            print(f"[VR][menu] MRI {row} shown: {self.anatomy.sliceLabel()}")
+
+    def _menuStickRight(self):
+        if self.menu.subOpen:
             return
         row = MENU_MAIN_ROWS[self.menu.main.highlight]
         if row == "Passthrough":
             QTimer.singleShot(0, lambda: self._togglePassthrough("Menu"))
             return
         if row == "MRI":
+            self._openMriSubmenu()
             return
         if not self.anatomy.loaded():
             print("[VR][menu] no anatomy loaded. Use Load anatomy in the module panel.")
@@ -1588,7 +1624,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         elif push >= MENU_STICK_PRESS:
             self._menuStickLatched = True
             if abs(y) > abs(x):
-                self.menu.move(-1 if y > 0 else 1)
+                self._menuStickUpDown(-1 if y > 0 else 1)
             elif x > 0:
                 self._menuStickRight()
             else:

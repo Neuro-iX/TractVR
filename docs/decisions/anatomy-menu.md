@@ -8,10 +8,10 @@ TractVR shows one T1 slice and the hippocampus and amygdala in VR, chosen from a
 
 ## What the user sees
 
-- The left menu button (three bars) opens and closes a panel whose bottom edge sits 2 cm above the left controller, facing the headset (Q2, Q14).
-- The panel has three rows: MRI, Structures on/off, Passthrough on/off. MRI unrolls a list to the right of the panel with Off, Coronal, Sagittal and Axial. The left stick pushed right unrolls it. Pushed left, it shows the highlighted plane and rolls the list back. The list is titled MRI plane and the panel is titled Menu. One plane shows at a time (Q14).
+- The left menu button (three bars) opens and closes a panel whose bottom edge sits 4 cm above the left controller, facing the headset (Q2, Q14).
+- The panel has three rows: MRI, Structures on/off, Passthrough on/off. MRI unrolls a list to the right of the panel with Off, Coronal, Sagittal and Axial. The MRI row ends with > to mark its list. The left stick pushed right unrolls it. Moving the highlight in the list shows that plane at once. Pushed left, the stick rolls the list back. The list is titled MRI plane and the panel is titled Menu. One plane shows at a time (Q14).
 - Passthrough adds or removes the virtual room. The headset always runs OpenXR with passthrough, because re-creating the OpenXR session from the menu froze Slicer.
-- While the panel is open, the left stick up/down moves the highlight. Left confirms a row that has no list: a plane, Structures or Passthrough. Right opens the MRI plane list. A push acts on its stronger axis only, so a diagonal push never moves the highlight and opens the list together. The bundle turn pauses until the panel closes (Q12, Q13).
+- While the panel is open, the left stick up/down moves the highlight. Right confirms a row of the panel: it opens the MRI plane list, or toggles Structures or Passthrough. A push acts on its stronger axis only, so a diagonal push never moves the highlight and opens the list together. The bundle turn pauses until the panel closes (Q12, Q13).
 - The left trigger moves the slice 1 mm down and the right trigger 1 mm up, with hold-to-repeat, whether the panel is open or closed. The MRI row shows the slice number. The left grip cycles cube, sphere and no tool, so the triggers no longer switch tools.
 - The slice is opaque, with the default grey window (Q15).
 - The left and right hippocampus and amygdala (aseg labels 17, 18, 53, 54) show as surfaces at 50% opacity in FreeSurfer colours. They are on by default and the panel turns them off (Q5, Q6).

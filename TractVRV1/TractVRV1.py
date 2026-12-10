@@ -1585,10 +1585,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         else:
             mri = "off" if a.plane is None else a.sliceLabel()
         self.menu.main.setLabels("Menu", [
-            f"   MRI: {mri}  >",
+            f"   MRI: {mri}",
             f"   Structures: {'on' if a.structuresVisible else 'off'}",
             f"   Passthrough: {'on' if self._passthroughMode() else 'off'}",
         ])
+        self.menu.setRowStates({"Structures": a.loaded() and a.structuresVisible, "Passthrough": self._passthroughMode()})
         self.menu.sub.setLabels("MRI plane", ["   " + name for name in MENU_MRI_ROWS])
 
     def _openMriSubmenu(self):

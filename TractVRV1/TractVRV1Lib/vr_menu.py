@@ -20,6 +20,10 @@ MENU_TAB_WIDTH_M = 0.008
 MENU_TAB_INSET_RATIO = 0.2
 MENU_TAB_RADIUS_M = 0.002
 MENU_TAB_Z_M = 0.0015
+MENU_TAB_CONTOUR_Z_M = 0.0017
+MENU_TAB_CONTOUR = (1.0, 1.0, 1.0)
+MENU_TAB_CONTOUR_PX = 2.0
+MENU_TAB_OFF = (0.85, 0.15, 0.15)
 MENU_TAB_OPENS = (1.0, 0.55, 0.1)
 MENU_TAB_CHANGES = (0.2, 0.8, 0.3)
 
@@ -53,7 +57,7 @@ def _text(position, color):
     return actor
 
 
-def _tabPolyData(edgeX, direction, height):
+def _tabOutline(edgeX, direction, height):
     tipX = edgeX + direction * MENU_TAB_WIDTH_M
     tipY = height / 2.0 - height * MENU_TAB_INSET_RATIO
     corners = [(edgeX, -height / 2.0), (tipX, -tipY), (tipX, tipY), (edgeX, height / 2.0)]
@@ -69,30 +73,70 @@ def _tabPolyData(edgeX, direction, height):
             t = k / 6.0
             outline.append(tuple((1 - t) ** 2 * ends[0][j] + 2 * (1 - t) * t * corner[j] + t * t * ends[1][j] for j in range(2)))
     outline.append(corners[3])
+    return outline
+
+
+def _outlinePolyData(outline, z, closedLine):
     points = vtk.vtkPoints()
-    polygon = vtk.vtkPolygon()
-    polygon.GetPointIds().SetNumberOfIds(len(outline))
-    for i, (x, y) in enumerate(outline):
-        points.InsertNextPoint(x, y, MENU_TAB_Z_M)
-        polygon.GetPointIds().SetId(i, i)
+    for x, y in outline:
+        points.InsertNextPoint(x, y, z)
     cells = vtk.vtkCellArray()
-    cells.InsertNextCell(polygon)
+    if closedLine:
+        cell = vtk.vtkPolyLine()
+        ids = list(range(len(outline))) + [0]
+    else:
+        cell = vtk.vtkPolygon()
+        ids = list(range(len(outline)))
+    cell.GetPointIds().SetNumberOfIds(len(ids))
+    for i, pointId in enumerate(ids):
+        cell.GetPointIds().SetId(i, pointId)
+    cells.InsertNextCell(cell)
     polyData = vtk.vtkPolyData()
     polyData.SetPoints(points)
-    polyData.SetPolys(cells)
+    if closedLine:
+        polyData.SetLines(cells)
+    else:
+        polyData.SetPolys(cells)
     return polyData
 
 
-def _tab():
+def _flatActor(polyData, color):
     mapper = vtk.vtkPolyDataMapper()
+    mapper.SetInputData(polyData)
     actor = vtk.vtkActor()
     actor.SetMapper(mapper)
     prop = actor.GetProperty()
-    prop.SetColor(*MENU_BACKGROUND)
+    prop.SetColor(*color)
     prop.SetAmbient(1.0)
     prop.SetDiffuse(0.0)
     actor.PickableOff()
     return actor
+
+
+class _Tab:
+    def __init__(self, edgeX, direction, height):
+        outline = _tabOutline(edgeX, direction, height)
+        self.fill = _flatActor(_outlinePolyData(outline, MENU_TAB_Z_M, False), MENU_BACKGROUND)
+        self.contour = _flatActor(_outlinePolyData(outline, MENU_TAB_CONTOUR_Z_M, True), MENU_TAB_CONTOUR)
+        self.contour.GetProperty().SetLineWidth(MENU_TAB_CONTOUR_PX)
+        self.actors = [self.fill, self.contour]
+
+    def setVisible(self, visible):
+        for actor in self.actors:
+            actor.SetVisibility(visible)
+
+    def visible(self):
+        return bool(self.fill.GetVisibility())
+
+    def setColor(self, color):
+        self.fill.GetProperty().SetColor(*color)
+
+    def color(self):
+        return self.fill.GetProperty().GetColor()
+
+    def setY(self, y):
+        for actor in self.actors:
+            actor.SetPosition(0.0, y, 0.0)
 
 
 class _Panel:
@@ -109,12 +153,10 @@ class _Panel:
             width - 2 * MENU_HIGHLIGHT_INSET_M, MENU_ROW_M * 0.9, 0.001, (0.0, 0.0, 0.0005), MENU_HIGHLIGHT)
         self.title = _text((self._left, 0.0, 0.002), MENU_TITLE_TEXT)
         self.rows = [_text((self._left, 0.0, 0.002), MENU_TEXT) for _ in range(maxRows)]
-        self.leftTab = _tab()
-        self.rightTab = _tab()
         barEdge = width / 2.0 - MENU_HIGHLIGHT_INSET_M
-        self.leftTab.GetMapper().SetInputData(_tabPolyData(-barEdge, 1.0, MENU_ROW_M * 0.9))
-        self.rightTab.GetMapper().SetInputData(_tabPolyData(barEdge, -1.0, MENU_ROW_M * 0.9))
-        self.actors = [self.background, self.highlightBar, self.title, self.leftTab, self.rightTab] + self.rows
+        self.leftTab = _Tab(-barEdge, 1.0, MENU_ROW_M * 0.9)
+        self.rightTab = _Tab(barEdge, -1.0, MENU_ROW_M * 0.9)
+        self.actors = [self.background, self.highlightBar, self.title] + self.leftTab.actors + self.rightTab.actors + self.rows
         for actor in self.actors:
             actor.SetUserMatrix(self.matrix)
 
@@ -138,8 +180,8 @@ class _Panel:
         self.highlight = row % self.rowCount
         y = self._rowY(self.highlight + 1)
         self._highlightSource.SetCenter(0.0, y, 0.0005)
-        self.leftTab.SetPosition(0.0, y, 0.0)
-        self.rightTab.SetPosition(0.0, y, 0.0)
+        self.leftTab.setY(y)
+        self.rightTab.setY(y)
 
 
 class VRMenu:
@@ -150,6 +192,7 @@ class VRMenu:
         self.main = _Panel(MENU_WIDTH_M, len(MENU_MAIN_ROWS))
         self.sub = _Panel(MENU_SUB_WIDTH_M, len(MENU_MRI_ROWS))
         self.renderer = None
+        self.rowStates = {}
         self.main.setLabels("", MENU_MAIN_ROWS)
         self.sub.setLabels("", MENU_MRI_ROWS)
 
@@ -161,13 +204,22 @@ class VRMenu:
         self.active.setHighlight(self.active.highlight + step)
         self._updateTabs()
 
+    def setRowStates(self, states):
+        self.rowStates = dict(states)
+        self._updateTabs()
+
     def _updateTabs(self):
-        self.main.leftTab.SetVisibility(not self.subOpen)
-        self.main.rightTab.SetVisibility(not self.subOpen)
-        opens = MENU_MAIN_ROWS[self.main.highlight] == "MRI"
-        self.main.rightTab.GetProperty().SetColor(*(MENU_TAB_OPENS if opens else MENU_TAB_CHANGES))
-        self.sub.leftTab.SetVisibility(False)
-        self.sub.rightTab.SetVisibility(True)
+        self.main.leftTab.setVisible(not self.subOpen)
+        self.main.rightTab.setVisible(not self.subOpen)
+        row = MENU_MAIN_ROWS[self.main.highlight]
+        if row == "MRI":
+            color = MENU_TAB_OPENS
+        else:
+            color = MENU_TAB_CHANGES if self.rowStates.get(row) else MENU_TAB_OFF
+        self.main.rightTab.setColor(color)
+        self.sub.leftTab.setColor(MENU_HIGHLIGHT)
+        self.sub.leftTab.setVisible(True)
+        self.sub.rightTab.setVisible(True)
 
     def open(self, renderer):
         self.close()

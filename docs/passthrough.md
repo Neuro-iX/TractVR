@@ -10,7 +10,7 @@ TractVR always connects the headset over OpenXR with passthrough requested. It s
 | Room (box unticked) | The virtual room and the steps |
 | Passthrough (box ticked) | The real room, seen through the headset cameras |
 
-The **Passthrough (mixed reality)** box and the Mode row of the VR menu both switch the mode. A switch only adds or removes the virtual room, so the headset stays connected. Earlier versions reconnected the headset on each switch, and Slicer froze when it re-created the OpenXR session from the menu.
+The **Passthrough (mixed reality)** box and the Passthrough row of the VR menu both switch the mode. A switch only adds or removes the virtual room, so the headset stays connected. Earlier versions reconnected the headset on each switch, and Slicer froze when it re-created the OpenXR session from the menu.
 
 Meta's runtime offers passthrough to PC apps only when the Meta account is a developer account and the Link app allows it. Most problems in this guide come from that requirement.
 
@@ -59,7 +59,7 @@ A taskbar icon pinned from a running Slicer window points to `bin\SlicerApp-real
 ## 5. Run a passthrough session
 1. Load the fiber bundle.
 2. Click **Create cube** or **Create sphere**.
-3. Tick **Passthrough (mixed reality)**, or switch later with the Mode row of the VR menu.
+3. Tick **Passthrough (mixed reality)**, or switch later with the Passthrough row of the VR menu.
 4. Click **Start VR**.
 
 The Python console prints `Passthrough enabled (headset running on OpenXR)` after the connection.
@@ -74,7 +74,7 @@ SlicerVirtualReality maps some Quest buttons differently on OpenXR than on OpenV
 | Fly forward and back | Right thumbstick | Right thumbstick or right trigger |
 | Update Fiber | Right B | Right B |
 | Centre the fiber bundle in view | Not available: the bundle floats above the steps | Right stick click |
-| Switch between room and passthrough | Right A, on release | Mode row of the left menu |
+| Switch between room and passthrough | Right A, on release | Passthrough row of the left menu |
 | Turn and tilt the fiber bundle | Left thumbstick | Left thumbstick |
 | Roll the fiber bundle | Left grip held and left thumbstick | Left grip held and left thumbstick |
 

@@ -32,6 +32,10 @@ TOOL_MAX_SIZE_MM = 50
 FREEZE_DUMP_AFTER_S = 5.0
 STALL_CHECK_MS = 1000
 STALL_AFTER_S = 2.0
+HEADSET_STILL_MM = 10.0
+HEADSET_STILL_DEG = 3.0
+HEADSET_REST_BEFORE_RESUME_S = 3.0
+HEADSET_RESUME_ANYWAY_AFTER_S = 10.0
 FREEZE_REARM_EVERY_S = 0.5
 TOOL_SIZE_STEP_MM = 5
 TOOL_SIZE_LADDER_MM = (1, 3) + tuple(range(TOOL_SIZE_STEP_MM, TOOL_MAX_SIZE_MM + 1, TOOL_SIZE_STEP_MM))
@@ -859,13 +863,15 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._lastLeftPoseAt = None
         self._stallTimer = None
         self._stallSince = None
+        self._stallHeadPose = None
+        self._stallStillSince = None
+        self._stallMoved = False
         self._tableMode = False
         self._tablePending = False
         self._recentrePending = False
         self.anatomy = AnatomyOverlay()
         self.menu = VRMenu()
         self._sliceHeld = 0
-        self._menuStickXLatched = False
         self._menuStickLatched = False
         self._sliceRepeatAt = None
 
@@ -1311,6 +1317,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             tool.attachVR(renderer)
         self._lastFrameAt = time.monotonic()
         self._stallSince = None
+        self._stallHeadPose = None
+        self._stallStillSince = None
+        self._stallMoved = False
         self._stallTimer = QTimer()
         self._stallTimer.setInterval(STALL_CHECK_MS)
         self._stallTimer.timeout.connect(self._checkStall)
@@ -1323,11 +1332,52 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         stalled = self._lastFrameAt is not None and now - self._lastFrameAt > STALL_AFTER_S
         if stalled and self._stallSince is None:
             self._stallSince = self._lastFrameAt
+            self._stallHeadPose = self._headPose()
+            self._stallStillSince = now
+            self._stallMoved = False
             print(f"[VR][stall] Headset frames stopped {ago(self._lastFrameAt)}. "
-                  f"Last headset pose {ago(self._lastHeadsetPoseAt)}, last left controller pose {ago(self._lastLeftPoseAt)}.")
-        elif not stalled and self._stallSince is not None:
+                  f"Last headset pose {ago(self._lastHeadsetPoseAt)}, last left controller pose {ago(self._lastLeftPoseAt)}. "
+                  "TractVR pauses until the headset moves again.")
+        elif stalled:
+            self._watchHeadsetWhilePaused(now, ago)
+        elif self._stallSince is not None:
             print(f"[VR][stall] Headset frames resumed after {now - self._stallSince:.1f} s.")
             self._stallSince = None
+
+    def _headPose(self):
+        node = self._headTransformNode
+        if node is None:
+            return None
+        m = vtk.vtkMatrix4x4()
+        node.GetMatrixTransformToParent(m)
+        return ((m.GetElement(0, 3), m.GetElement(1, 3), m.GetElement(2, 3)),
+                (-m.GetElement(0, 2), -m.GetElement(1, 2), -m.GetElement(2, 2)))
+
+    def _watchHeadsetWhilePaused(self, now, ago):
+        pose, last = self._headPose(), self._stallHeadPose
+        self._stallHeadPose = pose
+        if pose is None or last is None:
+            return
+        movedMm = _norm([a - b for a, b in zip(pose[0], last[0])])
+        turnedDeg = _angle_deg(pose[1], last[1])
+        if movedMm < HEADSET_STILL_MM and turnedDeg < HEADSET_STILL_DEG:
+            if self._stallMoved:
+                self._stallStillSince = now
+                self._stallMoved = False
+            return
+        restedFor = now - self._stallStillSince if not self._stallMoved else 0.0
+        self._stallMoved = True
+        pausedFor = now - self._stallSince
+        print(f"[VR][stall] Headset moved {movedMm:.0f} mm, {turnedDeg:.0f} deg after resting {restedFor:.1f} s, "
+              f"paused {pausedFor:.1f} s. Last headset pose {ago(self._lastHeadsetPoseAt)}.")
+        if restedFor >= HEADSET_REST_BEFORE_RESUME_S or pausedFor >= HEADSET_RESUME_ANYWAY_AFTER_S:
+            QTimer.singleShot(0, self._resumeAfterHeadsetBack)
+
+    def _resumeAfterHeadsetBack(self):
+        if self._stallSince is None or not self._restartAllowed("Headset back"):
+            return
+        print("[VR][stall] Headset back: reconnecting the headset.")
+        self.onStartVR(resetSession=False)
 
     def _detachFrameObservers(self):
         self.menu.close()
@@ -1460,7 +1510,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._leftStickX = self._leftStickY = 0.0
         self.menu.main.setHighlight(0)
         self._menuStickLatched = False
-        self._menuStickXLatched = False
         self._sliceHeld = 0
         self._sliceRepeatAt = None
         self._updateMenuLabels()
@@ -1476,11 +1525,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         else:
             mri = "off" if a.plane is None else a.sliceLabel()
         self.menu.main.setLabels("Menu", [
-            f"   MRI: {mri}  >",
+            f"   MRI: {mri}",
             f"   Structures: {'on' if a.structuresVisible else 'off'}",
-            f"   Mode: {'passthrough' if self._passthroughMode() else 'room'}",
+            f"   Passthrough: {'on' if self._passthroughMode() else 'off'}",
         ])
-        self.menu.sub.setLabels("MRI plane", [("> " if name == current else "   ") + name for name in MENU_MRI_ROWS])
+        self.menu.sub.setLabels("MRI plane", ["   " + name for name in MENU_MRI_ROWS])
 
     def _openMriSubmenu(self):
         if not self.anatomy.loaded():
@@ -1490,19 +1539,23 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.menu.openSub(MENU_MRI_ROWS.index(current))
         print("[VR][menu] MRI submenu opened")
 
-    def _selectMenuRow(self):
+    def _menuStickRight(self):
+        if not self.menu.subOpen and MENU_MAIN_ROWS[self.menu.main.highlight] == "MRI":
+            self._openMriSubmenu()
+
+    def _menuStickLeft(self):
         if self.menu.subOpen:
             row = MENU_MRI_ROWS[self.menu.sub.highlight]
             self.anatomy.setPlane(None if row == "Off" else row)
+            self.menu.closeSub()
             self._updateMenuLabels()
             print(f"[VR][menu] MRI {row} selected: {self.anatomy.sliceLabel()}")
             return
         row = MENU_MAIN_ROWS[self.menu.main.highlight]
-        if row == "Mode":
+        if row == "Passthrough":
             QTimer.singleShot(0, lambda: self._togglePassthrough("Menu"))
             return
         if row == "MRI":
-            self._openMriSubmenu()
             return
         if not self.anatomy.loaded():
             print("[VR][menu] no anatomy loaded. Use Load anatomy in the module panel.")
@@ -1512,22 +1565,18 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         print(f"[VR][menu] Structures {'on' if self.anatomy.structuresVisible else 'off'}")
 
     def _menuTick(self):
-        y = self._leftStickY
+        x, y = self._leftStickX, self._leftStickY
+        push = max(abs(x), abs(y))
         if self._menuStickLatched:
-            self._menuStickLatched = abs(y) > MENU_STICK_RELEASE
-        elif abs(y) >= MENU_STICK_PRESS:
+            self._menuStickLatched = push > MENU_STICK_RELEASE
+        elif push >= MENU_STICK_PRESS:
             self._menuStickLatched = True
-            self.menu.move(-1 if y > 0 else 1)
-        x = self._leftStickX
-        if self._menuStickXLatched:
-            self._menuStickXLatched = abs(x) > MENU_STICK_RELEASE
-        elif abs(x) >= MENU_STICK_PRESS:
-            self._menuStickXLatched = True
-            if x > 0 and not self.menu.subOpen and MENU_MAIN_ROWS[self.menu.main.highlight] == "MRI":
-                self._openMriSubmenu()
-            elif x < 0 and self.menu.subOpen:
-                self.menu.closeSub()
-                print("[VR][menu] MRI submenu closed")
+            if abs(y) > abs(x):
+                self.menu.move(-1 if y > 0 else 1)
+            elif x > 0:
+                self._menuStickRight()
+            else:
+                self._menuStickLeft()
         self._placeMenu()
 
     def _sliceTick(self):
@@ -1683,10 +1732,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _onStickClick(self, side, calldata):
         if not self._isButtonPress(side + "Stick", calldata):
             return
-        if side == "left" and self.menu.isOpen:
-            with self.profiler.timed("Left stick click: menu select"):
-                self._selectMenuRow()
-        elif side == "right" and not self._tableMode:
+        if side == "right" and not self._tableMode:
             with self.profiler.timed("Right stick click: recentre bundle"):
                 self._recenterFiberBundleInView()
 

@@ -15,10 +15,11 @@ MENU_BACKGROUND = (0.12, 0.12, 0.14)
 MENU_HIGHLIGHT = (0.15, 0.35, 0.75)
 MENU_TEXT = (1.0, 1.0, 1.0)
 MENU_TITLE_TEXT = (1.0, 0.85, 0.3)
-MENU_TAB_WIDTH_M = 0.012
+MENU_HIGHLIGHT_INSET_M = 0.003
+MENU_TAB_WIDTH_M = 0.008
 MENU_TAB_INSET_RATIO = 0.2
-MENU_TAB_RADIUS_M = 0.003
-MENU_TAB_OPACITY = 0.2
+MENU_TAB_RADIUS_M = 0.002
+MENU_TAB_Z_M = 0.0015
 MENU_TAB_OPENS = (1.0, 0.55, 0.1)
 MENU_TAB_CHANGES = (0.2, 0.8, 0.3)
 
@@ -72,7 +73,7 @@ def _tabPolyData(edgeX, direction, height):
     polygon = vtk.vtkPolygon()
     polygon.GetPointIds().SetNumberOfIds(len(outline))
     for i, (x, y) in enumerate(outline):
-        points.InsertNextPoint(x, y, -0.002)
+        points.InsertNextPoint(x, y, MENU_TAB_Z_M)
         polygon.GetPointIds().SetId(i, i)
     cells = vtk.vtkCellArray()
     cells.InsertNextCell(polygon)
@@ -88,7 +89,6 @@ def _tab():
     actor.SetMapper(mapper)
     prop = actor.GetProperty()
     prop.SetColor(*MENU_BACKGROUND)
-    prop.SetOpacity(MENU_TAB_OPACITY)
     prop.SetAmbient(1.0)
     prop.SetDiffuse(0.0)
     actor.PickableOff()
@@ -106,11 +106,14 @@ class _Panel:
         self.background, self._backgroundSource = _box(
             width, MENU_ROW_M, 0.004, (0.0, 0.0, -0.002), MENU_BACKGROUND)
         self.highlightBar, self._highlightSource = _box(
-            width - 0.006, MENU_ROW_M * 0.9, 0.001, (0.0, 0.0, 0.0005), MENU_HIGHLIGHT)
+            width - 2 * MENU_HIGHLIGHT_INSET_M, MENU_ROW_M * 0.9, 0.001, (0.0, 0.0, 0.0005), MENU_HIGHLIGHT)
         self.title = _text((self._left, 0.0, 0.002), MENU_TITLE_TEXT)
         self.rows = [_text((self._left, 0.0, 0.002), MENU_TEXT) for _ in range(maxRows)]
         self.leftTab = _tab()
         self.rightTab = _tab()
+        barEdge = width / 2.0 - MENU_HIGHLIGHT_INSET_M
+        self.leftTab.GetMapper().SetInputData(_tabPolyData(-barEdge, 1.0, MENU_ROW_M * 0.9))
+        self.rightTab.GetMapper().SetInputData(_tabPolyData(barEdge, -1.0, MENU_ROW_M * 0.9))
         self.actors = [self.background, self.highlightBar, self.title, self.leftTab, self.rightTab] + self.rows
         for actor in self.actors:
             actor.SetUserMatrix(self.matrix)
@@ -122,8 +125,6 @@ class _Panel:
         self.rowCount = len(rows)
         self.height = (self.rowCount + 1) * MENU_ROW_M
         self._backgroundSource.SetYLength(self.height)
-        self.leftTab.GetMapper().SetInputData(_tabPolyData(-self.width / 2.0, -1.0, self.height))
-        self.rightTab.GetMapper().SetInputData(_tabPolyData(self.width / 2.0, 1.0, self.height))
         self.title.SetInput(title)
         self.title.SetPosition(self._left, self._rowY(0), 0.002)
         for i, actor in enumerate(self.rows):
@@ -135,7 +136,10 @@ class _Panel:
 
     def setHighlight(self, row):
         self.highlight = row % self.rowCount
-        self._highlightSource.SetCenter(0.0, self._rowY(self.highlight + 1), 0.0005)
+        y = self._rowY(self.highlight + 1)
+        self._highlightSource.SetCenter(0.0, y, 0.0005)
+        self.leftTab.SetPosition(0.0, y, 0.0)
+        self.rightTab.SetPosition(0.0, y, 0.0)
 
 
 class VRMenu:

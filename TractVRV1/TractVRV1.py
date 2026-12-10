@@ -11,6 +11,7 @@ from slicer.ScriptedLoadableModule import *
 from slicer.util import VTKObservationMixin
 from slicer.parameterNodeWrapper import parameterNodeWrapper
 import time
+import sys
 import csv
 from datetime import datetime
 from qt import QWidget, QObject, QEvent, QApplication, Qt, QTimer
@@ -146,6 +147,12 @@ def _roomPanels():
         _roomPanel((-w, b, d), (w, b, d), (-w, b, -d), floor, FLOOR_TEXTURE_TILE_M),
         _roomPanel((-w, t, -d), (w, t, -d), (-w, t, d), ceiling, ROOM_SIZE_M[0] / 6.0, WALL_BASE_COLOR),
     ]
+
+
+def _releaseLastError():
+    for name in ("last_exc", "last_type", "last_value", "last_traceback"):
+        if hasattr(sys, name):
+            setattr(sys, name, None)
 
 
 def _pinchZoom(startPhysicalToWorld, pivotWorld, scale):
@@ -1325,6 +1332,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._backendBeforePassthrough = None
         if viewNode.GetPassthrough() == wanted and runningBackend == backend:
             return
+        _releaseLastError()
         if vrLogic.GetVirtualRealityConnected():
             vrLogic.SetVirtualRealityConnected(False)
         settings = qt.QSettings()
@@ -1710,15 +1718,23 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._zoomStart = None
             renderWindow = self._frameRenderWindow
             if renderWindow is not None:
-                print(f"[VR][zoom] {1000.0 / renderWindow.GetPhysicalScale():.2f}x life size.")
+                physicalToWorld = vtk.vtkMatrix4x4()
+                renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
+                worldMmPerMetre = _norm([physicalToWorld.GetElement(r, 0) for r in range(3)])
+                print(f"[VR][zoom] {1000.0 / worldMmPerMetre:.2f}x life size.")
 
     def _handsPhysical(self, renderWindow):
+        worldToPhysical = vtk.vtkMatrix4x4()
+        renderWindow.GetPhysicalToWorldMatrix(worldToPhysical)
+        worldToPhysical.Invert()
         hands = []
-        for device in (vtk.vtkEventDataDevice.LeftController, vtk.vtkEventDataDevice.RightController):
-            pose = renderWindow.GetDeviceToPhysicalMatrixForDevice(device)
-            if pose is None:
+        for name in (LEFT_CONTROLLER_NODE_NAME, RIGHT_CONTROLLER_NODE_NAME):
+            node = slicer.mrmlScene.GetFirstNodeByName(name)
+            if node is None:
                 return None
-            hands.append([pose.GetElement(r, 3) for r in range(3)])
+            pose = vtk.vtkMatrix4x4()
+            node.GetMatrixTransformToWorld(pose)
+            hands.append(_transformPoint(worldToPhysical, [pose.GetElement(r, 3) for r in range(3)]))
         return hands
 
     def _startZoom(self):

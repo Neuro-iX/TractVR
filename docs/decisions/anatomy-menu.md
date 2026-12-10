@@ -1,0 +1,35 @@
+date: 2026-12-10
+sources: grill of 2026-12-10, answers Q1 to Q16
+status: settled, not built
+
+# Anatomy menu: T1 slice and limbic structures in VR
+
+TractVR shows one T1 slice and the hippocampus and amygdala in VR, chosen from a panel opened by the left menu button. It rejects a button that cycles planes without a panel, and Slicer's Qt panel shown in VR.
+
+## What the user sees
+
+- The left menu button (three bars) opens and closes a panel about 10 cm above the left controller, facing the headset (Q2, Q14).
+- The panel has five rows: Axial, Coronal, Sagittal, No slice, Structures on/off. One plane shows at a time (Q14).
+- While the panel is open, the left stick up/down moves the highlight and the left trigger selects. The left stick left/right moves the slice about 1 mm per step, with hold-to-repeat, and the panel shows the slice number. The bundle turn and the tool switch pause until the panel closes (Q12, Q13).
+- The slice is opaque, with the default grey window (Q15).
+- The left and right hippocampus and amygdala (aseg labels 17, 18, 53, 54) show as surfaces at 50% opacity in FreeSurfer colours. They are on by default and the panel turns them off (Q5, Q6).
+- The slice and the structures move and turn with the bundle (Q3).
+- The cube and sphere cut fibers only. They never hide the slice or the structures (Q8).
+
+## Loading
+
+- `.slicerrc.py` gets a `TRACTVR_FREESURFER_DIR` line beside `TRACTVR_FIBER_BUNDLE`, and Slicer preloads `mri/T1.mgz` and `mri/aseg.mgz` at start (Q7).
+- The desktop panel gets one "Load anatomy" button that picks a FreeSurfer subject folder. It gets no slice controls (Q7, Q16).
+
+## Prototype alignment
+
+No bundle matches subject 101107 yet. The anatomy is shifted so its centre sits on the bundle's centre, so the feature can be judged with the test bundle. Drop the shift when matching data arrives (Q1, Q11).
+
+## Costs accepted
+
+- Four semi-transparent surfaces add transparent rendering to a frame already at 27 ms. The user accepts a drop. `[VR][perf]` lines measure it, and decimated surfaces are the fallback (Q9).
+- The session-log CSV keeps its columns. Plane changes go to the Slicer log only (Q10).
+
+## Known constraint
+
+SlicerVR binds the left menu button to `nextcamerapose`, which jumps the view. TractVR must intercept that press the way it intercepts B.

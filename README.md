@@ -90,7 +90,7 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
 | Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight. A grip press that rolls does not cycle the tool. |
-| Left menu button (three bars) | Open or close the panel titled Menu, 8 cm above the left controller. Its rows are MRI, Structures and Passthrough. The MRI row shows the plane and slice number, such as Coronal 109/218, and a > that marks its list. |
+| Left menu button (three bars) | Open or close the panel titled Menu, 8 cm above the left controller. Its rows are MRI, Structures and Passthrough. The MRI row shows the plane and slice number, such as Coronal 109/218, and a > that marks its list. A faint rounded tab on each side of the panel shows what the left stick does that way. The left tab, in the panel colour, closes the menu. The right tab is orange when it opens the plane list and green when it changes the row. In the plane list, a tab in the panel colour on its right side closes the menu. |
 | Left thumbstick forward/back, menu open | Move the highlight up or down the menu |
 | Left thumbstick right, menu open on MRI | Unroll the MRI plane list to the right of the menu: Off, Coronal, Sagittal, Axial. The highlight starts on the current plane. |
 | Left thumbstick forward/back, MRI plane list open | Show the highlighted plane at once, or hide the slice on Off |

@@ -948,13 +948,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             os.makedirs(folder, exist_ok=True)
             path = os.path.join(folder, f"TractVR_freeze_{datetime.now():%Y%m%d_%H%M%S}.txt")
             self._freezeLog = open(path, "w")
-            self._freezeLog.write(f"Python stacks dumped when the VR frame loop stalls for {FREEZE_DUMP_AFTER_S:.0f} s\n")
+            self._freezeLog.write(f"Python stacks dumped every {FREEZE_DUMP_AFTER_S:.0f} s while the VR frame loop stalls\n")
             self._freezeLog.flush()
         now = time.monotonic()
         if now - self._freezeArmedAt < FREEZE_REARM_EVERY_S:
             return
         self._freezeArmedAt = now
-        faulthandler.dump_traceback_later(FREEZE_DUMP_AFTER_S, file=self._freezeLog)
+        faulthandler.dump_traceback_later(FREEZE_DUMP_AFTER_S, repeat=True, file=self._freezeLog)
 
     def _disarmFreezeWatchdog(self):
         faulthandler.cancel_dump_traceback_later()

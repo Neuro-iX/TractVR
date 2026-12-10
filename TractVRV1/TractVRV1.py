@@ -56,6 +56,8 @@ STEP_TOP_RADIUS_M = 0.3
 STEP_BOTTOM_RADIUS_M = 2 * STEP_TOP_RADIUS_M
 STEP_MIDDLE_RADIUS_M = (STEP_TOP_RADIUS_M + STEP_BOTTOM_RADIUS_M) / 2.0
 STEP_THICKNESS_M = 0.04
+STEP_BORDER_WIDTH_M = 0.024
+STEP_BORDER_COLOR = (0.24, 0.14, 0.07)
 BUNDLE_CLEARANCE_M = 0.05
 MENU_STICK_PRESS = 0.6
 MENU_STICK_RELEASE = 0.3
@@ -153,6 +155,27 @@ def _roomPanels():
         _roomPanel((-w, b, d), (w, b, d), (-w, b, -d), floor, FLOOR_TEXTURE_TILE_M),
         _roomPanel((-w, t, -d), (w, t, -d), (-w, t, d), ceiling, ROOM_SIZE_M[0] / 6.0, WALL_BASE_COLOR),
     ]
+
+
+def _woodStep(level, radius, texture):
+    disc = vtk.vtkCylinderSource()
+    disc.SetRadius(radius)
+    disc.SetHeight(STEP_THICKNESS_M)
+    disc.SetCenter(0.0, STEP_THICKNESS_M * (level + 0.5), 0.0)
+    disc.SetResolution(64)
+    tile = vtk.vtkTextureMapToPlane()
+    tile.SetInputConnection(disc.GetOutputPort())
+    tile.SetOrigin(0.0, 0.0, 0.0)
+    tile.SetPoint1(FLOOR_TEXTURE_TILE_M, 0.0, 0.0)
+    tile.SetPoint2(0.0, 0.0, -FLOOR_TEXTURE_TILE_M)
+    mapper = vtk.vtkPolyDataMapper()
+    mapper.SetInputConnection(tile.GetOutputPort())
+    actor = vtk.vtkActor()
+    actor.SetMapper(mapper)
+    actor.SetTexture(texture)
+    actor.GetProperty().SetAmbient(0.5)
+    actor.GetProperty().SetDiffuse(0.5)
+    return actor
 
 
 def _releaseLastError():
@@ -542,21 +565,14 @@ class VirtualRoom:
 
     def buildTable(self, renderer, physicalToWorld, tableLocal):
         from VRStageLib import Props
-        from VRStageLib.Constants import RIM_BAND_COLOR, TABLE_RING_COLOR
         self.tableLocal = (tableLocal[0], 0.0, tableLocal[2])
-        bottom = Props.discActor(
-            center=(0.0, STEP_THICKNESS_M / 2.0, 0.0),
-            radius=STEP_BOTTOM_RADIUS_M, height=STEP_THICKNESS_M, color=TABLE_RING_COLOR)
-        middle = Props.discActor(
-            center=(0.0, STEP_THICKNESS_M * 1.5, 0.0),
-            radius=STEP_MIDDLE_RADIUS_M, height=STEP_THICKNESS_M, color=TABLE_RING_COLOR)
-        top = Props.discActor(
-            center=(0.0, STEP_THICKNESS_M * 2.5, 0.0),
-            radius=STEP_TOP_RADIUS_M, height=STEP_THICKNESS_M, color=TABLE_RING_COLOR)
-        rim = Props.annulusActor(
-            center=(0.0, STEP_THICKNESS_M * 3.0 + 0.0035, 0.0), innerRadius=STEP_TOP_RADIUS_M * 0.92,
-            outerRadius=STEP_TOP_RADIUS_M, height=0.005, color=RIM_BAND_COLOR)
-        self.tableProps = [bottom, middle, top, rim]
+        wood = _imageTexture(FLOOR_TEXTURE_FILE)
+        self.tableProps = []
+        for level, radius in enumerate((STEP_BOTTOM_RADIUS_M, STEP_MIDDLE_RADIUS_M, STEP_TOP_RADIUS_M)):
+            self.tableProps.append(_woodStep(level, radius, wood))
+            self.tableProps.append(Props.annulusActor(
+                center=(0.0, STEP_THICKNESS_M * (level + 1) + 0.0035, 0.0),
+                innerRadius=radius - STEP_BORDER_WIDTH_M, outerRadius=radius, height=0.005, color=STEP_BORDER_COLOR))
         self.reanchor(physicalToWorld)
         self._addProps(renderer, self.tableProps, self.tableAnchor)
 

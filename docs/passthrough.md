@@ -7,7 +7,7 @@ TractVR always connects the headset over OpenXR with passthrough requested. It s
 
 | Mode | What surrounds the bundle |
 | --- | --- |
-| Room (box unticked) | The virtual room and the table |
+| Room (box unticked) | The virtual room and the steps |
 | Passthrough (box ticked) | The real room, seen through the headset cameras |
 
 The **Passthrough (mixed reality)** box and the Mode row of the VR menu both switch the mode. A switch only adds or removes the virtual room, so the headset stays connected. Earlier versions reconnected the headset on each switch, and Slicer froze when it re-created the OpenXR session from the menu.
@@ -73,7 +73,7 @@ SlicerVirtualReality maps some Quest buttons differently on OpenXR than on OpenV
 | Move the scene with both hands | Both grips | A and X held together. X does not shrink the tool while A is held. |
 | Fly forward and back | Right thumbstick | Right thumbstick or right trigger |
 | Update Fiber | Right B | Right B |
-| Centre the fiber bundle in view | Not available: the bundle sits on the table | Right stick click |
+| Centre the fiber bundle in view | Not available: the bundle floats above the steps | Right stick click |
 | Switch between room and passthrough | Right A, on release | Mode row of the left menu |
 | Turn and tilt the fiber bundle | Left thumbstick | Left thumbstick |
 | Roll the fiber bundle | Left grip held and left thumbstick | Left grip held and left thumbstick |

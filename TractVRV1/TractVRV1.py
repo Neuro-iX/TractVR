@@ -47,9 +47,9 @@ PERF_REPORT_SECONDS = 10
 PERF_FRAME_GAP_MAX_MS = 250
 TABLE_DISTANCE_M = 0.6
 TABLE_BELOW_HEAD_M = 0.6
-TABLE_RADIUS_M = 0.3
-TABLE_TOP_THICKNESS_M = 0.04
-TABLE_COLUMN_RADIUS_M = 0.06
+STEP_TOP_RADIUS_M = 0.3
+STEP_BOTTOM_RADIUS_M = 2 * STEP_TOP_RADIUS_M
+STEP_THICKNESS_M = 0.04
 BUNDLE_CLEARANCE_M = 0.05
 MENU_STICK_PRESS = 0.6
 MENU_STICK_RELEASE = 0.3
@@ -524,19 +524,18 @@ class VirtualRoom:
 
     def buildTable(self, renderer, physicalToWorld, tableLocal):
         from VRStageLib import Props
-        from VRStageLib.Constants import COLUMN_COLOR, RIM_BAND_COLOR, TABLE_RING_COLOR
-        self.tableLocal = tableLocal
+        from VRStageLib.Constants import RIM_BAND_COLOR, TABLE_RING_COLOR
+        self.tableLocal = (tableLocal[0], 0.0, tableLocal[2])
+        bottom = Props.discActor(
+            center=(0.0, STEP_THICKNESS_M / 2.0, 0.0),
+            radius=STEP_BOTTOM_RADIUS_M, height=STEP_THICKNESS_M, color=TABLE_RING_COLOR)
         top = Props.discActor(
-            center=(0.0, -TABLE_TOP_THICKNESS_M / 2.0, 0.0),
-            radius=TABLE_RADIUS_M, height=TABLE_TOP_THICKNESS_M, color=TABLE_RING_COLOR)
+            center=(0.0, STEP_THICKNESS_M * 1.5, 0.0),
+            radius=STEP_TOP_RADIUS_M, height=STEP_THICKNESS_M, color=TABLE_RING_COLOR)
         rim = Props.annulusActor(
-            center=(0.0, 0.0035, 0.0), innerRadius=TABLE_RADIUS_M * 0.92,
-            outerRadius=TABLE_RADIUS_M, height=0.005, color=RIM_BAND_COLOR)
-        columnLength = max(tableLocal[1] - TABLE_TOP_THICKNESS_M / 2.0, TABLE_TOP_THICKNESS_M)
-        column = Props.discActor(
-            center=(0.0, -TABLE_TOP_THICKNESS_M / 2.0 - columnLength / 2.0, 0.0),
-            radius=TABLE_COLUMN_RADIUS_M, height=columnLength, color=COLUMN_COLOR)
-        self.tableProps = [top, rim, column]
+            center=(0.0, STEP_THICKNESS_M * 2.0 + 0.0035, 0.0), innerRadius=STEP_TOP_RADIUS_M * 0.92,
+            outerRadius=STEP_TOP_RADIUS_M, height=0.005, color=RIM_BAND_COLOR)
+        self.tableProps = [bottom, top, rim]
         self.reanchor(physicalToWorld)
         self._addProps(renderer, self.tableProps, self.tableAnchor)
 
@@ -1254,9 +1253,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.room.buildTable(renderer, physicalToWorld, tableLocal)
         if placed is not None:
             self._setPhysicalToWorld(renderWindow, placed)
-            print("[VR] Room and table placed around you, fiber bundle set above the table.")
+            print("[VR] Room and steps placed around you, fiber bundle set above the steps.")
         else:
-            print("[VR] Room and table placed around you. No fiber bundle to set on the table.")
+            print("[VR] Room and steps placed around you. No fiber bundle to place.")
 
     def _followHeadWithShell(self, headNode):
         renderWindow = self._frameRenderWindow

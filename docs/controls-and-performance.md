@@ -17,11 +17,12 @@ Both cost columns give the main-thread time TractVR adds. The headless column wa
 | Resize tool | Left X shrinks, left Y grows | Steps the active tool through 1, 3, 5 mm, then multiples of 5 up to 75 mm | Once per press | 24 ms | 17 ms |
 | Update fiber | Right B | Removes the fibers inside the tool for good. The tool flashes white. | Once per press | 43 ms | 66 ms |
 | Place the table | Automatic, passthrough off | Places the table in front of you and sets the bundle above it | Once, on the first headset pose after Start VR | not measured | not measured |
-| Switch mode | Right A, on release | Switches between the virtual room and passthrough. The headset reconnects. A held with X moves the scene and does not switch. | Once per release | not measured | not measured |
-| Reconnect | Both sticks clicked together | Reconnects the headset, the same way the A switch does, without changing the mode | Once per press | not measured | not measured |
+| Switch mode | Both sticks clicked together, or the Mode row of the menu | Switches between the virtual room and passthrough. The headset reconnects. A second switch or reconnect within 4 s is ignored. | Once per press | not measured | not measured |
+| Reconnect | Right A, on release | Reconnects the headset without changing the mode. A held with X moves the scene and does not reconnect. | Once per release | not measured | not measured |
+| Zoom | Both grips held, hands apart or together | Scales the scene around the point between your hands. OpenVR had this gesture on the grips. The OpenXR manifest moved it to X+A. | Every frame while both grips are held | not measured | not measured |
 | Recentre | Right stick click, passthrough only. Also runs once on the first headset pose in passthrough. | Brings the bundle to the centre of your view at the same distance | Once per press | headset only | 1.8 ms |
 | Anatomy menu | Left menu button | Opens or closes the menu above the left controller. While it is open, the stick and the trigger drive the menu. | Every frame while open, for the stick and the placement | not measured | not measured |
-| Select menu row | Left trigger, menu open | Shows a T1 plane, hides it, or toggles the hippocampus and amygdala | Once per press | not measured | not measured |
+| Select menu row | Left trigger, menu open | Shows a T1 plane, hides it, toggles the hippocampus and amygdala, or switches the mode | Once per press | not measured | not measured |
 | Move the slice | Left stick left/right, menu open | Moves the slice 1 mm, repeating while held | Once per step | not measured | not measured |
 | Headset tracking | Automatic | Adds up the headset distance and rotation for the session log | Every headset pose change | 0.01 ms | 0.04 ms |
 

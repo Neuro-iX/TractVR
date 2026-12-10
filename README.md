@@ -82,15 +82,16 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Left **X** | Shrink the active tool one step: 75, 70 … 10, 5, 3, 1 mm |
 | Left **Y** | Grow the active tool one step: 1, 3, 5, 10 … 75 mm |
 | Right **B** | Update Fiber: remove the fibers inside the active tool |
-| Right **A** | Switch between the virtual room and passthrough. The switch happens when you release A. Holding A and X together still moves the scene and does not switch. |
+| Right **A** | Reconnect the headset when you release A. The session keeps running and the bundle keeps its edits. Holding A and X together moves the scene and does not reconnect. |
 | Right stick click | Passthrough only: bring the fiber bundle to the centre of your view, at the same distance |
-| Both sticks clicked together | Reconnect the headset. The session keeps running and the bundle keeps its edits. |
+| Both sticks clicked together | Switch between the virtual room and passthrough. The headset restarts, so a second switch within 4 s is ignored. |
+| Both grips held, hands apart or together | Zoom in or out around the point between your hands, as SlicerVirtualReality did with OpenVR |
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
 | Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight |
 | Left menu button (three bars) | Open or close the anatomy menu above the left controller |
 | Left thumbstick forward/back, menu open | Move the highlight up or down the menu |
-| Left trigger, menu open | Select the highlighted row: show the axial, coronal or sagittal T1 slice, hide it, or turn the hippocampus and amygdala on or off |
+| Left trigger, menu open | Select the highlighted row: show the axial, coronal or sagittal T1 slice, hide it, turn the hippocampus and amygdala on or off, or switch Mode between room and passthrough |
 | Left thumbstick left/right, menu open | Move the slice 1 mm. Hold to keep moving. The menu title shows the slice number. |
 
 While the menu is open, the left stick and the left trigger drive the menu only. The bundle does not turn and the tool does not switch.

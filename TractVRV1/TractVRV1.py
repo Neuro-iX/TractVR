@@ -55,6 +55,9 @@ MENU_STICK_RELEASE = 0.3
 SLICE_STEP_MM = 1.0
 SLICE_REPEAT_DELAY_S = 0.35
 SLICE_REPEAT_EVERY_S = 0.06
+MODE_SWITCH_COOLDOWN_S = 4.0
+RIGHT_CONTROLLER_NODE_NAME = "VirtualReality.RightController"
+ZOOM_MIN_HAND_GAP_M = 0.05
 
 
 #
@@ -143,6 +146,17 @@ def _roomPanels():
         _roomPanel((-w, b, d), (w, b, d), (-w, b, -d), floor, FLOOR_TEXTURE_TILE_M),
         _roomPanel((-w, t, -d), (w, t, -d), (-w, t, d), ceiling, ROOM_SIZE_M[0] / 6.0, WALL_BASE_COLOR),
     ]
+
+
+def _pinchZoom(startPhysicalToWorld, pivotWorld, scale):
+    zoom = vtk.vtkTransform()
+    zoom.PostMultiply()
+    zoom.Translate(-pivotWorld[0], -pivotWorld[1], -pivotWorld[2])
+    zoom.Scale(scale, scale, scale)
+    zoom.Translate(pivotWorld[0], pivotWorld[1], pivotWorld[2])
+    result = vtk.vtkMatrix4x4()
+    vtk.vtkMatrix4x4.Multiply4x4(zoom.GetMatrix(), startPhysicalToWorld, result)
+    return result
 
 
 def _transformPoint(matrix, point):
@@ -755,10 +769,14 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._aButtonDown = False
         self._aChord = False
         self._stickDown = {}
+        self._gripDown = {}
+        self._zoomStart = None
+        self._lastModeSwitchAt = None
 
         # >>> NEW: left stick turntable rotation + modifier (roll) button
         self._leftStickObserverTag = None
         self._rotationModifierObserverTag = None
+        self._rightGripObserverTag = None
         self._leftStickX = 0.0
         self._leftStickY = 0.0
         self._modifierHeld = False
@@ -1136,6 +1154,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                         ControllerEvents.LeftGripClickEvent, self._onRotationModifierEvent, highPriority
                     )
                     self._buttonObserversIds.append(self._rotationModifierObserverTag)
+                    self._rightGripObserverTag = self.vrInteractor.AddObserver(
+                        ControllerEvents.RightGripClickEvent, self._onRightGripEvent, highPriority
+                    )
+                    self._buttonObserversIds.append(self._rightGripObserverTag)
 
                     for eventId, handler in (
                         (ControllerEvents.LeftButton1ClickEvent, self._onShrinkToolEvent),
@@ -1389,13 +1411,18 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         rows = [("> " if a.plane == name else "   ") + name for name in MENU_ROWS[:3]]
         rows.append(("> " if a.plane is None else "   ") + MENU_ROWS[3])
         rows.append(f"   {MENU_ROWS[4]}: {'on' if a.structuresVisible else 'off'}")
+        passthrough = bool(self.ui and self.ui.passthroughCheckBox.checked)
+        rows.append(f"   {MENU_ROWS[5]}: {'passthrough' if passthrough else 'room'}")
         self.menu.setLabels(title, rows)
 
     def _selectMenuRow(self):
+        row = MENU_ROWS[self.menu.highlight]
+        if row == "Mode":
+            QTimer.singleShot(0, lambda: self._togglePassthrough("Menu"))
+            return
         if not self.anatomy.loaded():
             print("[VR][menu] no anatomy loaded. Use Load anatomy in the module panel.")
             return
-        row = MENU_ROWS[self.menu.highlight]
         if row == "Structures":
             self.anatomy.setStructuresVisible(not self.anatomy.structuresVisible)
         else:
@@ -1524,14 +1551,25 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self._aButtonDown:
             self._aChord = False
         elif wasDown and not self._aChord:
-            QTimer.singleShot(0, self._togglePassthrough)
+            QTimer.singleShot(0, self._reconnectVR)
 
-    def _togglePassthrough(self):
+    def _restartAllowed(self, source):
+        now = time.monotonic()
+        last = self._lastModeSwitchAt
+        if last is not None and now - last < MODE_SWITCH_COOLDOWN_S:
+            print(f"[VR] {source}: ignored, the headset restarted {now - last:.1f} s ago.")
+            return False
+        self._lastModeSwitchAt = now
+        return True
+
+    def _togglePassthrough(self, source):
         if self.ui is None:
-            print("[VR] A: passthrough needs the TractVR module panel.")
+            print(f"[VR] {source}: passthrough needs the TractVR module panel.")
+            return
+        if not self._restartAllowed(source):
             return
         checkBox = self.ui.passthroughCheckBox
-        print(f"[VR] A: switching to {'the virtual room' if checkBox.checked else 'passthrough'}.")
+        print(f"[VR] {source}: switching to {'the virtual room' if checkBox.checked else 'passthrough'}.")
         checkBox.checked = not checkBox.checked
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
@@ -1548,13 +1586,16 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if not pressed:
             return
         if self._stickDown.get("left" if side == "right" else "right"):
-            QTimer.singleShot(0, self._reconnectVR)
+            self._stickDown = {}
+            QTimer.singleShot(0, lambda: self._togglePassthrough("Both sticks"))
         elif side == "right" and not self._tableMode:
             with self.profiler.timed("Right stick click: recentre bundle"):
                 self._recenterFiberBundleInView()
 
     def _reconnectVR(self):
-        print("[VR] Both sticks clicked: reconnecting the headset.")
+        if not self._restartAllowed("A"):
+            return
+        print("[VR] A: reconnecting the headset.")
         self.onStartVR(resetSession=False)
 
     def _recenterFiberBundleInView(self):
@@ -1629,6 +1670,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         else:
             with self.profiler.timed("Left stick: turn bundle"):
                 self._applyTurntableRotation(self._leftStickX, self._leftStickY)
+        if self._zoomStart is not None:
+            with self.profiler.timed("Both grips: zoom"):
+                self._zoomTick()
         with self.profiler.timed("Tool follows left controller"):
             self._followLeftController()
 
@@ -1646,8 +1690,63 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         if ed.GetAction() == vtk.vtkEventDataAction.Press:
             self._modifierHeld = True
+            self._setGrip("left", True)
         elif ed.GetAction() == vtk.vtkEventDataAction.Release:
             self._modifierHeld = False
+            self._setGrip("left", False)
+
+    @vtk.calldata_type(vtk.VTK_OBJECT)
+    def _onRightGripEvent(self, caller, event, calldata):
+        caller.GetCommand(self._rightGripObserverTag).AbortFlagOn()
+        ed = vtk.vtkEventDataDevice3D.SafeDownCast(calldata)
+        pressed = ed.GetAction() == vtk.vtkEventDataAction.Press if ed else not self._gripDown.get("right", False)
+        self._setGrip("right", pressed)
+
+    def _setGrip(self, side, pressed):
+        self._gripDown[side] = pressed
+        if pressed and self._gripDown.get("left") and self._gripDown.get("right"):
+            self._zoomStart = self._startZoom()
+        elif not pressed and self._zoomStart is not None:
+            self._zoomStart = None
+            renderWindow = self._frameRenderWindow
+            if renderWindow is not None:
+                print(f"[VR][zoom] {1000.0 / renderWindow.GetPhysicalScale():.2f}x life size.")
+
+    def _handsPhysical(self, renderWindow):
+        hands = []
+        for device in (vtk.vtkEventDataDevice.LeftController, vtk.vtkEventDataDevice.RightController):
+            pose = renderWindow.GetDeviceToPhysicalMatrixForDevice(device)
+            if pose is None:
+                return None
+            hands.append([pose.GetElement(r, 3) for r in range(3)])
+        return hands
+
+    def _startZoom(self):
+        renderWindow = self._frameRenderWindow
+        if renderWindow is None:
+            return None
+        hands = self._handsPhysical(renderWindow)
+        if hands is None:
+            print("[VR][zoom] both grips held but the controller poses are not available.")
+            return None
+        gap = _norm([l - r for l, r in zip(*hands)])
+        if gap < ZOOM_MIN_HAND_GAP_M:
+            return None
+        start = vtk.vtkMatrix4x4()
+        renderWindow.GetPhysicalToWorldMatrix(start)
+        middle = [(l + r) / 2.0 for l, r in zip(*hands)]
+        return start, gap, tuple(_transformPoint(start, middle))
+
+    def _zoomTick(self):
+        renderWindow = self._frameRenderWindow
+        if renderWindow is None:
+            return
+        hands = self._handsPhysical(renderWindow)
+        if hands is None:
+            return
+        gap = max(_norm([l - r for l, r in zip(*hands)]), ZOOM_MIN_HAND_GAP_M)
+        start, startGap, pivot = self._zoomStart
+        self._setPhysicalToWorld(renderWindow, _pinchZoom(start, pivot, startGap / gap))
 
     # Slicer 5.12.0 fallback: Move3DEvent fires every frame for each tracked device
     # (HMD + both controllers). Filter for the left controller only. Use the event as
@@ -2048,6 +2147,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._aButtonDown = False
         self._aChord = False
         self._stickDown = {}
+        self._gripDown = {}
+        self._zoomStart = None
         self._leftStickObserverTag = None
         self._rotationModifierObserverTag = None
         self._propGrabSuppressTag = None

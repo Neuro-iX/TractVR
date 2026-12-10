@@ -2,7 +2,7 @@ import math
 
 import vtk
 
-MENU_ROWS = ("Axial", "Coronal", "Sagittal", "No slice", "Structures")
+MENU_ROWS = ("Axial", "Coronal", "Sagittal", "No slice", "Structures", "Mode")
 MENU_ABOVE_HAND_M = 0.10
 MENU_WIDTH_M = 0.14
 MENU_ROW_M = 0.022

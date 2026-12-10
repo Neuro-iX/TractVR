@@ -4,6 +4,9 @@ set(MODULE_NAME TractVRV1)
 #-----------------------------------------------------------------------------
 set(MODULE_PYTHON_SCRIPTS
   ${MODULE_NAME}.py
+  ${MODULE_NAME}Lib/__init__.py
+  ${MODULE_NAME}Lib/anatomy.py
+  ${MODULE_NAME}Lib/vr_menu.py
   )
 
 set(MODULE_PYTHON_RESOURCES

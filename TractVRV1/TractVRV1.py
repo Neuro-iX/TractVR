@@ -22,6 +22,9 @@ import qt
 import numpy as np
 from vtk.util.numpy_support import vtk_to_numpy
 
+from TractVRV1Lib.anatomy import AnatomyOverlay
+from TractVRV1Lib.vr_menu import MENU_ROWS, VRMenu
+
 LEFT_CONTROLLER_NODE_NAME = "VirtualReality.LeftController"
 TOOL_MIN_SIZE_MM = 1
 TOOL_MAX_SIZE_MM = 75
@@ -47,6 +50,11 @@ TABLE_RADIUS_M = 0.3
 TABLE_TOP_THICKNESS_M = 0.04
 TABLE_COLUMN_RADIUS_M = 0.06
 BUNDLE_CLEARANCE_M = 0.05
+MENU_STICK_PRESS = 0.6
+MENU_STICK_RELEASE = 0.3
+SLICE_STEP_MM = 1.0
+SLICE_REPEAT_DELAY_S = 0.35
+SLICE_REPEAT_EVERY_S = 0.06
 
 
 #
@@ -608,9 +616,18 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.ui.saveFiber.enabled = False
         self.ui.endTask.clicked.connect(self.logic.onEndTask)
         self.ui.restartSlicer.clicked.connect(self.onRestartSlicer)
+        self.ui.loadAnatomy.clicked.connect(self.onLoadAnatomy)
 
         # Make sure parameter node is initialized (needed for module reload)
         self.initializeParameterNode()
+
+    def onLoadAnatomy(self):
+        folder = qt.QFileDialog.getExistingDirectory(None, "FreeSurfer subject folder")
+        if not folder:
+            return
+        error = self.logic.loadAnatomy(folder)
+        if error:
+            slicer.util.errorDisplay(f"Could not load the anatomy. {error}")
 
     def onRestartSlicer(self):
         if self.logic.timeRunning and not slicer.util.confirmOkCancelDisplay(
@@ -784,6 +801,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._tableMode = False
         self._tablePending = False
         self._recentrePending = False
+        self.anatomy = AnatomyOverlay()
+        self.menu = VRMenu()
+        self._menuStickLatched = False
+        self._sliceRepeatAt = None
 
         self.buttonPressCount = 0
         self.buttonReleaseCount = 0
@@ -1120,6 +1141,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                         (ControllerEvents.LeftButton1ClickEvent, self._onShrinkToolEvent),
                         (ControllerEvents.LeftButton2ClickEvent, self._onGrowToolEvent),
                         (ControllerEvents.LeftTriggerClickEvent, self._onSwitchToolEvent),
+                        (ControllerEvents.LeftMenuClickEvent, self._onMenuButtonEvent),
                     ):
                         self._buttonObserversIds.append(self.vrInteractor.AddObserver(eventId, handler, highPriority))
 
@@ -1227,6 +1249,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._stallSince = None
 
     def _detachFrameObservers(self):
+        self.menu.close()
         if self._frameRenderWindow is not None:
             for tag in self._frameObserverTags:
                 self._frameRenderWindow.RemoveObserver(tag)
@@ -1320,9 +1343,100 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onSwitchToolEvent(self, caller, event, calldata):
-        if self._isButtonPress("trigger", calldata):
-            with self.profiler.timed("Left trigger: switch tool"):
-                self._switchTool()
+        if not self._isButtonPress("trigger", calldata):
+            return
+        if self.menu.isOpen:
+            with self.profiler.timed("Left trigger: menu select"):
+                self._selectMenuRow()
+            return
+        with self.profiler.timed("Left trigger: switch tool"):
+            self._switchTool()
+
+    @vtk.calldata_type(vtk.VTK_OBJECT)
+    def _onMenuButtonEvent(self, caller, event, calldata):
+        if self._isButtonPress("menu", calldata):
+            self._toggleMenu()
+
+    def loadAnatomy(self, folder):
+        error = self.anatomy.load(folder, slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLFiberBundleNode"))
+        if error:
+            print(f"[VR][anatomy] {error}")
+            return error
+        print(f"[VR][anatomy] T1 and hippocampus/amygdala loaded from {folder}, centred on the fiber bundle.")
+        self._updateMenuLabels()
+        return None
+
+    def _toggleMenu(self):
+        if self.menu.isOpen:
+            self.menu.close()
+            self._lastRotationTickTime = None
+            print("[VR][menu] closed")
+            return
+        if self._vrRenderer is None:
+            print("[VR][menu] no VR view to show the menu in.")
+            return
+        self._leftStickX = self._leftStickY = 0.0
+        self._menuStickLatched = False
+        self._sliceRepeatAt = None
+        self._updateMenuLabels()
+        self._placeMenu()
+        self.menu.open(self._vrRenderer)
+        print("[VR][menu] opened")
+
+    def _updateMenuLabels(self):
+        a = self.anatomy
+        title = a.sliceLabel() if a.loaded() else "No anatomy loaded"
+        rows = [("> " if a.plane == name else "   ") + name for name in MENU_ROWS[:3]]
+        rows.append(("> " if a.plane is None else "   ") + MENU_ROWS[3])
+        rows.append(f"   {MENU_ROWS[4]}: {'on' if a.structuresVisible else 'off'}")
+        self.menu.setLabels(title, rows)
+
+    def _selectMenuRow(self):
+        if not self.anatomy.loaded():
+            print("[VR][menu] no anatomy loaded. Use Load anatomy in the module panel.")
+            return
+        row = MENU_ROWS[self.menu.highlight]
+        if row == "Structures":
+            self.anatomy.setStructuresVisible(not self.anatomy.structuresVisible)
+        else:
+            self.anatomy.setPlane(None if row == "No slice" else row)
+        self._updateMenuLabels()
+        print(f"[VR][menu] {row} selected: {self.anatomy.sliceLabel()}, structures {'on' if self.anatomy.structuresVisible else 'off'}")
+
+    def _menuTick(self):
+        y = self._leftStickY
+        if self._menuStickLatched:
+            self._menuStickLatched = abs(y) > MENU_STICK_RELEASE
+        elif abs(y) >= MENU_STICK_PRESS:
+            self._menuStickLatched = True
+            self.menu.move(-1 if y > 0 else 1)
+        x = self._leftStickX
+        now = time.monotonic()
+        if abs(x) < MENU_STICK_PRESS:
+            self._sliceRepeatAt = None
+        elif self._sliceRepeatAt is None or now >= self._sliceRepeatAt:
+            first = self._sliceRepeatAt is None
+            self._sliceRepeatAt = now + (SLICE_REPEAT_DELAY_S if first else SLICE_REPEAT_EVERY_S)
+            if self.anatomy.moveSlice(SLICE_STEP_MM if x > 0 else -SLICE_STEP_MM):
+                self._updateMenuLabels()
+        self._placeMenu()
+
+    def _placeMenu(self):
+        node = self._leftControllerNode or slicer.mrmlScene.GetFirstNodeByName(LEFT_CONTROLLER_NODE_NAME)
+        renderWindow = self._frameRenderWindow
+        if node is None or self._headTransformNode is None or renderWindow is None:
+            return
+        hand = vtk.vtkMatrix4x4()
+        node.GetMatrixTransformToWorld(hand)
+        head = vtk.vtkMatrix4x4()
+        self._headTransformNode.GetMatrixTransformToParent(head)
+        physicalToWorld = vtk.vtkMatrix4x4()
+        renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
+        self.menu.place(
+            [hand.GetElement(r, 3) for r in range(3)],
+            [head.GetElement(r, 3) for r in range(3)],
+            _normalize(renderWindow.GetPhysicalViewUp()),
+            _norm([physicalToWorld.GetElement(r, 0) for r in range(3)]))
 
     def _runningXRBackend(self, vr, viewNode):
         viewWidget = vr.viewWidget()
@@ -1509,12 +1623,18 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _onLeftControllerMoveEvent(self, caller=None, event=None):
         self._lastLeftPoseAt = time.monotonic()
         self.profiler.frame("stick turning bundle" if self._isRotating() else "stick at rest")
-        with self.profiler.timed("Left stick: turn bundle"):
-            self._applyTurntableRotation(self._leftStickX, self._leftStickY)
+        if self.menu.isOpen:
+            with self.profiler.timed("Menu open: stick and placement"):
+                self._menuTick()
+        else:
+            with self.profiler.timed("Left stick: turn bundle"):
+                self._applyTurntableRotation(self._leftStickX, self._leftStickY)
         with self.profiler.timed("Tool follows left controller"):
             self._followLeftController()
 
     def _isRotating(self):
+        if self.menu.isOpen:
+            return False
         return abs(self._leftStickX) >= VR_STICK_DEADZONE or abs(self._leftStickY) >= VR_STICK_DEADZONE
 
     # >>> NEW: grip gauche (left_grip_click) -> modificateur de mode de rotation (roulis)
@@ -1827,6 +1947,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if previous is not None:
             node.SetAndObserveTransformNodeID(previous.GetID())
         self.fbn.SetAndObserveTransformNodeID(node.GetID())
+        self.anatomy.setParent(node)
         self._bundleTransformNode = node
         return node
 

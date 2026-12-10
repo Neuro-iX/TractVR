@@ -49,10 +49,11 @@ This module is intended for trained professionals using tractography tools in a 
 11. To start over, or to load a new version of TractVR, click **Restart Slicer** below **End**. If a session is running, Slicer asks first, because the session's results are saved only by **End**.
 
 ### Open a bundle and the cube at every start
-Slicer runs `%USERPROFILE%\.slicerrc.py` each time it starts. Save this in that file, with the path of your bundle. Slicer then loads the bundle, opens TractVRV1 and creates the cube, so usage starts at step 5.
+Slicer runs `%USERPROFILE%\.slicerrc.py` each time it starts. Save this in that file, with the path of your bundle and of a FreeSurfer subject folder. Slicer then loads the bundle and the anatomy, opens TractVRV1 and creates the cube, so usage starts at step 5. Leave `TRACTVR_FREESURFER_DIR` empty to skip the anatomy.
 
 ```python
 TRACTVR_FIBER_BUNDLE = r"C:\path\to\FiberBundle.vtk"
+TRACTVR_FREESURFER_DIR = r"C:\path\to\subject_freesurfer"
 
 
 def _openTractVR():
@@ -62,7 +63,10 @@ def _openTractVR():
         return
     slicer.util.loadFiberBundle(TRACTVR_FIBER_BUNDLE)
     slicer.util.selectModule("TractVRV1")
-    slicer.util.getModuleWidget("TractVRV1").ui.cubeButton.click()
+    widget = slicer.util.getModuleWidget("TractVRV1")
+    if TRACTVR_FREESURFER_DIR and hasattr(widget.logic, "loadAnatomy"):
+        widget.logic.loadAnatomy(TRACTVR_FREESURFER_DIR)
+    widget.ui.cubeButton.click()
 
 
 qt.QTimer.singleShot(0, _openTractVR)
@@ -84,6 +88,15 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
 | Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight |
+| Left menu button (three bars) | Open or close the anatomy menu above the left controller |
+| Left thumbstick forward/back, menu open | Move the highlight up or down the menu |
+| Left trigger, menu open | Select the highlighted row: show the axial, coronal or sagittal T1 slice, hide it, or turn the hippocampus and amygdala on or off |
+| Left thumbstick left/right, menu open | Move the slice 1 mm. Hold to keep moving. The menu title shows the slice number. |
+
+While the menu is open, the left stick and the left trigger drive the menu only. The bundle does not turn and the tool does not switch.
+
+### Anatomy
+Click **Load anatomy** and pick a FreeSurfer subject folder. TractVR loads `mri/T1.mgz` and builds the left and right hippocampus and amygdala from `mri/aseg.mgz`, at 50% opacity in FreeSurfer colours. The slice and the structures move and turn with the fiber bundle. The cube and the sphere never cut them. This is a prototype: TractVR centres the anatomy on the bundle instead of registering it, so the overlay is only anatomically right once the bundle and the MRI come from the same subject in the same space. [docs/decisions/anatomy-menu.md](docs/decisions/anatomy-menu.md) records the design.
 
 ### Session log
 Clicking **End** appends one row to `Resources/Logs/tractvrV1_log.csv`. The row holds the task duration, the number of updates and cube moves (sphere moves are not counted), the remaining fiber count, the controller button counts, and the distance and rotation of the headset.

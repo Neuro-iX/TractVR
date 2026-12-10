@@ -20,6 +20,9 @@ Both cost columns give the main-thread time TractVR adds. The headless column wa
 | Switch mode | Right A, on release | Switches between the virtual room and passthrough. The headset reconnects. A held with X moves the scene and does not switch. | Once per release | not measured | not measured |
 | Reconnect | Both sticks clicked together | Reconnects the headset, the same way the A switch does, without changing the mode | Once per press | not measured | not measured |
 | Recentre | Right stick click, passthrough only. Also runs once on the first headset pose in passthrough. | Brings the bundle to the centre of your view at the same distance | Once per press | headset only | 1.8 ms |
+| Anatomy menu | Left menu button | Opens or closes the menu above the left controller. While it is open, the stick and the trigger drive the menu. | Every frame while open, for the stick and the placement | not measured | not measured |
+| Select menu row | Left trigger, menu open | Shows a T1 plane, hides it, or toggles the hippocampus and amygdala | Once per press | not measured | not measured |
+| Move the slice | Left stick left/right, menu open | Moves the slice 1 mm, repeating while held | Once per step | not measured | not measured |
 | Headset tracking | Automatic | Adds up the headset distance and rotation for the session log | Every headset pose change | 0.01 ms | 0.04 ms |
 
 In the headset, Slicer delivered a new image every 27 ms on average, about 36 per second, both with the stick at rest and while it turned the bundle. That is about twice the 13.9 ms budget, so the headset shows each image at least twice. About 1 frame in 11 at rest and 1 in 27 while turning took 40 ms or more, and those are the visible stutters.

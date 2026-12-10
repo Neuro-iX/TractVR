@@ -101,6 +101,16 @@
     </widget>
    </item>
    <item>
+    <widget class="QPushButton" name="loadAnatomy">
+     <property name="toolTip">
+      <string>Pick a FreeSurfer subject folder. TractVR loads mri/T1.mgz and the hippocampus and amygdala of mri/aseg.mgz, centred on the fiber bundle. The left menu button shows them in VR.</string>
+     </property>
+     <property name="text">
+      <string>Load anatomy</string>
+     </property>
+    </widget>
+   </item>
+   <item>
     <widget class="QCheckBox" name="passthroughCheckBox">
      <property name="toolTip">
       <string>Show the real room behind the fibers (Meta Quest 3 via Quest Link). Applied on Start VR, and right away when changed during a VR session.</string>

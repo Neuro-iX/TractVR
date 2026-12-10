@@ -1,6 +1,6 @@
 date: 2026-12-10
 sources: grill of 2026-12-10, answers Q1 to Q16
-status: settled, not built
+status: built on feat/anatomy-menu, headset test pending
 
 # Anatomy menu: T1 slice and limbic structures in VR
 
@@ -30,6 +30,6 @@ No bundle matches subject 101107 yet. The anatomy is shifted so its centre sits 
 - Four semi-transparent surfaces add transparent rendering to a frame already at 27 ms. The user accepts a drop. `[VR][perf]` lines measure it, and decimated surfaces are the fallback (Q9).
 - The session-log CSV keeps its columns. Plane changes go to the Slicer log only (Q10).
 
-## Known constraint
+## Menu button
 
-SlicerVR binds the left menu button to `nextcamerapose`, which jumps the view. TractVR must intercept that press the way it intercepts B.
+The VTK-level manifest binds the left menu button to `nextcamerapose`. SlicerVR 5.12.3 ships its own manifest, which maps it to `left_menu_click`, so TractVR observes `LeftMenuClickEvent` and the view never jumps.

@@ -77,7 +77,7 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 ### VR controls
 | Control | Action |
 | --- | --- |
-| Move and turn the left controller | Move and turn the active tool, cube or sphere |
+| Move and turn the left controller | Move and turn the cube. The sphere follows the hand position only, so turning the hand alone costs no re-cut. |
 | Left grip, press and release | Cycle the tool: cube, sphere, no tool, then cube again. With no tool, no fibers are cut. |
 | Left trigger | Move the MRI slice 1 mm down. Hold to keep moving. |
 | Right trigger | Move the MRI slice 1 mm up. Hold to keep moving. |
@@ -85,15 +85,17 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Left **Y** | Grow the active tool one step: 1, 3, 5, 10 … 50 mm |
 | Right **B** | Update Fiber: remove the fibers inside the active tool |
 | Right **A** | Reconnect the headset when you release A. The session keeps running and the bundle keeps its edits. Holding A and X together moves the scene and does not reconnect. |
+| Right stick left/right | Fly sideways, at the speed of forward flying |
 | Right stick click | Passthrough only: bring the fiber bundle to the centre of your view, at the same distance |
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
 | Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight. A grip press that rolls does not cycle the tool. |
-| Left menu button (three bars) | Open or close the panel titled Menu, 4 cm above the left controller. Its rows are MRI, Structures and Passthrough. The MRI row shows the plane and slice number, such as Coronal 109/218, and a > that marks its list. |
+| Left menu button (three bars) | Open or close the panel titled Menu, 8 cm above the left controller. Its rows are MRI, Structures and Passthrough. The MRI row shows the plane and slice number, such as Coronal 109/218, and a > that marks its list. |
 | Left thumbstick forward/back, menu open | Move the highlight up or down the menu |
 | Left thumbstick right, menu open on MRI | Unroll the MRI plane list to the right of the menu: Off, Coronal, Sagittal, Axial. The highlight starts on the current plane. |
 | Left thumbstick forward/back, MRI plane list open | Show the highlighted plane at once, or hide the slice on Off |
 | Left thumbstick left, MRI plane list open | Roll the list back |
+| Left thumbstick right, MRI plane list open | Close the list and the menu |
 | Left thumbstick right, menu open on Structures | Turn the hippocampus and amygdala on or off |
 | Left thumbstick right, menu open on Passthrough | Switch passthrough on or off. Off shows the virtual room. The headset stays connected. |
 

@@ -537,6 +537,7 @@ class FiberIndex:
 
 # VR turntable rotation tuning (degrees/sec at full stick deflection)
 VR_STICK_DEADZONE = 0.15
+VR_FLY_SPEED_M_PER_S = 1.6667
 XR_BACKEND_SETTING = "VirtualReality/DefaultXRBackend"
 VR_YAW_SPEED_DEG_PER_SEC = 60.0
 VR_PITCH_SPEED_DEG_PER_SEC = 60.0
@@ -881,6 +882,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._rotationModifierObserverTag = None
         self._leftStickX = 0.0
         self._leftStickY = 0.0
+        self._rightStickX = 0.0
+        self._strafeTickAt = None
         self._modifierHeld = False
         self._gripRolled = False
         self._backendBeforePassthrough = None
@@ -1170,6 +1173,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             # >>> NEW: reset état rotation tourne-disque (stick gauche + modificateur)
             self._leftStickX = 0.0
             self._leftStickY = 0.0
+            self._rightStickX = 0.0
+            self._strafeTickAt = None
             self._modifierHeld = False
             self._fiberPivotWorld = None
             self._lastRotationTickTime = None
@@ -1251,6 +1256,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                         ControllerEvents.LeftThumbstickEvent, self._onLeftStickEvent, highPriority
                     )
                     self._buttonObserversIds.append(self._leftStickObserverTag)
+                    self._buttonObserversIds.append(
+                        self.vrInteractor.AddObserver(ControllerEvents.RightThumbstickEvent, self._onRightStickEvent, highPriority)
+                    )
 
                     # Left aim pose (left_aim_pose) -> per-frame turntable rotation tick
                     self._buttonObserversIds.append(
@@ -1601,6 +1609,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _menuStickRight(self):
         if self.menu.subOpen:
+            self._toggleMenu()
             return
         row = MENU_MAIN_ROWS[self.menu.main.highlight]
         if row == "Passthrough":
@@ -1852,6 +1861,38 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         self._leftStickX, self._leftStickY = x, y
 
+    @vtk.calldata_type(vtk.VTK_OBJECT)
+    def _onRightStickEvent(self, caller, event, calldata):
+        if calldata is None:
+            return
+        try:
+            x = calldata.GetTrackPadPosition()[0]
+        except AttributeError:
+            return
+        if -1.0 <= x <= 1.0:
+            self._rightStickX = x
+
+    def _strafeTick(self):
+        now = time.monotonic()
+        last, self._strafeTickAt = self._strafeTickAt, now
+        x = self._rightStickX
+        if abs(x) < VR_STICK_DEADZONE or last is None:
+            return
+        dt = min(now - last, 0.1)
+        renderWindow = slicer.modules.virtualreality.viewWidget().renderWindow()
+        if renderWindow is None:
+            return
+        up = _normalize(renderWindow.GetPhysicalViewUp())
+        forward = self._getHMDForwardHorizontal(up)
+        if forward is None:
+            return
+        right = _normalize(_cross(forward, up))
+        viewNode = slicer.modules.virtualreality.logic().GetVirtualRealityViewNode()
+        speed = viewNode.GetMotionSpeed() if viewNode is not None and hasattr(viewNode, "GetMotionSpeed") else VR_FLY_SPEED_M_PER_S
+        distance = speed * renderWindow.GetPhysicalScale() * dt * x
+        t = renderWindow.GetPhysicalTranslation()
+        renderWindow.SetPhysicalTranslation(t[0] - right[0] * distance, t[1] - right[1] * distance, t[2] - right[2] * distance)
+
     # >>> NEW: pose du controleur gauche (left_aim_pose) -> se declenche a chaque frame tant
     # que le controleur est suivi, peu importe si le stick a change. On l'utilise comme "tick"
     # pour rejouer la rotation en continu a partir de la derniere position memorisee du stick.
@@ -1867,6 +1908,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             with self.profiler.timed("Left stick: turn bundle"):
                 self._applyTurntableRotation(self._leftStickX, self._leftStickY)
         self._sliceTick()
+        with self.profiler.timed("Right stick: fly sideways"):
+            self._strafeTick()
         with self.profiler.timed("Tool follows left controller"):
             self._followLeftController()
 
@@ -2142,7 +2185,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         forward = [-a for a in axes[2]]
         offset = TOOL_HAND_GAP_MM + tool.size / 2.0
-        rotation = [[axes[c][r] for c in range(3)] for r in range(3)]
+        if tool.kind == "sphere":
+            rotation = [[1.0 if r == c else 0.0 for c in range(3)] for r in range(3)]
+        else:
+            rotation = [[axes[c][r] for c in range(3)] for r in range(3)]
         if tool.follow(rotation, [m.GetElement(i, 3) + forward[i] * offset for i in range(3)]) and not self._cutTimer.isActive():
             self._cutTimer.start()
 
@@ -2303,6 +2349,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._teardownRoom()
         self._leftStickX = 0.0
         self._leftStickY = 0.0
+        self._rightStickX = 0.0
+        self._strafeTickAt = None
         self._modifierHeld = False
         self._fiberPivotWorld = None
         self._lastRotationTickTime = None

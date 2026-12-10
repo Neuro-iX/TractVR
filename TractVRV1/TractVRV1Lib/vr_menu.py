@@ -4,7 +4,7 @@ import vtk
 
 MENU_MAIN_ROWS = ("MRI", "Structures", "Passthrough")
 MENU_MRI_ROWS = ("Off", "Coronal", "Sagittal", "Axial")
-MENU_GAP_ABOVE_HAND_M = 0.04
+MENU_GAP_ABOVE_HAND_M = 0.08
 MENU_WIDTH_M = 0.14
 MENU_SUB_WIDTH_M = 0.10
 MENU_SUB_GAP_M = 0.006

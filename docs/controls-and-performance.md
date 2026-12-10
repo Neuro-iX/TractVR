@@ -19,10 +19,11 @@ Both cost columns give the main-thread time TractVR adds. The headless column wa
 | Place the steps | Automatic, passthrough off | Places three round floor steps in front of you and sets the bundle above them | Once, on the first headset pose after Start VR | not measured | not measured |
 | Switch mode | Left stick right on the Passthrough row of the menu | Adds or removes the virtual room. The headset stays connected on OpenXR with passthrough. | Once per press | not measured | not measured |
 | Reconnect | Right A, on release | Reconnects the headset without changing the mode. A second reconnect within 4 s is ignored. A held with X moves the scene and does not reconnect. | Once per release | not measured | not measured |
+| Fly sideways | Right stick left/right | Moves you along your head's horizontal right direction, at the Slicer VR motion speed | Every frame while pushed | not measured | not measured |
 | Recentre | Right stick click, passthrough only. Also runs once on the first headset pose in passthrough. | Brings the bundle to the centre of your view at the same distance | Once per press | headset only | 1.8 ms |
-| Menu | Left menu button | Opens or closes the menu 4 cm above the left controller. While it is open, the left stick drives the menu. | Every frame while open, for the stick and the placement | not measured | not measured |
+| Menu | Left menu button | Opens or closes the menu 8 cm above the left controller. While it is open, the left stick drives the menu. | Every frame while open, for the stick and the placement | not measured | not measured |
 | Confirm menu row | Left stick right, menu open | On MRI, unrolls the MRI plane list. On Structures, toggles the hippocampus and amygdala. On Passthrough, switches the mode. | Once per push | not measured | not measured |
-| MRI plane list | Left stick forward/back to pick, left to roll back | Off, Coronal, Sagittal, Axial to the right of the menu. Each move shows the highlighted plane at once. | Once per push | not measured | not measured |
+| MRI plane list | Left stick forward/back to pick, left to roll back, right to close the list and the menu | Off, Coronal, Sagittal, Axial to the right of the menu. Each move shows the highlighted plane at once. | Once per push | not measured | not measured |
 | Move the slice | Left trigger down, right trigger up | Moves the slice 1 mm, repeating while held. Works with the menu open or closed. | Once per step | not measured | not measured |
 | Headset tracking | Automatic | Adds up the headset distance and rotation for the session log | Every headset pose change | 0.01 ms | 0.04 ms |
 

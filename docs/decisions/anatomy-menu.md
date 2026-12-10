@@ -8,7 +8,7 @@ TractVR shows one T1 slice and the hippocampus and amygdala in VR, chosen from a
 
 ## What the user sees
 
-- The left menu button (three bars) opens and closes a panel whose bottom edge sits 4 cm above the left controller, facing the headset (Q2, Q14).
+- The left menu button (three bars) opens and closes a panel whose bottom edge sits 8 cm above the left controller, facing the headset (Q2, Q14).
 - The panel has three rows: MRI, Structures on/off, Passthrough on/off. MRI unrolls a list to the right of the panel with Off, Coronal, Sagittal and Axial. The MRI row ends with > to mark its list. The left stick pushed right unrolls it. Moving the highlight in the list shows that plane at once. Pushed left, the stick rolls the list back. The list is titled MRI plane and the panel is titled Menu. One plane shows at a time (Q14).
 - Passthrough adds or removes the virtual room. The headset always runs OpenXR with passthrough, because re-creating the OpenXR session from the menu froze Slicer.
 - While the panel is open, the left stick up/down moves the highlight. Right confirms a row of the panel: it opens the MRI plane list, or toggles Structures or Passthrough. A push acts on its stronger axis only, so a diagonal push never moves the highlight and opens the list together. The bundle turn pauses until the panel closes (Q12, Q13).

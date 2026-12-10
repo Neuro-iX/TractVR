@@ -883,7 +883,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._leftStickX = 0.0
         self._leftStickY = 0.0
         self._rightStickX = 0.0
+        self._rightStickY = 0.0
         self._strafeTickAt = None
+        self._rightStickObserverTag = None
+        self._flySpeed = VR_FLY_SPEED_M_PER_S
+        self._flyingTakenOver = False
         self._modifierHeld = False
         self._gripRolled = False
         self._backendBeforePassthrough = None
@@ -1173,7 +1177,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             # >>> NEW: reset état rotation tourne-disque (stick gauche + modificateur)
             self._leftStickX = 0.0
             self._leftStickY = 0.0
-            self._rightStickX = 0.0
+            self._rightStickX = self._rightStickY = 0.0
             self._strafeTickAt = None
             self._modifierHeld = False
             self._fiberPivotWorld = None
@@ -1256,9 +1260,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                         ControllerEvents.LeftThumbstickEvent, self._onLeftStickEvent, highPriority
                     )
                     self._buttonObserversIds.append(self._leftStickObserverTag)
-                    self._buttonObserversIds.append(
-                        self.vrInteractor.AddObserver(ControllerEvents.RightThumbstickEvent, self._onRightStickEvent, highPriority)
-                    )
+                    self._rightStickObserverTag = self.vrInteractor.AddObserver(
+                        ControllerEvents.RightThumbstickEvent, self._onRightStickEvent, highPriority)
+                    self._buttonObserversIds.append(self._rightStickObserverTag)
+                    self._takeOverFlying()
 
                     # Left aim pose (left_aim_pose) -> per-frame turntable rotation tick
                     self._buttonObserversIds.append(
@@ -1598,6 +1603,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.menu.subOpen:
             self.menu.closeSub()
             print("[VR][menu] MRI plane list closed")
+            return
+        self._toggleMenu()
 
     def _menuStickUpDown(self, step):
         self.menu.move(step)
@@ -1863,35 +1870,62 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onRightStickEvent(self, caller, event, calldata):
+        if self._rightStickObserverTag is not None:
+            caller.GetCommand(self._rightStickObserverTag).AbortFlagOn()
         if calldata is None:
             return
         try:
-            x = calldata.GetTrackPadPosition()[0]
+            pos = calldata.GetTrackPadPosition()
         except AttributeError:
             return
-        if -1.0 <= x <= 1.0:
-            self._rightStickX = x
+        x, y = pos[0], pos[1]
+        if -1.0 <= x <= 1.0 and -1.0 <= y <= 1.0:
+            self._rightStickX, self._rightStickY = x, y
 
-    def _strafeTick(self):
+    def _vrViewNode(self):
+        return slicer.modules.virtualreality.logic().GetVirtualRealityViewNode()
+
+    def _takeOverFlying(self):
+        viewNode = self._vrViewNode()
+        if viewNode is None or not hasattr(viewNode, "GetMotionSpeed"):
+            return
+        if not self._flyingTakenOver and viewNode.GetMotionSpeed() > 0.0:
+            self._flySpeed = viewNode.GetMotionSpeed()
+        viewNode.SetMotionSpeed(0.0)
+        self._flyingTakenOver = True
+
+    def _restoreFlying(self):
+        if not self._flyingTakenOver:
+            return
+        self._flyingTakenOver = False
+        viewNode = self._vrViewNode()
+        if viewNode is not None:
+            viewNode.SetMotionSpeed(self._flySpeed)
+
+    def _flyTick(self):
         now = time.monotonic()
         last, self._strafeTickAt = self._strafeTickAt, now
-        x = self._rightStickX
-        if abs(x) < VR_STICK_DEADZONE or last is None:
+        x = self._rightStickX if abs(self._rightStickX) >= VR_STICK_DEADZONE else 0.0
+        y = self._rightStickY if abs(self._rightStickY) >= VR_STICK_DEADZONE else 0.0
+        if (x == 0.0 and y == 0.0) or last is None:
             return
         dt = min(now - last, 0.1)
         renderWindow = slicer.modules.virtualreality.viewWidget().renderWindow()
-        if renderWindow is None:
+        head = self._headTransformNode
+        if renderWindow is None or head is None:
             return
         up = _normalize(renderWindow.GetPhysicalViewUp())
-        forward = self._getHMDForwardHorizontal(up)
-        if forward is None:
+        m = vtk.vtkMatrix4x4()
+        head.GetMatrixTransformToParent(m)
+        look = _normalize((-m.GetElement(0, 2), -m.GetElement(1, 2), -m.GetElement(2, 2)))
+        right = _cross(look, up)
+        if _norm(right) < 1e-6 or _norm(look) < 1e-6:
             return
-        right = _normalize(_cross(forward, up))
-        viewNode = slicer.modules.virtualreality.logic().GetVirtualRealityViewNode()
-        speed = viewNode.GetMotionSpeed() if viewNode is not None and hasattr(viewNode, "GetMotionSpeed") else VR_FLY_SPEED_M_PER_S
-        distance = speed * renderWindow.GetPhysicalScale() * dt * x
+        right = _normalize(right)
+        step = self._flySpeed * renderWindow.GetPhysicalScale() * dt
+        move = [(look[i] * y + right[i] * x) * step for i in range(3)]
         t = renderWindow.GetPhysicalTranslation()
-        renderWindow.SetPhysicalTranslation(t[0] - right[0] * distance, t[1] - right[1] * distance, t[2] - right[2] * distance)
+        renderWindow.SetPhysicalTranslation(t[0] - move[0], t[1] - move[1], t[2] - move[2])
 
     # >>> NEW: pose du controleur gauche (left_aim_pose) -> se declenche a chaque frame tant
     # que le controleur est suivi, peu importe si le stick a change. On l'utilise comme "tick"
@@ -1908,8 +1942,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             with self.profiler.timed("Left stick: turn bundle"):
                 self._applyTurntableRotation(self._leftStickX, self._leftStickY)
         self._sliceTick()
-        with self.profiler.timed("Right stick: fly sideways"):
-            self._strafeTick()
+        with self.profiler.timed("Right stick: fly where you look"):
+            self._flyTick()
         with self.profiler.timed("Tool follows left controller"):
             self._followLeftController()
 
@@ -2344,12 +2378,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
        # >>> NEW: nettoyage des observeurs VR
     def _teardownVRSensors(self):
+        self._restoreFlying()
         self._disarmFreezeWatchdog()
         self._detachFrameObservers()
         self._teardownRoom()
         self._leftStickX = 0.0
         self._leftStickY = 0.0
-        self._rightStickX = 0.0
+        self._rightStickX = self._rightStickY = 0.0
         self._strafeTickAt = None
         self._modifierHeld = False
         self._fiberPivotWorld = None

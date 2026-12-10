@@ -85,7 +85,7 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Left **Y** | Grow the active tool one step: 1, 3, 5, 10 … 50 mm |
 | Right **B** | Update Fiber: remove the fibers inside the active tool |
 | Right **A** | Reconnect the headset when you release A. The session keeps running and the bundle keeps its edits. Holding A and X together moves the scene and does not reconnect. |
-| Right stick left/right | Fly sideways, at the speed of forward flying |
+| Right stick | Fly where you look: forward/back along your gaze, left/right level with the floor |
 | Right stick click | Passthrough only: bring the fiber bundle to the centre of your view, at the same distance |
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
@@ -95,6 +95,7 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Left thumbstick right, menu open on MRI | Unroll the MRI plane list to the right of the menu: Off, Coronal, Sagittal, Axial. The highlight starts on the current plane. |
 | Left thumbstick forward/back, MRI plane list open | Show the highlighted plane at once, or hide the slice on Off |
 | Left thumbstick left, MRI plane list open | Roll the list back |
+| Left thumbstick left, menu open, no list | Close the menu |
 | Left thumbstick right, MRI plane list open | Close the list and the menu |
 | Left thumbstick right, menu open on Structures | Turn the hippocampus and amygdala on or off |
 | Left thumbstick right, menu open on Passthrough | Switch passthrough on or off. Off shows the virtual room. The headset stays connected. |

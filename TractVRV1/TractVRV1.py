@@ -53,6 +53,8 @@ TABLE_COLUMN_RADIUS_M = 0.06
 BUNDLE_CLEARANCE_M = 0.05
 MENU_STICK_PRESS = 0.6
 MENU_STICK_RELEASE = 0.3
+OUTSIDE_SHELL_RADIUS_M = 12.0
+OUTSIDE_SHELL_COLOR = (0.04, 0.04, 0.05)
 SLICE_STEP_MM = 1.0
 SLICE_REPEAT_DELAY_S = 0.35
 SLICE_REPEAT_EVERY_S = 0.06
@@ -460,8 +462,29 @@ VR_PITCH_SPEED_DEG_PER_SEC = 60.0
 VR_ROLL_SPEED_DEG_PER_SEC = 60.0
 
 
+def _outsideShell():
+    sphere = vtk.vtkSphereSource()
+    sphere.SetRadius(OUTSIDE_SHELL_RADIUS_M)
+    sphere.SetThetaResolution(24)
+    sphere.SetPhiResolution(12)
+    mapper = vtk.vtkPolyDataMapper()
+    mapper.SetInputConnection(sphere.GetOutputPort())
+    actor = vtk.vtkActor()
+    actor.SetMapper(mapper)
+    prop = actor.GetProperty()
+    prop.SetColor(*OUTSIDE_SHELL_COLOR)
+    prop.SetAmbient(1.0)
+    prop.SetDiffuse(0.0)
+    prop.SetSpecular(0.0)
+    prop.BackfaceCullingOff()
+    actor.PickableOff()
+    return actor
+
+
 class VirtualRoom:
     def __init__(self):
+        self.shell = None
+        self.shellPose = vtk.vtkMatrix4x4()
         self.anchor = vtk.vtkMatrix4x4()
         self.tableAnchor = vtk.vtkMatrix4x4()
         self.stage = vtk.vtkMatrix4x4()
@@ -486,6 +509,18 @@ class VirtualRoom:
         self.stage.DeepCopy(stage)
         self.reanchor(physicalToWorld)
         self._addProps(renderer, self.props, self.anchor)
+        self.shell = _outsideShell()
+        self.shell.SetUserMatrix(self.shellPose)
+        renderer.AddViewProp(self.shell)
+
+    def followHead(self, headWorld, worldPerMeter):
+        if self.shell is None:
+            return
+        for r in range(3):
+            for c in range(3):
+                self.shellPose.SetElement(r, c, worldPerMeter if r == c else 0.0)
+            self.shellPose.SetElement(r, 3, headWorld[r])
+        self.shellPose.Modified()
 
     def buildTable(self, renderer, physicalToWorld, tableLocal):
         from VRStageLib import Props
@@ -523,8 +558,9 @@ class VirtualRoom:
 
     def teardown(self):
         if self.renderer is not None:
-            for prop in self.props + self.tableProps:
+            for prop in self.props + self.tableProps + ([self.shell] if self.shell else []):
                 self.renderer.RemoveViewProp(prop)
+        self.shell = None
         self.props = []
         self.tableProps = []
         self.tableLocal = None
@@ -811,7 +847,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._recentrePending = False
         self.anatomy = AnatomyOverlay()
         self.menu = VRMenu()
-        self._menuLevel = "main"
+        self._sliceHeld = 0
+        self._menuStickXLatched = False
         self._menuStickLatched = False
         self._sliceRepeatAt = None
 
@@ -936,6 +973,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self._tablePending and isinstance(caller, slicer.vtkMRMLTransformNode):
             with self.profiler.timed("Table placement"):
                 self._placeTable(caller)
+        if self.room.shell is not None and isinstance(caller, slicer.vtkMRMLTransformNode):
+            self._followHeadWithShell(caller)
         if self._recentrePending and isinstance(caller, slicer.vtkMRMLTransformNode):
             self._recentrePending = False
             with self.profiler.timed("Passthrough start: recentre bundle"):
@@ -1219,6 +1258,18 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         else:
             print("[VR] Room and table placed around you. No fiber bundle to set on the table.")
 
+    def _followHeadWithShell(self, headNode):
+        renderWindow = self._frameRenderWindow
+        if renderWindow is None:
+            return
+        head = vtk.vtkMatrix4x4()
+        headNode.GetMatrixTransformToParent(head)
+        physicalToWorld = vtk.vtkMatrix4x4()
+        renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
+        self.room.followHead(
+            [head.GetElement(r, 3) for r in range(3)],
+            _norm([physicalToWorld.GetElement(r, 0) for r in range(3)]))
+
     def _setPhysicalToWorld(self, renderWindow, matrix):
         renderWindow.SetPhysicalToWorldMatrix(matrix)
         self.room.reanchor(matrix)
@@ -1277,7 +1328,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _onFrameEnd(self, caller, event):
         self._lastFrameAt = time.monotonic()
         if self._frameStartedAt is not None:
-            self.profiler.add("Render, both eyes", (time.perf_counter() - self._frameStartedAt) * 1000.0)
+            self.profiler.add(f"Render, both eyes, {self._sceneLabel()}", (time.perf_counter() - self._frameStartedAt) * 1000.0)
             self._frameStartedAt = None
 
     def _teardownRoom(self):
@@ -1339,13 +1390,18 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         pressed = self._isButtonPress("x", calldata)
         if pressed and self._aButtonDown:
             self._aChord = True
+        elif self.menu.isOpen:
+            self._holdSlice(-1, pressed)
         elif pressed:
             with self.profiler.timed("X/Y: resize tool"):
                 self._resizeActiveTool(-TOOL_SIZE_STEP_MM)
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onGrowToolEvent(self, caller, event, calldata):
-        if self._isButtonPress("y", calldata):
+        pressed = self._isButtonPress("y", calldata)
+        if self.menu.isOpen:
+            self._holdSlice(1, pressed)
+        elif pressed:
             with self.profiler.timed("X/Y: resize tool"):
                 self._resizeActiveTool(TOOL_SIZE_STEP_MM)
 
@@ -1384,9 +1440,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             print("[VR][menu] no VR view to show the menu in.")
             return
         self._leftStickX = self._leftStickY = 0.0
-        self._menuLevel = "main"
-        self.menu.highlight = 0
+        self.menu.main.setHighlight(0)
         self._menuStickLatched = False
+        self._menuStickXLatched = False
+        self._sliceHeld = 0
         self._sliceRepeatAt = None
         self._updateMenuLabels()
         self._placeMenu()
@@ -1395,41 +1452,39 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _updateMenuLabels(self):
         a = self.anatomy
-        if self._menuLevel == "mri":
-            current = "Off" if a.plane is None else a.plane
-            rows = [("> " if name == current else "   ") + name for name in MENU_MRI_ROWS]
-            self.menu.setLabels("MRI slice", rows)
-            return
         title = a.sliceLabel() if a.loaded() else "No anatomy loaded"
-        rows = [
-            f"   MRI: {'off' if a.plane is None else a.plane}  >",
+        current = "Off" if a.plane is None else a.plane
+        self.menu.main.setLabels(title, [
+            f"   MRI: {current.lower() if a.plane is None else current}  >",
             f"   Structures: {'on' if a.structuresVisible else 'off'}",
             f"   Mode: {'passthrough' if self._passthroughMode() else 'room'}",
-        ]
-        self.menu.setLabels(title, rows)
+        ])
+        self.menu.sub.setLabels("MRI slice", [("> " if name == current else "   ") + name for name in MENU_MRI_ROWS])
 
-    def _selectMenuRow(self):
-        if self._menuLevel == "mri":
-            row = MENU_MRI_ROWS[self.menu.highlight]
-            self.anatomy.setPlane(None if row == "Off" else row)
-            self._menuLevel = "main"
-            self.menu.highlight = MENU_MAIN_ROWS.index("MRI")
-            self._updateMenuLabels()
-            print(f"[VR][menu] MRI {row} selected: {self.anatomy.sliceLabel()}")
-            return
-        row = MENU_MAIN_ROWS[self.menu.highlight]
-        if row == "Mode":
-            QTimer.singleShot(0, lambda: self._togglePassthrough("Menu"))
-            return
+    def _openMriSubmenu(self):
         if not self.anatomy.loaded():
             print("[VR][menu] no anatomy loaded. Use Load anatomy in the module panel.")
             return
-        if row == "MRI":
-            self._menuLevel = "mri"
-            current = "Off" if self.anatomy.plane is None else self.anatomy.plane
-            self.menu.highlight = MENU_MRI_ROWS.index(current)
+        current = "Off" if self.anatomy.plane is None else self.anatomy.plane
+        self.menu.openSub(MENU_MRI_ROWS.index(current))
+        print("[VR][menu] MRI submenu opened")
+
+    def _selectMenuRow(self):
+        if self.menu.subOpen:
+            row = MENU_MRI_ROWS[self.menu.sub.highlight]
+            self.anatomy.setPlane(None if row == "Off" else row)
             self._updateMenuLabels()
-            print("[VR][menu] MRI submenu opened")
+            print(f"[VR][menu] MRI {row} selected: {self.anatomy.sliceLabel()}")
+            return
+        row = MENU_MAIN_ROWS[self.menu.main.highlight]
+        if row == "Mode":
+            QTimer.singleShot(0, lambda: self._togglePassthrough("Menu"))
+            return
+        if row == "MRI":
+            self._openMriSubmenu()
+            return
+        if not self.anatomy.loaded():
+            print("[VR][menu] no anatomy loaded. Use Load anatomy in the module panel.")
             return
         self.anatomy.setStructuresVisible(not self.anatomy.structuresVisible)
         self._updateMenuLabels()
@@ -1443,15 +1498,33 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._menuStickLatched = True
             self.menu.move(-1 if y > 0 else 1)
         x = self._leftStickX
+        if self._menuStickXLatched:
+            self._menuStickXLatched = abs(x) > MENU_STICK_RELEASE
+        elif abs(x) >= MENU_STICK_PRESS:
+            self._menuStickXLatched = True
+            if x > 0 and not self.menu.subOpen and MENU_MAIN_ROWS[self.menu.main.highlight] == "MRI":
+                self._openMriSubmenu()
+            elif x < 0 and self.menu.subOpen:
+                self.menu.closeSub()
+                print("[VR][menu] MRI submenu closed")
         now = time.monotonic()
-        if abs(x) < MENU_STICK_PRESS:
-            self._sliceRepeatAt = None
-        elif self._sliceRepeatAt is None or now >= self._sliceRepeatAt:
-            first = self._sliceRepeatAt is None
-            self._sliceRepeatAt = now + (SLICE_REPEAT_DELAY_S if first else SLICE_REPEAT_EVERY_S)
-            if self.anatomy.moveSlice(SLICE_STEP_MM if x > 0 else -SLICE_STEP_MM):
-                self._updateMenuLabels()
+        if self._sliceHeld and self._sliceRepeatAt is not None and now >= self._sliceRepeatAt:
+            self._sliceRepeatAt = now + SLICE_REPEAT_EVERY_S
+            self._stepSlice(self._sliceHeld)
         self._placeMenu()
+
+    def _stepSlice(self, direction):
+        if self.anatomy.moveSlice(direction * SLICE_STEP_MM):
+            self._updateMenuLabels()
+
+    def _holdSlice(self, direction, pressed):
+        if pressed:
+            self._sliceHeld = direction
+            self._sliceRepeatAt = time.monotonic() + SLICE_REPEAT_DELAY_S
+            self._stepSlice(direction)
+        elif self._sliceHeld == direction:
+            self._sliceHeld = 0
+            self._sliceRepeatAt = None
 
     def _placeMenu(self):
         node = self._leftControllerNode or slicer.mrmlScene.GetFirstNodeByName(LEFT_CONTROLLER_NODE_NAME)
@@ -1661,7 +1734,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     # and the decorator silently suppresses the callback when the type doesn't match VTK_OBJECT.
     def _onLeftControllerMoveEvent(self, caller=None, event=None):
         self._lastLeftPoseAt = time.monotonic()
-        self.profiler.frame("stick turning bundle" if self._isRotating() else "stick at rest")
+        self.profiler.frame(f"{self._sceneLabel()}, {'stick turning bundle' if self._isRotating() else 'stick at rest'}")
         if self.menu.isOpen:
             with self.profiler.timed("Menu open: stick and placement"):
                 self._menuTick()
@@ -1670,6 +1743,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self._applyTurntableRotation(self._leftStickX, self._leftStickY)
         with self.profiler.timed("Tool follows left controller"):
             self._followLeftController()
+
+    def _sceneLabel(self):
+        a = self.anatomy
+        return (f"{'passthrough' if self._passthroughMode() else 'room'}, "
+                f"MRI {a.plane.lower() if a.plane else 'off'}, "
+                f"structures {'on' if a.loaded() and a.structuresVisible else 'off'}")
 
     def _isRotating(self):
         if self.menu.isOpen:

@@ -21,8 +21,9 @@ Both cost columns give the main-thread time TractVR adds. The headless column wa
 | Reconnect | Right A, on release | Reconnects the headset without changing the mode. A second reconnect within 4 s is ignored. A held with X moves the scene and does not reconnect. | Once per release | not measured | not measured |
 | Recentre | Right stick click, passthrough only. Also runs once on the first headset pose in passthrough. | Brings the bundle to the centre of your view at the same distance | Once per press | headset only | 1.8 ms |
 | Menu | Left menu button | Opens or closes the menu 2 cm above the left controller. While it is open, the stick and the trigger drive the menu. | Every frame while open, for the stick and the placement | not measured | not measured |
-| Select menu row | Left trigger, menu open | MRI opens the Off, Coronal, Sagittal, Axial submenu. A submenu pick shows or hides the T1 slice and returns to the main rows. Structures toggles the hippocampus and amygdala. Mode switches the mode. | Once per press | not measured | not measured |
-| Move the slice | Left stick left/right, menu open | Moves the slice 1 mm, repeating while held | Once per step | not measured | not measured |
+| Select menu row | Left trigger, menu open | MRI unrolls the MRI list. A pick in the list shows or hides the T1 slice. Structures toggles the hippocampus and amygdala. Mode switches the mode. | Once per press | not measured | not measured |
+| MRI list | Left stick right on MRI, left to roll back | Shows Off, Coronal, Sagittal, Axial to the right of the menu | Once per push | not measured | not measured |
+| Move the slice | X or Y, menu open | Moves the slice 1 mm down or up, repeating while held | Once per step | not measured | not measured |
 | Headset tracking | Automatic | Adds up the headset distance and rotation for the session log | Every headset pose change | 0.01 ms | 0.04 ms |
 
 In the headset, Slicer delivered a new image every 27 ms on average, about 36 per second, both with the stick at rest and while it turned the bundle. That is about twice the 13.9 ms budget, so the headset shows each image at least twice. About 1 frame in 11 at rest and 1 in 27 while turning took 40 ms or more, and those are the visible stutters.
@@ -45,7 +46,7 @@ The frame interval lines measure the whole frame, rendering included. If the tur
 
 A `[VR][stall]` line appears when the headset stops receiving frames for 2 s. It says when the last headset pose and the last left controller pose arrived. A second line reports when frames resume.
 
-The `Render, both eyes` line shows where a frame's time goes. It is the time Slicer takes to draw one frame for both eyes. A Quest 3 at 72 Hz needs it under 13.9 ms. Above that, Slicer delivers every second refresh at best, and the Quest fills the gaps with shifted old images. Fine wall patterns shimmer during those gaps.
+The `Render, both eyes` line shows where a frame's time goes. It and the frame interval lines name the scene: room or passthrough, the MRI plane and the structures, so one log compares them. It is the time Slicer takes to draw one frame for both eyes. A Quest 3 at 72 Hz needs it under 13.9 ms. Above that, Slicer delivers every second refresh at best, and the Quest fills the gaps with shifted old images. Fine wall patterns shimmer during those gaps.
 
 The tuning constants are at the top of `TractVRV1/TractVRV1.py`. `CUT_REFRESH_MS` sets how often the live cut may refresh. `PERF_REPORT_SECONDS` sets how often the log summary prints.
 

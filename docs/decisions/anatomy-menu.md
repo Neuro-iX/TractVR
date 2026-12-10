@@ -9,9 +9,9 @@ TractVR shows one T1 slice and the hippocampus and amygdala in VR, chosen from a
 ## What the user sees
 
 - The left menu button (three bars) opens and closes a panel whose bottom edge sits 2 cm above the left controller, facing the headset (Q2, Q14).
-- The panel has three rows: MRI, Structures on/off, Mode room/passthrough. MRI opens a submenu with Off, Coronal, Sagittal and Axial. A pick in the submenu returns to the three rows. One plane shows at a time (Q14).
+- The panel has three rows: MRI, Structures on/off, Mode room/passthrough. MRI unrolls a list to the right of the panel with Off, Coronal, Sagittal and Axial. The left stick pushed right unrolls it and pushed left rolls it back. The trigger picks a plane and the list stays open. One plane shows at a time (Q14).
 - Mode adds or removes the virtual room. The headset always runs OpenXR with passthrough, because re-creating the OpenXR session from the menu froze Slicer.
-- While the panel is open, the left stick up/down moves the highlight and the left trigger selects. The left stick left/right moves the slice about 1 mm per step, with hold-to-repeat, and the panel shows the slice number. The bundle turn and the tool switch pause until the panel closes (Q12, Q13).
+- While the panel is open, the left stick up/down moves the highlight and the left trigger selects. X and Y move the slice about 1 mm per step, with hold-to-repeat, and the panel shows the slice number. The stick left/right is taken by the MRI list. The bundle turn and the tool switch pause until the panel closes (Q12, Q13).
 - The slice is opaque, with the default grey window (Q15).
 - The left and right hippocampus and amygdala (aseg labels 17, 18, 53, 54) show as surfaces at 50% opacity in FreeSurfer colours. They are on by default and the panel turns them off (Q5, Q6).
 - The slice and the structures move and turn with the bundle (Q3).

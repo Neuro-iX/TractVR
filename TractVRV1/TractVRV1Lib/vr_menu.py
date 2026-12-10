@@ -4,9 +4,10 @@ import vtk
 
 MENU_MAIN_ROWS = ("MRI", "Structures", "Mode")
 MENU_MRI_ROWS = ("Off", "Coronal", "Sagittal", "Axial")
-MENU_MAX_ROWS = max(len(MENU_MAIN_ROWS), len(MENU_MRI_ROWS))
 MENU_GAP_ABOVE_HAND_M = 0.02
 MENU_WIDTH_M = 0.14
+MENU_SUB_WIDTH_M = 0.10
+MENU_SUB_GAP_M = 0.006
 MENU_ROW_M = 0.022
 MENU_TEXT_M = 0.012
 MENU_TEXT_FONT_PX = 48
@@ -45,26 +46,23 @@ def _text(position, color):
     return actor
 
 
-class VRMenu:
-    def __init__(self):
-        self.isOpen = False
+class _Panel:
+    def __init__(self, width, maxRows):
+        self.width = width
         self.highlight = 0
         self.rowCount = 0
         self.height = 0.0
-        self.pose = vtk.vtkMatrix4x4()
-        self._left = -MENU_WIDTH_M / 2.0 + 0.008
+        self.matrix = vtk.vtkMatrix4x4()
+        self._left = -width / 2.0 + 0.008
         self.background, self._backgroundSource = _box(
-            MENU_WIDTH_M, MENU_ROW_M, 0.004, (0.0, 0.0, -0.002), MENU_BACKGROUND)
+            width, MENU_ROW_M, 0.004, (0.0, 0.0, -0.002), MENU_BACKGROUND)
         self.highlightBar, self._highlightSource = _box(
-            MENU_WIDTH_M - 0.006, MENU_ROW_M * 0.9, 0.001, (0.0, 0.0, 0.0005), MENU_HIGHLIGHT)
+            width - 0.006, MENU_ROW_M * 0.9, 0.001, (0.0, 0.0, 0.0005), MENU_HIGHLIGHT)
         self.title = _text((self._left, 0.0, 0.002), MENU_TITLE_TEXT)
-        self.rows = [_text((self._left, 0.0, 0.002), MENU_TEXT) for _ in range(MENU_MAX_ROWS)]
+        self.rows = [_text((self._left, 0.0, 0.002), MENU_TEXT) for _ in range(maxRows)]
         self.actors = [self.background, self.highlightBar, self.title] + self.rows
         for actor in self.actors:
-            actor.SetUserMatrix(self.pose)
-        self.renderer = None
-        self.setLabels("", MENU_MAIN_ROWS)
-        self.setHighlight(0)
+            actor.SetUserMatrix(self.matrix)
 
     def _rowY(self, row):
         return self.height / 2.0 - (row + 0.5) * MENU_ROW_M
@@ -86,25 +84,56 @@ class VRMenu:
         self.highlight = row % self.rowCount
         self._highlightSource.SetCenter(0.0, self._rowY(self.highlight + 1), 0.0005)
 
+
+class VRMenu:
+    def __init__(self):
+        self.isOpen = False
+        self.subOpen = False
+        self.pose = vtk.vtkMatrix4x4()
+        self.main = _Panel(MENU_WIDTH_M, len(MENU_MAIN_ROWS))
+        self.sub = _Panel(MENU_SUB_WIDTH_M, len(MENU_MRI_ROWS))
+        self.renderer = None
+        self.main.setLabels("", MENU_MAIN_ROWS)
+        self.sub.setLabels("", MENU_MRI_ROWS)
+
+    @property
+    def active(self):
+        return self.sub if self.subOpen else self.main
+
     def move(self, step):
-        self.setHighlight(self.highlight + step)
+        self.active.setHighlight(self.active.highlight + step)
 
     def open(self, renderer):
         self.close()
-        for actor in self.actors:
+        for actor in self.main.actors:
             renderer.AddViewProp(actor)
         self.renderer = renderer
         self.isOpen = True
 
+    def openSub(self, highlight):
+        self.sub.setHighlight(highlight)
+        if self.renderer is not None and not self.subOpen:
+            for actor in self.sub.actors:
+                self.renderer.AddViewProp(actor)
+        self.subOpen = True
+        self._layout()
+
+    def closeSub(self):
+        if self.renderer is not None and self.subOpen:
+            for actor in self.sub.actors:
+                self.renderer.RemoveViewProp(actor)
+        self.subOpen = False
+
     def close(self):
+        self.closeSub()
         if self.renderer is not None:
-            for actor in self.actors:
+            for actor in self.main.actors:
                 self.renderer.RemoveViewProp(actor)
         self.renderer = None
         self.isOpen = False
 
     def place(self, handWorld, headWorld, upWorld, worldPerMeter):
-        above = MENU_GAP_ABOVE_HAND_M + self.height / 2.0
+        above = MENU_GAP_ABOVE_HAND_M + self.main.height / 2.0
         center = [handWorld[i] + upWorld[i] * above * worldPerMeter for i in range(3)]
         toHead = [headWorld[i] - center[i] for i in range(3)]
         length = math.sqrt(sum(c * c for c in toHead))
@@ -122,4 +151,13 @@ class VRMenu:
             self.pose.SetElement(r, 1, y[r] * worldPerMeter)
             self.pose.SetElement(r, 2, z[r] * worldPerMeter)
             self.pose.SetElement(r, 3, center[r])
-        self.pose.Modified()
+        self._layout()
+
+    def _layout(self):
+        self.main.matrix.DeepCopy(self.pose)
+        self.main.matrix.Modified()
+        offset = vtk.vtkMatrix4x4()
+        offset.SetElement(0, 3, (self.main.width + self.sub.width) / 2.0 + MENU_SUB_GAP_M)
+        offset.SetElement(1, 3, (self.main.height - self.sub.height) / 2.0)
+        vtk.vtkMatrix4x4.Multiply4x4(self.pose, offset, self.sub.matrix)
+        self.sub.matrix.Modified()

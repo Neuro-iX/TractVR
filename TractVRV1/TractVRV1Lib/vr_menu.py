@@ -2,8 +2,10 @@ import math
 
 import vtk
 
-MENU_ROWS = ("Axial", "Coronal", "Sagittal", "No slice", "Structures", "Mode")
-MENU_ABOVE_HAND_M = 0.10
+MENU_MAIN_ROWS = ("MRI", "Structures", "Mode")
+MENU_MRI_ROWS = ("Off", "Coronal", "Sagittal", "Axial")
+MENU_MAX_ROWS = max(len(MENU_MAIN_ROWS), len(MENU_MRI_ROWS))
+MENU_GAP_ABOVE_HAND_M = 0.02
 MENU_WIDTH_M = 0.14
 MENU_ROW_M = 0.022
 MENU_TEXT_M = 0.012
@@ -47,33 +49,41 @@ class VRMenu:
     def __init__(self):
         self.isOpen = False
         self.highlight = 0
+        self.rowCount = 0
+        self.height = 0.0
         self.pose = vtk.vtkMatrix4x4()
-        rowCount = len(MENU_ROWS) + 1
-        height = rowCount * MENU_ROW_M
-        self._top = height / 2.0
-        left = -MENU_WIDTH_M / 2.0 + 0.008
-        self.background, _ = _box(MENU_WIDTH_M, height, 0.004, (0.0, 0.0, -0.002), MENU_BACKGROUND)
+        self._left = -MENU_WIDTH_M / 2.0 + 0.008
+        self.background, self._backgroundSource = _box(
+            MENU_WIDTH_M, MENU_ROW_M, 0.004, (0.0, 0.0, -0.002), MENU_BACKGROUND)
         self.highlightBar, self._highlightSource = _box(
             MENU_WIDTH_M - 0.006, MENU_ROW_M * 0.9, 0.001, (0.0, 0.0, 0.0005), MENU_HIGHLIGHT)
-        self.title = _text((left, self._rowY(0), 0.002), MENU_TITLE_TEXT)
-        self.rows = [_text((left, self._rowY(i + 1), 0.002), MENU_TEXT) for i in range(len(MENU_ROWS))]
+        self.title = _text((self._left, 0.0, 0.002), MENU_TITLE_TEXT)
+        self.rows = [_text((self._left, 0.0, 0.002), MENU_TEXT) for _ in range(MENU_MAX_ROWS)]
         self.actors = [self.background, self.highlightBar, self.title] + self.rows
         for actor in self.actors:
             actor.SetUserMatrix(self.pose)
         self.renderer = None
-        self.setLabels("", MENU_ROWS)
+        self.setLabels("", MENU_MAIN_ROWS)
         self.setHighlight(0)
 
     def _rowY(self, row):
-        return self._top - (row + 0.5) * MENU_ROW_M
+        return self.height / 2.0 - (row + 0.5) * MENU_ROW_M
 
     def setLabels(self, title, rows):
+        self.rowCount = len(rows)
+        self.height = (self.rowCount + 1) * MENU_ROW_M
+        self._backgroundSource.SetYLength(self.height)
         self.title.SetInput(title)
-        for actor, text in zip(self.rows, rows):
-            actor.SetInput(text)
+        self.title.SetPosition(self._left, self._rowY(0), 0.002)
+        for i, actor in enumerate(self.rows):
+            shown = i < self.rowCount
+            actor.SetVisibility(shown)
+            actor.SetInput(rows[i] if shown else "")
+            actor.SetPosition(self._left, self._rowY(i + 1), 0.002)
+        self.setHighlight(self.highlight)
 
     def setHighlight(self, row):
-        self.highlight = row % len(MENU_ROWS)
+        self.highlight = row % self.rowCount
         self._highlightSource.SetCenter(0.0, self._rowY(self.highlight + 1), 0.0005)
 
     def move(self, step):
@@ -94,7 +104,8 @@ class VRMenu:
         self.isOpen = False
 
     def place(self, handWorld, headWorld, upWorld, worldPerMeter):
-        center = [handWorld[i] + upWorld[i] * MENU_ABOVE_HAND_M * worldPerMeter for i in range(3)]
+        above = MENU_GAP_ABOVE_HAND_M + self.height / 2.0
+        center = [handWorld[i] + upWorld[i] * above * worldPerMeter for i in range(3)]
         toHead = [headWorld[i] - center[i] for i in range(3)]
         length = math.sqrt(sum(c * c for c in toHead))
         if length < 1e-6:

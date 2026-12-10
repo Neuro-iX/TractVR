@@ -24,7 +24,7 @@ import numpy as np
 from vtk.util.numpy_support import vtk_to_numpy
 
 from TractVRV1Lib.anatomy import AnatomyOverlay
-from TractVRV1Lib.vr_menu import MENU_ROWS, VRMenu
+from TractVRV1Lib.vr_menu import MENU_MAIN_ROWS, MENU_MRI_ROWS, VRMenu
 
 LEFT_CONTROLLER_NODE_NAME = "VirtualReality.LeftController"
 TOOL_MIN_SIZE_MM = 1
@@ -57,8 +57,6 @@ SLICE_STEP_MM = 1.0
 SLICE_REPEAT_DELAY_S = 0.35
 SLICE_REPEAT_EVERY_S = 0.06
 MODE_SWITCH_COOLDOWN_S = 4.0
-RIGHT_CONTROLLER_NODE_NAME = "VirtualReality.RightController"
-ZOOM_MIN_HAND_GAP_M = 0.05
 
 
 #
@@ -153,17 +151,6 @@ def _releaseLastError():
     for name in ("last_exc", "last_type", "last_value", "last_traceback"):
         if hasattr(sys, name):
             setattr(sys, name, None)
-
-
-def _pinchZoom(startPhysicalToWorld, pivotWorld, scale):
-    zoom = vtk.vtkTransform()
-    zoom.PostMultiply()
-    zoom.Translate(-pivotWorld[0], -pivotWorld[1], -pivotWorld[2])
-    zoom.Scale(scale, scale, scale)
-    zoom.Translate(pivotWorld[0], pivotWorld[1], pivotWorld[2])
-    result = vtk.vtkMatrix4x4()
-    vtk.vtkMatrix4x4.Multiply4x4(zoom.GetMatrix(), startPhysicalToWorld, result)
-    return result
 
 
 def _transformPoint(matrix, point):
@@ -775,15 +762,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._bButtonDown = False  # state flag: True between press and release
         self._aButtonDown = False
         self._aChord = False
-        self._stickDown = {}
-        self._gripDown = {}
-        self._zoomStart = None
         self._lastModeSwitchAt = None
 
         # >>> NEW: left stick turntable rotation + modifier (roll) button
         self._leftStickObserverTag = None
         self._rotationModifierObserverTag = None
-        self._rightGripObserverTag = None
         self._leftStickX = 0.0
         self._leftStickY = 0.0
         self._modifierHeld = False
@@ -828,6 +811,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._recentrePending = False
         self.anatomy = AnatomyOverlay()
         self.menu = VRMenu()
+        self._menuLevel = "main"
         self._menuStickLatched = False
         self._sliceRepeatAt = None
 
@@ -1161,10 +1145,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                         ControllerEvents.LeftGripClickEvent, self._onRotationModifierEvent, highPriority
                     )
                     self._buttonObserversIds.append(self._rotationModifierObserverTag)
-                    self._rightGripObserverTag = self.vrInteractor.AddObserver(
-                        ControllerEvents.RightGripClickEvent, self._onRightGripEvent, highPriority
-                    )
-                    self._buttonObserversIds.append(self._rightGripObserverTag)
 
                     for eventId, handler in (
                         (ControllerEvents.LeftButton1ClickEvent, self._onShrinkToolEvent),
@@ -1195,8 +1175,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._initHMDTracking()
 
     def _updateRoom(self, vr):
-        viewNode = vr.logic().GetVirtualRealityViewNode()
-        if viewNode is not None and hasattr(viewNode, "GetPassthrough") and viewNode.GetPassthrough():
+        if self._passthroughMode():
             print("[VR] Passthrough on: no virtual room or table. The bundle comes in front of you. Right stick click recentres it.")
             self._recentrePending = True
             return
@@ -1309,39 +1288,38 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.room.teardown()
 
     def onPassthroughToggled(self, checked):
-        if self.timeRunning:
-            self.onStartVR(resetSession=False)
+        if not self.timeRunning or self._frameRenderWindow is None or not hasattr(slicer.modules, "virtualreality"):
+            return
+        self._teardownRoom()
+        self._updateRoom(slicer.modules.virtualreality)
+        if self.menu.isOpen:
+            self._updateMenuLabels()
+
+    def _passthroughMode(self):
+        return bool(self.ui and self.ui.passthroughCheckBox.checked)
 
     def _applyPassthrough(self, vr):
         vrLogic = vr.logic()
-        wanted = bool(self.ui and self.ui.passthroughCheckBox.checked)
         viewNode = vrLogic.GetVirtualRealityViewNode() or vrLogic.GetDefaultVirtualRealityViewNode()
         vrModuleWidget = vr.widgetRepresentation()
         if (viewNode is None or not hasattr(viewNode, "SetPassthrough")
                 or not hasattr(vrModuleWidget, "setPassthroughEnabled")):
-            if wanted:
-                print("Passthrough is not available in this SlicerVirtualReality version")
+            print("Passthrough is not available in this SlicerVirtualReality version")
             return
         runningBackend = self._runningXRBackend(vr, viewNode)
-        if wanted:
-            if self._backendBeforePassthrough is None and runningBackend != viewNode.OpenXR:
-                self._backendBeforePassthrough = runningBackend
-            backend = viewNode.OpenXR
-        else:
-            backend = runningBackend if self._backendBeforePassthrough is None else self._backendBeforePassthrough
-            self._backendBeforePassthrough = None
-        if viewNode.GetPassthrough() == wanted and runningBackend == backend:
+        if self._backendBeforePassthrough is None and runningBackend != viewNode.OpenXR:
+            self._backendBeforePassthrough = runningBackend
+        if viewNode.GetPassthrough() and runningBackend == viewNode.OpenXR:
             return
         _releaseLastError()
         if vrLogic.GetVirtualRealityConnected():
             vrLogic.SetVirtualRealityConnected(False)
         settings = qt.QSettings()
         savedDefaultBackend = settings.value(XR_BACKEND_SETTING)
-        vrModuleWidget.setVirtualRealityXRBackend(backend)
-        vrModuleWidget.setPassthroughEnabled(wanted)
-        backendWithoutPassthrough = self._backendBeforePassthrough if wanted else backend
-        if backendWithoutPassthrough is not None:
-            settings.setValue(XR_BACKEND_SETTING, viewNode.GetXRBackendAsString(backendWithoutPassthrough))
+        vrModuleWidget.setVirtualRealityXRBackend(viewNode.OpenXR)
+        vrModuleWidget.setPassthroughEnabled(True)
+        if self._backendBeforePassthrough is not None:
+            settings.setValue(XR_BACKEND_SETTING, viewNode.GetXRBackendAsString(self._backendBeforePassthrough))
         elif savedDefaultBackend is not None:
             settings.setValue(XR_BACKEND_SETTING, savedDefaultBackend)
 
@@ -1406,6 +1384,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             print("[VR][menu] no VR view to show the menu in.")
             return
         self._leftStickX = self._leftStickY = 0.0
+        self._menuLevel = "main"
+        self.menu.highlight = 0
         self._menuStickLatched = False
         self._sliceRepeatAt = None
         self._updateMenuLabels()
@@ -1415,28 +1395,45 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _updateMenuLabels(self):
         a = self.anatomy
+        if self._menuLevel == "mri":
+            current = "Off" if a.plane is None else a.plane
+            rows = [("> " if name == current else "   ") + name for name in MENU_MRI_ROWS]
+            self.menu.setLabels("MRI slice", rows)
+            return
         title = a.sliceLabel() if a.loaded() else "No anatomy loaded"
-        rows = [("> " if a.plane == name else "   ") + name for name in MENU_ROWS[:3]]
-        rows.append(("> " if a.plane is None else "   ") + MENU_ROWS[3])
-        rows.append(f"   {MENU_ROWS[4]}: {'on' if a.structuresVisible else 'off'}")
-        passthrough = bool(self.ui and self.ui.passthroughCheckBox.checked)
-        rows.append(f"   {MENU_ROWS[5]}: {'passthrough' if passthrough else 'room'}")
+        rows = [
+            f"   MRI: {'off' if a.plane is None else a.plane}  >",
+            f"   Structures: {'on' if a.structuresVisible else 'off'}",
+            f"   Mode: {'passthrough' if self._passthroughMode() else 'room'}",
+        ]
         self.menu.setLabels(title, rows)
 
     def _selectMenuRow(self):
-        row = MENU_ROWS[self.menu.highlight]
+        if self._menuLevel == "mri":
+            row = MENU_MRI_ROWS[self.menu.highlight]
+            self.anatomy.setPlane(None if row == "Off" else row)
+            self._menuLevel = "main"
+            self.menu.highlight = MENU_MAIN_ROWS.index("MRI")
+            self._updateMenuLabels()
+            print(f"[VR][menu] MRI {row} selected: {self.anatomy.sliceLabel()}")
+            return
+        row = MENU_MAIN_ROWS[self.menu.highlight]
         if row == "Mode":
             QTimer.singleShot(0, lambda: self._togglePassthrough("Menu"))
             return
         if not self.anatomy.loaded():
             print("[VR][menu] no anatomy loaded. Use Load anatomy in the module panel.")
             return
-        if row == "Structures":
-            self.anatomy.setStructuresVisible(not self.anatomy.structuresVisible)
-        else:
-            self.anatomy.setPlane(None if row == "No slice" else row)
+        if row == "MRI":
+            self._menuLevel = "mri"
+            current = "Off" if self.anatomy.plane is None else self.anatomy.plane
+            self.menu.highlight = MENU_MRI_ROWS.index(current)
+            self._updateMenuLabels()
+            print("[VR][menu] MRI submenu opened")
+            return
+        self.anatomy.setStructuresVisible(not self.anatomy.structuresVisible)
         self._updateMenuLabels()
-        print(f"[VR][menu] {row} selected: {self.anatomy.sliceLabel()}, structures {'on' if self.anatomy.structuresVisible else 'off'}")
+        print(f"[VR][menu] Structures {'on' if self.anatomy.structuresVisible else 'off'}")
 
     def _menuTick(self):
         y = self._leftStickY
@@ -1574,8 +1571,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.ui is None:
             print(f"[VR] {source}: passthrough needs the TractVR module panel.")
             return
-        if not self._restartAllowed(source):
-            return
         checkBox = self.ui.passthroughCheckBox
         print(f"[VR] {source}: switching to {'the virtual room' if checkBox.checked else 'passthrough'}.")
         checkBox.checked = not checkBox.checked
@@ -1589,14 +1584,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._onStickClick("left", calldata)
 
     def _onStickClick(self, side, calldata):
-        pressed = self._isButtonPress(side + "Stick", calldata)
-        self._stickDown[side] = pressed
-        if not pressed:
+        if not self._isButtonPress(side + "Stick", calldata):
             return
-        if self._stickDown.get("left" if side == "right" else "right"):
-            self._stickDown = {}
-            QTimer.singleShot(0, lambda: self._togglePassthrough("Both sticks"))
-        elif side == "right" and not self._tableMode:
+        if side == "right" and not self._tableMode:
             with self.profiler.timed("Right stick click: recentre bundle"):
                 self._recenterFiberBundleInView()
 
@@ -1678,9 +1668,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         else:
             with self.profiler.timed("Left stick: turn bundle"):
                 self._applyTurntableRotation(self._leftStickX, self._leftStickY)
-        if self._zoomStart is not None:
-            with self.profiler.timed("Both grips: zoom"):
-                self._zoomTick()
         with self.profiler.timed("Tool follows left controller"):
             self._followLeftController()
 
@@ -1698,71 +1685,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         if ed.GetAction() == vtk.vtkEventDataAction.Press:
             self._modifierHeld = True
-            self._setGrip("left", True)
         elif ed.GetAction() == vtk.vtkEventDataAction.Release:
             self._modifierHeld = False
-            self._setGrip("left", False)
-
-    @vtk.calldata_type(vtk.VTK_OBJECT)
-    def _onRightGripEvent(self, caller, event, calldata):
-        caller.GetCommand(self._rightGripObserverTag).AbortFlagOn()
-        ed = vtk.vtkEventDataDevice3D.SafeDownCast(calldata)
-        pressed = ed.GetAction() == vtk.vtkEventDataAction.Press if ed else not self._gripDown.get("right", False)
-        self._setGrip("right", pressed)
-
-    def _setGrip(self, side, pressed):
-        self._gripDown[side] = pressed
-        if pressed and self._gripDown.get("left") and self._gripDown.get("right"):
-            self._zoomStart = self._startZoom()
-        elif not pressed and self._zoomStart is not None:
-            self._zoomStart = None
-            renderWindow = self._frameRenderWindow
-            if renderWindow is not None:
-                physicalToWorld = vtk.vtkMatrix4x4()
-                renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
-                worldMmPerMetre = _norm([physicalToWorld.GetElement(r, 0) for r in range(3)])
-                print(f"[VR][zoom] {1000.0 / worldMmPerMetre:.2f}x life size.")
-
-    def _handsPhysical(self, renderWindow):
-        worldToPhysical = vtk.vtkMatrix4x4()
-        renderWindow.GetPhysicalToWorldMatrix(worldToPhysical)
-        worldToPhysical.Invert()
-        hands = []
-        for name in (LEFT_CONTROLLER_NODE_NAME, RIGHT_CONTROLLER_NODE_NAME):
-            node = slicer.mrmlScene.GetFirstNodeByName(name)
-            if node is None:
-                return None
-            pose = vtk.vtkMatrix4x4()
-            node.GetMatrixTransformToWorld(pose)
-            hands.append(_transformPoint(worldToPhysical, [pose.GetElement(r, 3) for r in range(3)]))
-        return hands
-
-    def _startZoom(self):
-        renderWindow = self._frameRenderWindow
-        if renderWindow is None:
-            return None
-        hands = self._handsPhysical(renderWindow)
-        if hands is None:
-            print("[VR][zoom] both grips held but the controller poses are not available.")
-            return None
-        gap = _norm([l - r for l, r in zip(*hands)])
-        if gap < ZOOM_MIN_HAND_GAP_M:
-            return None
-        start = vtk.vtkMatrix4x4()
-        renderWindow.GetPhysicalToWorldMatrix(start)
-        middle = [(l + r) / 2.0 for l, r in zip(*hands)]
-        return start, gap, tuple(_transformPoint(start, middle))
-
-    def _zoomTick(self):
-        renderWindow = self._frameRenderWindow
-        if renderWindow is None:
-            return
-        hands = self._handsPhysical(renderWindow)
-        if hands is None:
-            return
-        gap = max(_norm([l - r for l, r in zip(*hands)]), ZOOM_MIN_HAND_GAP_M)
-        start, startGap, pivot = self._zoomStart
-        self._setPhysicalToWorld(renderWindow, _pinchZoom(start, pivot, startGap / gap))
 
     # Slicer 5.12.0 fallback: Move3DEvent fires every frame for each tracked device
     # (HMD + both controllers). Filter for the left controller only. Use the event as
@@ -2162,9 +2086,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._bButtonDown = False
         self._aButtonDown = False
         self._aChord = False
-        self._stickDown = {}
-        self._gripDown = {}
-        self._zoomStart = None
         self._leftStickObserverTag = None
         self._rotationModifierObserverTag = None
         self._propGrabSuppressTag = None

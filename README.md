@@ -84,14 +84,12 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Right **B** | Update Fiber: remove the fibers inside the active tool |
 | Right **A** | Reconnect the headset when you release A. The session keeps running and the bundle keeps its edits. Holding A and X together moves the scene and does not reconnect. |
 | Right stick click | Passthrough only: bring the fiber bundle to the centre of your view, at the same distance |
-| Both sticks clicked together | Switch between the virtual room and passthrough. The headset restarts, so a second switch within 4 s is ignored. |
-| Both grips held, hands apart or together | Zoom in or out around the point between your hands, as SlicerVirtualReality did with OpenVR |
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
 | Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight |
-| Left menu button (three bars) | Open or close the anatomy menu above the left controller |
+| Left menu button (three bars) | Open or close the menu, 2 cm above the left controller. Its rows are MRI, Structures and Mode. |
 | Left thumbstick forward/back, menu open | Move the highlight up or down the menu |
-| Left trigger, menu open | Select the highlighted row: show the axial, coronal or sagittal T1 slice, hide it, turn the hippocampus and amygdala on or off, or switch Mode between room and passthrough |
+| Left trigger, menu open | Select the highlighted row. MRI opens a submenu: Off, Coronal, Sagittal, Axial. Picking one shows that T1 slice or hides it, then returns to the main rows. Structures turns the hippocampus and amygdala on or off. Mode switches between the virtual room and passthrough without reconnecting the headset. |
 | Left thumbstick left/right, menu open | Move the slice 1 mm. Hold to keep moving. The menu title shows the slice number. |
 
 While the menu is open, the left stick and the left trigger drive the menu only. The bundle does not turn and the tool does not switch.
@@ -109,14 +107,14 @@ Left trigger, X and Y need Slicer 5.12.3.
 ## Virtual room
 With passthrough off, TractVR places you in a 6 m virtual room with a floor grid, walls and a lit ceiling. TractVR borrows the room from the VR Stage module of SlicerVirtualReality. Without that module, the background stays empty.
 
-On the first headset pose after **Start VR**, the room appears centred on you and facing where you look. A table stands at the same spot in the room every time: 60 cm in front of you and 60 cm below your eyes. The fiber bundle is centred 5 cm above it. The left stick turns the bundle in place above the table, and the room and the table do not move. The right stick flies you through the room, and the bundle stays above the table. To move the table, stand where you want to work and click **Start VR** again. In passthrough mode there is no room or table. The bundle comes in front of you on the first headset pose, and a right stick click recentres it again. Right A switches between the two modes. The headset reconnects, which takes a few seconds, and the session counters keep running.
+On the first headset pose after **Start VR**, the room appears centred on you and facing where you look. A table stands at the same spot in the room every time: 60 cm in front of you and 60 cm below your eyes. The fiber bundle is centred 5 cm above it. The left stick turns the bundle in place above the table, and the room and the table do not move. The right stick flies you through the room, and the bundle stays above the table. To move the table, stand where you want to work and click **Start VR** again. In passthrough mode there is no room or table. The bundle comes in front of you on the first headset pose, and a right stick click recentres it again. The Mode row of the menu switches between the two modes. The headset stays connected and the session counters keep running.
 
 The walls wear the Tiles 0099 marble texture and the floor wears the Wood 0057 hexagon texture, both from [TextureCan](https://www.texturecan.com) under CC0. The wall pattern repeats every 2 m and the floor pattern every metre. The wall copy is a 256-pixel version with softer edges and lower contrast. A fine, high-contrast pattern shimmers in the headset when Slicer misses a frame and the Quest fills the gap with a shifted old image. Walking out of the room hides the wall nearest to you, so you can look back in. To change a texture, put its colour JPEG in `TractVRV1/Resources/Textures` and set `WALL_TEXTURE_FILE` or `FLOOR_TEXTURE_FILE` in `TractVRV1.py`.
 
 ## Passthrough (mixed reality)
 Passthrough shows the fiber bundle and the cube over the real room. It needs a Meta Quest 3 on Quest Link, a Meta developer account and the passthrough settings of the Meta Quest Link PC app.
 
-To use it, tick **Passthrough (mixed reality)** in the TractVR module and click **Start VR**. Some controls change in this mode.
+To use it, tick **Passthrough (mixed reality)** in the TractVR module and click **Start VR**, or pick Mode in the VR menu. Some controls change in this mode.
 
 [docs/passthrough.md](docs/passthrough.md) covers the account, headset and PC setup, the controls in passthrough mode and the troubleshooting steps.
 

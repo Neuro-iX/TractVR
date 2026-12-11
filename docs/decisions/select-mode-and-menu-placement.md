@@ -25,7 +25,7 @@ A short press of A switches the cutting tool between red (delete what it touches
 
 - The menu opens 45 cm ahead and about 35 degrees below the gaze, level with the floor. It no longer floats above the left controller (Q9).
 - It stays fixed in the room while the viewer looks around. A head-locked panel was rejected as uncomfortable and impossible to look at directly (Q6).
-- Flying 1 m or more from where the menu opened closes it (Q6, Q10).
+- Flying 25 cm or more from where the menu opened closes it (Q6, Q10). The owner cut it from 1 m after the first headset test.
 
 ## Choices taken at implementation
 
@@ -33,4 +33,8 @@ A short press of A switches the cutting tool between red (delete what it touches
 - The mode switches on release, because a press may still become a reconnect.
 - The mode is shared by the cube and the sphere and survives cycling the tool with the grip. A works with no tool shown.
 - The green tool keeps the red tool's opacity.
-- A recentre that moves the viewer 1 m or more also closes an open menu, because it counts as a move.
+- A recentre that moves the viewer 25 cm or more also closes an open menu, because it counts as a move.
+
+## After the first headset test
+
+- In green mode, B refuses to run when the tool touches no fiber and more than one fiber remains. A and B sit next to each other, and one mixed-up press would otherwise delete the whole bundle. Deleting a last single fiber stays allowed.

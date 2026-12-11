@@ -53,7 +53,7 @@ FIBER_FADE = 0.5
 A_HOLD_RECONNECT_S = 2.0
 MENU_AHEAD_M = 0.45
 MENU_BELOW_GAZE_DEG = 35.0
-MENU_CLOSE_FLIGHT_M = 1.0
+MENU_CLOSE_FLIGHT_M = 0.25
 TOOL_OPACITY = 0.3
 CUBE_MOVE_COUNT_MIN_MM = 0.5
 CUT_REFRESH_MS = 100
@@ -2722,14 +2722,19 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         started = time.perf_counter()
         if self.activeTool is not None:
-            self.activeTool.flash()
             self._cutTimer.stop()
             self.activeTool.catchUpNode()
             self.activeTool.updateImplicit()
         self._syncCutBundleTransform()
-        self.updateClickCount += 1
         self.efr.Update()
         outputPD = self.efr.GetOutput()
+        if (self._keepMode and self.activeTool is not None and outputPD.GetNumberOfCells() == 0
+                and self.fbn.GetPolyData().GetNumberOfCells() > 1):
+            print("[VR] B ignored: the green tool touches no fiber, so B would delete the whole bundle.")
+            return
+        if self.activeTool is not None:
+            self.activeTool.flash()
+        self.updateClickCount += 1
 
         polyCopy = vtk.vtkPolyData()
         polyCopy.DeepCopy(outputPD)

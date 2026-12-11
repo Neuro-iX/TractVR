@@ -27,6 +27,7 @@ from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 
 from TractVRV1Lib.anatomy import AnatomyOverlay
 from TractVRV1Lib.wall_slices import WallSlices
+from TractVRV1Lib import slice_facing
 from TractVRV1Lib.vr_menu import (MENU_MAIN_ROWS, MENU_MRI_ROWS, MENU_TAB_CHANGES, MENU_TAB_CLOSES, MENU_TAB_FEW,
                                   MENU_TAB_OFF, MENU_TAB_OPENS, MENU_TEXT, MENU_TEXT_OFF, VRMenu)
 
@@ -1991,6 +1992,36 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if side == "right" and not self._tableMode:
             with self.profiler.timed("Right stick click: recentre bundle"):
                 self._recenterFiberBundleInView()
+        elif side == "left":
+            self._faceSliceToViewer()
+
+    def _faceSliceToViewer(self):
+        if self.menu.isOpen or self.anatomy.plane is None or self.anatomy.shiftNode is None:
+            print("[VR] Left stick click: show an MRI plane and close the menu to face the slice.")
+            return
+        pivot = self._getFiberPivotWorld()
+        head = self._headTransformNode
+        renderWindow = slicer.modules.virtualreality.viewWidget().renderWindow()
+        if pivot is None or head is None or renderWindow is None:
+            print("[VR] Left stick click: no fiber bundle or headset pose is available yet.")
+            return
+        m = vtk.vtkMatrix4x4()
+        head.GetMatrixTransformToParent(m)
+        headPos = (m.GetElement(0, 3), m.GetElement(1, 3), m.GetElement(2, 3))
+        dataToWorld = vtk.vtkMatrix4x4()
+        self.anatomy.shiftNode.GetMatrixTransformToWorld(dataToWorld)
+        axes = tuple(tuple(dataToWorld.GetElement(r, c) for c in range(3)) for r in range(3))
+        rotation = slice_facing.facingRotation(self.anatomy.plane, axes, pivot, headPos, renderWindow.GetPhysicalViewUp())
+        if rotation is None:
+            print("[VR] Left stick click: the slice direction is undefined.")
+            return
+        with self.profiler.timed("Left stick click: face slice"):
+            turn = vtk.vtkMatrix4x4()
+            for r in range(3):
+                for c in range(3):
+                    turn.SetElement(r, c, rotation[r][c])
+                turn.SetElement(r, 3, pivot[r] - sum(rotation[r][c] * pivot[c] for c in range(3)))
+            self._rotateBundle(turn)
 
     def _reconnectVR(self):
         if not self._restartAllowed("A"):

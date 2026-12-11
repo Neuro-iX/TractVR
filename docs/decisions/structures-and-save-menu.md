@@ -22,6 +22,7 @@ The rows are MRI, Passthrough, Structures shown, Save fiber bundle and Stopping.
 - Its top row is a mode switch. The stick pushed right cycles None, Some and All, shown by a red, orange or green tab (Q3).
 - Only in Some can the highlight go down into the list. There, the stick pushed right switches one structure on or off.
 - The Mode row has a dark grey background. Structures that are off show in light grey. The list opens with the structures that are on first and the rest in their aseg order. The order holds while the list stays open and is rebuilt when it reopens.
+- Cycling the mode back to Some moves the structures it turns back on to the top of the list at once. Structures turned off keep their relative order below them until the list rolls back (2026-12-11).
 - The list holds every aseg label with voxels, 43 for subject 101107. The grill counted 36 from `aseg.stats`, which leaves out cerebral white matter and cortex. Left and right are separate rows, and the left row sits directly above its right row (Q4).
 - The list shows a window of about 12 rows that scrolls with the highlight. The panel is wide enough for the longest FreeSurfer name (Q8).
 - At load the mode is Some, with left and right hippocampus and amygdala on (Q9).

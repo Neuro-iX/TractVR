@@ -2519,10 +2519,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         node.SetHideFromEditors(True)
         node.SetSaveWithScene(False)
         node.SetSelectable(0)
-        node.SetMeshConnection(self.fbn.GetMeshConnection())
-        node.SetSelectWithMarkups(True)
         self._fadeExtract = node.GetExtractFromROI()
         self._fadeExtract.SetImplicitFunction(self.implicitBool)
+        node.SetSelectWithMarkups(True)
+        self._fadeExtract.SetImplicitFunction(self.implicitBool)
+        node.SetMeshConnection(self.fbn.GetMeshConnection())
         node.CreateDefaultDisplayNodes()
         for i in range(node.GetNumberOfDisplayNodes()):
             node.GetNthDisplayNode(i).SetVisibility(False)

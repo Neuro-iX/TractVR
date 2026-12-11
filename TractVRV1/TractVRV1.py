@@ -24,6 +24,7 @@ import numpy as np
 from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 
 from TractVRV1Lib.anatomy import AnatomyOverlay
+from TractVRV1Lib.wall_slices import WallSlices
 from TractVRV1Lib.vr_menu import MENU_MAIN_ROWS, MENU_MRI_ROWS, VRMenu
 
 LEFT_CONTROLLER_NODE_NAME = "VirtualReality.LeftController"
@@ -573,6 +574,7 @@ class VirtualRoom:
         self.tableLocal = None
         self.props = []
         self.tableProps = []
+        self.wall = None
         self.renderer = None
 
     @staticmethod
@@ -585,12 +587,15 @@ class VirtualRoom:
 
     def build(self, renderer, physicalToWorld, stage):
         from VRStageLib import Props
-        from VRStageLib.Constants import COLUMN_COLOR, OVERHEAD_LIGHT_COLOR
+        from VRStageLib.Constants import COLUMN_COLOR, OVERHEAD_LIGHT_COLOR, ROOM_CENTER_Y_M, ROOM_SIZE_M
         ceilingLight = Props.ceilingLightActor(COLUMN_COLOR, OVERHEAD_LIGHT_COLOR)
         self.props = _roomPanels() + [ceilingLight]
         self.stage.DeepCopy(stage)
         self.reanchor(physicalToWorld)
         self._addProps(renderer, self.props, self.anchor)
+        self.wall = WallSlices()
+        self.wall.place(-ROOM_SIZE_M[2] / 2.0, ROOM_CENTER_Y_M - ROOM_SIZE_M[1] / 2.0)
+        self._addProps(renderer, self.wall.actors, self.anchor)
         self.shell = _outsideShell()
         self.shell.SetUserMatrix(self.shellPose)
         renderer.AddViewProp(self.shell)
@@ -635,14 +640,20 @@ class VirtualRoom:
 
     def teardown(self):
         if self.renderer is not None:
-            for prop in self.props + self.tableProps + ([self.shell] if self.shell else []):
+            wallActors = self.wall.actors if self.wall else []
+            for prop in self.props + self.tableProps + wallActors + ([self.shell] if self.shell else []):
                 self.renderer.RemoveViewProp(prop)
+        self.wall = None
         self.shell = None
         self.props = []
         self.tableProps = []
         self.tableLocal = None
         self.stage.Identity()
         self.renderer = None
+
+    def refreshWall(self, anatomy):
+        if self.wall is not None:
+            self.wall.refresh(anatomy)
 
 
 class TractVRV1(ScriptedLoadableModule):
@@ -1349,6 +1360,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             physicalToWorld = placed
         self.room.build(renderer, physicalToWorld, stage)
         self.room.buildTable(renderer, physicalToWorld, tableLocal)
+        with self.profiler.timed("Wall MRI views: refresh"):
+            self.room.refreshWall(self.anatomy)
         if placed is not None:
             self._setPhysicalToWorld(renderWindow, placed)
             print("[VR] Room and steps placed around you, fiber bundle set above the steps.")
@@ -1555,7 +1568,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             print(f"[VR][anatomy] {error}")
             return error
         print(f"[VR][anatomy] T1 and hippocampus/amygdala loaded from {folder}, centred on the fiber bundle.")
-        self._updateMenuLabels()
+        self._showAnatomyChange()
         return None
 
     def _toggleMenu(self):
@@ -1577,6 +1590,20 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.menu.open(self._vrRenderer)
         print("[VR][menu] opened")
 
+    def _showAnatomyChange(self):
+        self._updateMenuLabels()
+        with self.profiler.timed("Wall MRI views: refresh"):
+            self.room.refreshWall(self.anatomy)
+
+    def stopHeadsetSession(self):
+        if not hasattr(slicer.modules, "virtualreality"):
+            return
+        print("[VR][menu] Stopping: closing the headset session. Slicer keeps running on the PC. Start VR reopens it.")
+        self._teardownVRSensors()
+        vrLogic = slicer.modules.virtualreality.logic()
+        vrLogic.SetVirtualRealityActive(False)
+        vrLogic.SetVirtualRealityConnected(False)
+
     def _updateMenuLabels(self):
         a = self.anatomy
         current = "Off" if a.plane is None else a.plane
@@ -1588,6 +1615,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             f"   MRI: {mri}",
             f"   Structures: {'on' if a.structuresVisible else 'off'}",
             f"   Passthrough: {'on' if self._passthroughMode() else 'off'}",
+            "   Stopping: off",
         ])
         self.menu.setRowStates({"Structures": a.loaded() and a.structuresVisible, "Passthrough": self._passthroughMode()})
         self.menu.sub.setLabels("MRI plane", ["   " + name for name in MENU_MRI_ROWS])
@@ -1612,7 +1640,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.menu.subOpen:
             row = MENU_MRI_ROWS[self.menu.sub.highlight]
             self.anatomy.setPlane(None if row == "Off" else row)
-            self._updateMenuLabels()
+            self._showAnatomyChange()
             print(f"[VR][menu] MRI {row} shown: {self.anatomy.sliceLabel()}")
 
     def _menuStickRight(self):
@@ -1626,11 +1654,14 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if row == "MRI":
             self._openMriSubmenu()
             return
+        if row == "Stopping":
+            QTimer.singleShot(0, self.stopHeadsetSession)
+            return
         if not self.anatomy.loaded():
             print("[VR][menu] no anatomy loaded. Use Load anatomy in the module panel.")
             return
         self.anatomy.setStructuresVisible(not self.anatomy.structuresVisible)
-        self._updateMenuLabels()
+        self._showAnatomyChange()
         print(f"[VR][menu] Structures {'on' if self.anatomy.structuresVisible else 'off'}")
 
     def _menuTick(self):
@@ -1656,7 +1687,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _stepSlice(self, direction):
         if self.anatomy.moveSlice(direction * SLICE_STEP_MM):
-            self._updateMenuLabels()
+            self._showAnatomyChange()
             print(f"[VR][anatomy] {self.anatomy.sliceLabel()}")
 
     def _holdSlice(self, direction, pressed):

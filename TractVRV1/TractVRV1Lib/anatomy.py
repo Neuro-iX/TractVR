@@ -1,6 +1,7 @@
 import math
 import os
 
+import numpy
 import vtk
 
 import slicer
@@ -14,6 +15,7 @@ STRUCTURES = (
     (54, "Right-Amygdala", (103, 255, 255)),
 )
 STRUCTURE_OPACITY = 0.5
+MRI_DATA_THRESHOLD_RATIO = 0.05
 STRUCTURE_SMOOTHING_ITERATIONS = 20
 PLANE_AXES = {"Axial": (0, 1, 2), "Coronal": (0, 2, 1), "Sagittal": (1, 2, 0)}
 SHIFT_NODE_NAME = "TractVR anatomy shift"
@@ -31,12 +33,14 @@ class AnatomyOverlay:
         self.nodes = []
         self.shiftNode = None
         self.volume = None
+        self.labelVolume = None
         self.structureNodes = []
         self.sliceNode = None
         self.plane = None
         self.position = {}
         self.structuresVisible = True
         self.lower = self.upper = None
+        self.dataLower = self.dataUpper = None
         self._reslice = None
         self._plane = None
 
@@ -55,6 +59,7 @@ class AnatomyOverlay:
         self.volume = slicer.util.loadVolume(t1Path, {"name": "T1"})
         aseg = slicer.util.loadLabelVolume(asegPath, {"name": "aseg", "show": False})
         self.shiftNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLLinearTransformNode", SHIFT_NODE_NAME)
+        self.labelVolume = aseg
         self.nodes = [self.volume, aseg, self.shiftNode]
         self._measureVolume()
         self._centreOn(bundleNode)
@@ -63,7 +68,7 @@ class AnatomyOverlay:
         self.structureNodes = [self._structureModel(aseg, *s) for s in STRUCTURES]
         self.nodes += self.structureNodes
         self._buildSlice()
-        self.position = {name: (self.lower[n] + self.upper[n]) / 2.0 for name, (_, _, n) in PLANE_AXES.items()}
+        self.position = {name: (self.dataLower[n] + self.dataUpper[n]) / 2.0 for name, (_, _, n) in PLANE_AXES.items()}
         self.setStructuresVisible(self.structuresVisible)
         self.setPlane(self.plane)
         return None
@@ -86,6 +91,16 @@ class AnatomyOverlay:
                    for i in (0, dims[0] - 1) for j in (0, dims[1] - 1) for k in (0, dims[2] - 1)]
         self.lower = [min(c[a] for c in corners) for a in range(3)]
         self.upper = [max(c[a] for c in corners) for a in range(3)]
+        intensities = slicer.util.arrayFromVolume(self.volume)
+        voxels = numpy.argwhere(intensities > MRI_DATA_THRESHOLD_RATIO * intensities.max())
+        if len(voxels) == 0:
+            self.dataLower, self.dataUpper = list(self.lower), list(self.upper)
+            return
+        (kLow, jLow, iLow), (kHigh, jHigh, iHigh) = voxels.min(axis=0), voxels.max(axis=0)
+        dataCorners = [ijkToRas.MultiplyPoint((i, j, k, 1.0))[:3]
+                       for i in (iLow, iHigh) for j in (jLow, jHigh) for k in (kLow, kHigh)]
+        self.dataLower = [min(c[a] for c in dataCorners) for a in range(3)]
+        self.dataUpper = [max(c[a] for c in dataCorners) for a in range(3)]
 
     def _centreOn(self, bundleNode):
         polyData = bundleNode.GetPolyData() if bundleNode is not None else None
@@ -174,7 +189,7 @@ class AnatomyOverlay:
         if self.plane is None or self.sliceNode is None:
             return False
         n = PLANE_AXES[self.plane][2]
-        position = min(self.upper[n], max(self.lower[n], self.position[self.plane] + stepMm))
+        position = min(self.dataUpper[n], max(self.dataLower[n], self.position[self.plane] + stepMm))
         if position == self.position[self.plane]:
             return False
         self.position[self.plane] = position
@@ -185,8 +200,8 @@ class AnatomyOverlay:
         if self.plane is None:
             return "No slice"
         n = PLANE_AXES[self.plane][2]
-        count = int(round(self.upper[n] - self.lower[n])) + 1
-        index = int(round(self.position[self.plane] - self.lower[n])) + 1
+        count = int(round(self.dataUpper[n] - self.dataLower[n])) + 1
+        index = int(round(self.position[self.plane] - self.dataLower[n])) + 1
         return f"{self.plane} {index}/{count}"
 
     def _updateSlice(self):

@@ -4,16 +4,14 @@ import numpy as np
 import vtk
 from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 
-from TractVRV1Lib.anatomy import STRUCTURES
-
 WALL_PLANES = ("Sagittal", "Coronal", "Axial")
 WALL_VIEW_AXES = {
     "Sagittal": ((1, -1), (2, 1), 0),
     "Coronal": ((0, -1), (2, 1), 1),
     "Axial": ((0, -1), (1, 1), 2),
 }
-WALL_VIEW_SIZE_M = 1.0
-WALL_VIEW_GAP_M = 0.15
+WALL_VIEW_SIZE_M = 1.85
+WALL_VIEW_GAP_M = 0.1
 WALL_VIEW_CENTRE_HEIGHT_M = 1.5
 WALL_VIEW_OFFSET_M = 0.01
 WALL_FRAME_OFFSET_M = 0.005
@@ -105,7 +103,7 @@ class WallSlices:
             return
         selected = anatomy.plane
         for plane, view in self.views.items():
-            key = (round(anatomy.position[plane], 3), anatomy.structuresVisible)
+            key = (round(anatomy.position[plane], 3), frozenset(anatomy.shownLabels()))
             if view.baseKey != key:
                 view.base = self._slice(anatomy, plane)
                 view.baseKey = key
@@ -142,11 +140,17 @@ class WallSlices:
         low = display.GetLevel() - window / 2.0
         grey = np.clip((grey - low) / window, 0.0, 1.0) * 255.0
         rgb = np.repeat(grey[:, :, None], 3, axis=2)
-        if anatomy.structuresVisible and anatomy.labelVolume is not None:
-            labels = self._resample(anatomy.labelVolume, axes, width, height, linear=False)
-            for label, _, color in STRUCTURES:
-                mask = labels == label
-                rgb[mask] = rgb[mask] * (1.0 - WALL_STRUCTURE_OPACITY) + np.array(color, dtype=float) * WALL_STRUCTURE_OPACITY
+        shown = anatomy.shownLabels()
+        if shown and anatomy.labelVolume is not None:
+            labels = self._resample(anatomy.labelVolume, axes, width, height, linear=False).astype(int)
+            colors = {label: color for label, _, color in anatomy.structures if label in shown}
+            lookup = np.zeros((max(labels.max(), max(colors)) + 1, 3))
+            alpha = np.zeros(lookup.shape[0])
+            for label, color in colors.items():
+                lookup[label] = color
+                alpha[label] = WALL_STRUCTURE_OPACITY
+            a = alpha[labels][:, :, None]
+            rgb = rgb * (1.0 - a) + lookup[labels] * a
         return rgb.astype(np.uint8)
 
     @staticmethod

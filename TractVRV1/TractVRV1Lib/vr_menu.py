@@ -2,11 +2,12 @@ import math
 
 import vtk
 
-MENU_MAIN_ROWS = ("MRI", "Structures", "Passthrough", "Stopping")
+MENU_MAIN_ROWS = ("MRI", "Passthrough", "Structures shown", "Save fiber bundle", "Stopping")
 MENU_MRI_ROWS = ("Off", "Coronal", "Sagittal", "Axial")
 MENU_GAP_ABOVE_HAND_M = 0.08
-MENU_WIDTH_M = 0.16
-MENU_SUB_WIDTH_M = 0.10
+MENU_WIDTH_M = 0.19
+MENU_SUB_WIDTHS_M = {"MRI": 0.10, "Structures shown": 0.24, "Save fiber bundle": 0.27}
+MENU_SUB_VISIBLE_ROWS = {"MRI": 4, "Structures shown": 12, "Save fiber bundle": 3}
 MENU_SUB_GAP_M = 0.006
 MENU_ROW_M = 0.022
 MENU_TEXT_M = 0.012
@@ -26,6 +27,9 @@ MENU_TAB_CONTOUR_PX = 2.0
 MENU_TAB_OFF = (0.85, 0.15, 0.15)
 MENU_TAB_OPENS = MENU_TITLE_TEXT
 MENU_TAB_CHANGES = (0.2, 0.8, 0.3)
+MENU_TAB_FEW = (1.0, 0.55, 0.1)
+MENU_TAB_BACK = MENU_HIGHLIGHT
+MENU_TAB_CLOSES = MENU_BACKGROUND
 
 
 def _box(width, height, depth, center, color):
@@ -140,9 +144,12 @@ class _Tab:
 
 
 class _Panel:
-    def __init__(self, width, maxRows):
+    def __init__(self, width, visibleRows):
         self.width = width
+        self.visibleRows = visibleRows
         self.highlight = 0
+        self.first = 0
+        self.items = []
         self.rowCount = 0
         self.height = 0.0
         self.matrix = vtk.vtkMatrix4x4()
@@ -152,7 +159,7 @@ class _Panel:
         self.highlightBar, self._highlightSource = _box(
             width - 2 * MENU_HIGHLIGHT_INSET_M, MENU_ROW_M * 0.9, 0.001, (0.0, 0.0, 0.0005), MENU_HIGHLIGHT)
         self.title = _text((self._left, 0.0, 0.002), MENU_TITLE_TEXT)
-        self.rows = [_text((self._left, 0.0, 0.002), MENU_TEXT) for _ in range(maxRows)]
+        self.rows = [_text((self._left, 0.0, 0.002), MENU_TEXT) for _ in range(visibleRows)]
         barEdge = width / 2.0 - MENU_HIGHLIGHT_INSET_M
         self.leftTab = _Tab(-barEdge, 1.0, MENU_ROW_M * 0.9)
         self.rightTab = _Tab(barEdge, -1.0, MENU_ROW_M * 0.9)
@@ -163,22 +170,30 @@ class _Panel:
     def _rowY(self, row):
         return self.height / 2.0 - (row + 0.5) * MENU_ROW_M
 
-    def setLabels(self, title, rows):
-        self.rowCount = len(rows)
-        self.height = (self.rowCount + 1) * MENU_ROW_M
+    def setLabels(self, title, items):
+        self.items = list(items)
+        self.rowCount = len(self.items)
+        self.height = (min(self.rowCount, self.visibleRows) + 1) * MENU_ROW_M
         self._backgroundSource.SetYLength(self.height)
         self.title.SetInput(title)
         self.title.SetPosition(self._left, self._rowY(0), 0.002)
-        for i, actor in enumerate(self.rows):
-            shown = i < self.rowCount
-            actor.SetVisibility(shown)
-            actor.SetInput(rows[i] if shown else "")
-            actor.SetPosition(self._left, self._rowY(i + 1), 0.002)
         self.setHighlight(self.highlight)
 
     def setHighlight(self, row):
-        self.highlight = row % self.rowCount
-        y = self._rowY(self.highlight + 1)
+        self.highlight = row % self.rowCount if self.rowCount else 0
+        shown = min(self.rowCount, self.visibleRows)
+        if self.highlight < self.first:
+            self.first = self.highlight
+        elif self.highlight >= self.first + shown:
+            self.first = self.highlight - shown + 1
+        self.first = max(0, min(self.first, self.rowCount - shown))
+        for i, actor in enumerate(self.rows):
+            item = self.first + i
+            visible = i < shown
+            actor.SetVisibility(visible)
+            actor.SetInput(self.items[item] if visible else "")
+            actor.SetPosition(self._left, self._rowY(i + 1), 0.002)
+        y = self._rowY(self.highlight - self.first + 1)
         self._highlightSource.SetCenter(0.0, y, 0.0005)
         self.leftTab.setY(y)
         self.rightTab.setY(y)
@@ -187,14 +202,23 @@ class _Panel:
 class VRMenu:
     def __init__(self):
         self.isOpen = False
-        self.subOpen = False
+        self.subName = None
         self.pose = vtk.vtkMatrix4x4()
         self.main = _Panel(MENU_WIDTH_M, len(MENU_MAIN_ROWS))
-        self.sub = _Panel(MENU_SUB_WIDTH_M, len(MENU_MRI_ROWS))
+        self.subs = {name: _Panel(width, MENU_SUB_VISIBLE_ROWS[name]) for name, width in MENU_SUB_WIDTHS_M.items()}
         self.renderer = None
-        self.rowStates = {}
+        self.mainRightTabs = {}
+        self.subRightTabs = []
         self.main.setLabels("", MENU_MAIN_ROWS)
-        self.sub.setLabels("", MENU_MRI_ROWS)
+        self.subs["MRI"].setLabels("", MENU_MRI_ROWS)
+
+    @property
+    def subOpen(self):
+        return self.subName is not None
+
+    @property
+    def sub(self):
+        return self.subs[self.subName] if self.subName else None
 
     @property
     def active(self):
@@ -204,22 +228,24 @@ class VRMenu:
         self.active.setHighlight(self.active.highlight + step)
         self._updateTabs()
 
-    def setRowStates(self, states):
-        self.rowStates = dict(states)
+    def setRightTabs(self, mainTabs, subTabs):
+        self.mainRightTabs = dict(mainTabs)
+        self.subRightTabs = list(subTabs)
         self._updateTabs()
 
     def _updateTabs(self):
         self.main.leftTab.setVisible(not self.subOpen)
         self.main.rightTab.setVisible(not self.subOpen)
-        row = MENU_MAIN_ROWS[self.main.highlight]
-        if row == "MRI":
-            color = MENU_TAB_OPENS
-        else:
-            color = MENU_TAB_CHANGES if self.rowStates.get(row) else MENU_TAB_OFF
-        self.main.rightTab.setColor(color)
-        self.sub.leftTab.setColor(MENU_HIGHLIGHT)
-        self.sub.leftTab.setVisible(True)
-        self.sub.rightTab.setVisible(True)
+        self.main.rightTab.setColor(self.mainRightTabs.get(MENU_MAIN_ROWS[self.main.highlight], MENU_TAB_OFF))
+        sub = self.sub
+        if sub is None:
+            return
+        sub.leftTab.setColor(MENU_TAB_BACK)
+        sub.leftTab.setVisible(True)
+        color = self.subRightTabs[sub.highlight] if sub.highlight < len(self.subRightTabs) else None
+        sub.rightTab.setVisible(color is not None)
+        if color is not None:
+            sub.rightTab.setColor(color)
 
     def open(self, renderer):
         self.close()
@@ -229,12 +255,15 @@ class VRMenu:
         self.isOpen = True
         self._updateTabs()
 
-    def openSub(self, highlight):
+    def openSub(self, name, highlight):
+        if self.subName != name:
+            self.closeSub()
+            if self.renderer is not None:
+                for actor in self.subs[name].actors:
+                    self.renderer.AddViewProp(actor)
+            self.subName = name
+        self.sub.first = 0
         self.sub.setHighlight(highlight)
-        if self.renderer is not None and not self.subOpen:
-            for actor in self.sub.actors:
-                self.renderer.AddViewProp(actor)
-        self.subOpen = True
         self._updateTabs()
         self._layout()
 
@@ -242,7 +271,7 @@ class VRMenu:
         if self.renderer is not None and self.subOpen:
             for actor in self.sub.actors:
                 self.renderer.RemoveViewProp(actor)
-        self.subOpen = False
+        self.subName = None
         self._updateTabs()
 
     def close(self):
@@ -277,8 +306,11 @@ class VRMenu:
     def _layout(self):
         self.main.matrix.DeepCopy(self.pose)
         self.main.matrix.Modified()
+        sub = self.sub
+        if sub is None:
+            return
         offset = vtk.vtkMatrix4x4()
-        offset.SetElement(0, 3, (self.main.width + self.sub.width) / 2.0 + MENU_SUB_GAP_M)
-        offset.SetElement(1, 3, (self.main.height - self.sub.height) / 2.0)
-        vtk.vtkMatrix4x4.Multiply4x4(self.pose, offset, self.sub.matrix)
-        self.sub.matrix.Modified()
+        offset.SetElement(0, 3, (self.main.width + sub.width) / 2.0 + MENU_SUB_GAP_M)
+        offset.SetElement(1, 3, (self.main.height - sub.height) / 2.0)
+        vtk.vtkMatrix4x4.Multiply4x4(self.pose, offset, sub.matrix)
+        sub.matrix.Modified()

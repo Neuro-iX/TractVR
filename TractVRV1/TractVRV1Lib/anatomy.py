@@ -8,12 +8,60 @@ import slicer
 
 T1_FILE = os.path.join("mri", "T1.mgz")
 ASEG_FILE = os.path.join("mri", "aseg.mgz")
-STRUCTURES = (
-    (17, "Left-Hippocampus", (220, 216, 20)),
-    (53, "Right-Hippocampus", (220, 216, 20)),
-    (18, "Left-Amygdala", (103, 255, 255)),
-    (54, "Right-Amygdala", (103, 255, 255)),
-)
+DEFAULT_FEW_LABELS = (17, 53, 18, 54)
+STRUCTURE_MODES = ("None", "A few", "All")
+ASEG_LABELS = {
+    2: ("Left-Cerebral-White-Matter", (245, 245, 245)),
+    3: ("Left-Cerebral-Cortex", (205, 62, 78)),
+    4: ("Left-Lateral-Ventricle", (120, 18, 134)),
+    5: ("Left-Inf-Lat-Vent", (196, 58, 250)),
+    7: ("Left-Cerebellum-White-Matter", (220, 248, 164)),
+    8: ("Left-Cerebellum-Cortex", (230, 148, 34)),
+    10: ("Left-Thalamus", (0, 118, 14)),
+    11: ("Left-Caudate", (122, 186, 220)),
+    12: ("Left-Putamen", (236, 13, 176)),
+    13: ("Left-Pallidum", (12, 48, 255)),
+    14: ("3rd-Ventricle", (204, 182, 142)),
+    15: ("4th-Ventricle", (42, 204, 164)),
+    16: ("Brain-Stem", (119, 159, 176)),
+    17: ("Left-Hippocampus", (220, 216, 20)),
+    18: ("Left-Amygdala", (103, 255, 255)),
+    24: ("CSF", (60, 60, 60)),
+    26: ("Left-Accumbens-area", (255, 165, 0)),
+    28: ("Left-VentralDC", (165, 42, 42)),
+    30: ("Left-vessel", (160, 32, 240)),
+    31: ("Left-choroid-plexus", (0, 200, 200)),
+    41: ("Right-Cerebral-White-Matter", (245, 245, 245)),
+    42: ("Right-Cerebral-Cortex", (205, 62, 78)),
+    43: ("Right-Lateral-Ventricle", (120, 18, 134)),
+    44: ("Right-Inf-Lat-Vent", (196, 58, 250)),
+    46: ("Right-Cerebellum-White-Matter", (220, 248, 164)),
+    47: ("Right-Cerebellum-Cortex", (230, 148, 34)),
+    49: ("Right-Thalamus", (0, 118, 14)),
+    50: ("Right-Caudate", (122, 186, 220)),
+    51: ("Right-Putamen", (236, 13, 176)),
+    52: ("Right-Pallidum", (13, 48, 255)),
+    53: ("Right-Hippocampus", (220, 216, 20)),
+    54: ("Right-Amygdala", (103, 255, 255)),
+    58: ("Right-Accumbens-area", (255, 165, 0)),
+    60: ("Right-VentralDC", (165, 42, 42)),
+    62: ("Right-vessel", (160, 32, 240)),
+    63: ("Right-choroid-plexus", (0, 200, 221)),
+    72: ("5th-Ventricle", (120, 190, 150)),
+    77: ("WM-hypointensities", (200, 70, 255)),
+    78: ("Left-WM-hypointensities", (255, 148, 10)),
+    79: ("Right-WM-hypointensities", (255, 148, 10)),
+    80: ("non-WM-hypointensities", (164, 108, 226)),
+    81: ("Left-non-WM-hypointensities", (164, 108, 226)),
+    82: ("Right-non-WM-hypointensities", (164, 108, 226)),
+    85: ("Optic-Chiasm", (234, 169, 30)),
+    251: ("CC_Posterior", (0, 0, 64)),
+    252: ("CC_Mid_Posterior", (0, 0, 112)),
+    253: ("CC_Central", (0, 0, 160)),
+    254: ("CC_Mid_Anterior", (0, 0, 208)),
+    255: ("CC_Anterior", (0, 0, 255)),
+}
+UNKNOWN_LABEL_COLOR = (180, 180, 180)
 STRUCTURE_OPACITY = 0.5
 MRI_DATA_THRESHOLD_RATIO = 0.05
 STRUCTURE_SMOOTHING_ITERATIONS = 20
@@ -38,7 +86,9 @@ class AnatomyOverlay:
         self.sliceNode = None
         self.plane = None
         self.position = {}
-        self.structuresVisible = True
+        self.structures = []
+        self.structureMode = "A few"
+        self.fewLabels = set(DEFAULT_FEW_LABELS)
         self.lower = self.upper = None
         self.dataLower = self.dataUpper = None
         self._reslice = None
@@ -53,9 +103,9 @@ class AnatomyOverlay:
         missing = [p for p in (t1Path, asegPath) if not os.path.exists(p)]
         if missing:
             return f"Missing {', '.join(missing)}"
-        plane, visible = self.plane, self.structuresVisible
+        plane, mode, few = self.plane, self.structureMode, self.fewLabels
         self.remove()
-        self.plane, self.structuresVisible = plane, visible
+        self.plane, self.structureMode, self.fewLabels = plane, mode, few
         self.volume = slicer.util.loadVolume(t1Path, {"name": "T1"})
         aseg = slicer.util.loadLabelVolume(asegPath, {"name": "aseg", "show": False})
         self.shiftNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLLinearTransformNode", SHIFT_NODE_NAME)
@@ -65,11 +115,12 @@ class AnatomyOverlay:
         self._centreOn(bundleNode)
         for node in (self.volume, aseg):
             node.SetAndObserveTransformNodeID(self.shiftNode.GetID())
-        self.structureNodes = [self._structureModel(aseg, *s) for s in STRUCTURES]
-        self.nodes += self.structureNodes
+        self.structures = _presentStructures(aseg)
+        self.structureNodes = {label: self._structureModel(aseg, label, name, color) for label, name, color in self.structures}
+        self.nodes += list(self.structureNodes.values())
         self._buildSlice()
         self.position = {name: (self.dataLower[n] + self.dataUpper[n]) / 2.0 for name, (_, _, n) in PLANE_AXES.items()}
-        self.setStructuresVisible(self.structuresVisible)
+        self._applyStructures()
         self.setPlane(self.plane)
         return None
 
@@ -226,7 +277,39 @@ class AnatomyOverlay:
         self._plane.SetPoint2(point2)
         self._plane.Update()
 
-    def setStructuresVisible(self, visible):
-        self.structuresVisible = visible
-        for model in self.structureNodes:
-            model.GetDisplayNode().SetVisibility(visible)
+    def shownLabels(self):
+        if self.structureMode == "All":
+            return {label for label, _, _ in self.structures}
+        if self.structureMode == "A few":
+            return {label for label, _, _ in self.structures if label in self.fewLabels}
+        return set()
+
+    def cycleStructureMode(self):
+        self.structureMode = STRUCTURE_MODES[(STRUCTURE_MODES.index(self.structureMode) + 1) % len(STRUCTURE_MODES)]
+        self._applyStructures()
+
+    def toggleStructure(self, label):
+        if label in self.fewLabels:
+            self.fewLabels.discard(label)
+        else:
+            self.fewLabels.add(label)
+        self._applyStructures()
+
+    def _applyStructures(self):
+        shown = self.shownLabels()
+        for label, model in self.structureNodes.items():
+            model.GetDisplayNode().SetVisibility(label in shown)
+
+
+def _presentStructures(aseg):
+    labels = [int(v) for v in numpy.unique(slicer.util.arrayFromVolume(aseg)) if v != 0]
+    found = {label: ASEG_LABELS.get(label, (f"Label {label}", UNKNOWN_LABEL_COLOR)) for label in labels}
+    byName = {name: label for label, (name, _) in found.items()}
+
+    def order(label):
+        name = found[label][0]
+        if name.startswith("Right-") and "Left-" + name[len("Right-"):] in byName:
+            return (byName["Left-" + name[len("Right-"):]], 1)
+        return (label, 0)
+
+    return [(label, *found[label]) for label in sorted(found, key=order)]

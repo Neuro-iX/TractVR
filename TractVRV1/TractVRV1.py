@@ -25,7 +25,8 @@ from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 
 from TractVRV1Lib.anatomy import AnatomyOverlay
 from TractVRV1Lib.wall_slices import WallSlices
-from TractVRV1Lib.vr_menu import MENU_MAIN_ROWS, MENU_MRI_ROWS, VRMenu
+from TractVRV1Lib.vr_menu import (MENU_MAIN_ROWS, MENU_MRI_ROWS, MENU_TAB_CHANGES, MENU_TAB_CLOSES, MENU_TAB_FEW,
+                                  MENU_TAB_OFF, MENU_TAB_OPENS, VRMenu)
 
 LEFT_CONTROLLER_NODE_NAME = "VirtualReality.LeftController"
 TOOL_MIN_SIZE_MM = 1
@@ -65,6 +66,7 @@ MENU_STICK_RELEASE = 0.3
 OUTSIDE_SHELL_RADIUS_M = 12.0
 OUTSIDE_SHELL_COLOR = (0.04, 0.04, 0.05)
 SLICE_STEP_MM = 1.0
+SAVE_EXTENSION = ".vtk"
 SLICE_REPEAT_DELAY_S = 0.35
 SLICE_REPEAT_EVERY_S = 0.06
 MODE_SWITCH_COOLDOWN_S = 4.0
@@ -945,6 +947,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._recentrePending = False
         self.anatomy = AnatomyOverlay()
         self.menu = VRMenu()
+        self.saveFolders = []
+        self._saveFolderIndex = 0
+        self._saveName = None
+        self._saveStatus = None
         self._sliceHeld = 0
         self._menuStickLatched = False
         self._sliceRepeatAt = None
@@ -1563,13 +1569,20 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._toggleMenu()
 
     def loadAnatomy(self, folder):
+        started = time.perf_counter()
         error = self.anatomy.load(folder, slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLFiberBundleNode"))
         if error:
             print(f"[VR][anatomy] {error}")
             return error
-        print(f"[VR][anatomy] T1 and hippocampus/amygdala loaded from {folder}, centred on the fiber bundle.")
+        print(f"[VR][anatomy] T1 and {len(self.anatomy.structures)} aseg structures loaded from {folder} "
+              f"in {time.perf_counter() - started:.1f} s, centred on the fiber bundle.")
         self._showAnatomyChange()
         return None
+
+    def setSaveFolders(self, folders):
+        self.saveFolders = [str(f) for f in folders]
+        self._saveFolderIndex = 0
+        self._saveStatus = None
 
     def _toggleMenu(self):
         if self.menu.isOpen:
@@ -1606,63 +1619,170 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _updateMenuLabels(self):
         a = self.anatomy
-        current = "Off" if a.plane is None else a.plane
         if not a.loaded():
             mri = "no anatomy"
+            structures = "no anatomy"
         else:
             mri = "off" if a.plane is None else a.sliceLabel()
+            structures = a.structureMode.lower()
+        passthrough = self._passthroughMode()
         self.menu.main.setLabels("Menu", [
             f"   MRI: {mri}",
-            f"   Structures: {'on' if a.structuresVisible else 'off'}",
-            f"   Passthrough: {'on' if self._passthroughMode() else 'off'}",
+            f"   Passthrough: {'on' if passthrough else 'off'}",
+            f"   Structures shown: {structures}",
+            "   Save fiber bundle",
             "   Stopping: off",
         ])
-        self.menu.setRowStates({"Structures": a.loaded() and a.structuresVisible, "Passthrough": self._passthroughMode()})
-        self.menu.sub.setLabels("MRI plane", ["   " + name for name in MENU_MRI_ROWS])
+        mainTabs = {
+            "MRI": MENU_TAB_OPENS,
+            "Passthrough": MENU_TAB_CHANGES if passthrough else MENU_TAB_OFF,
+            "Structures shown": MENU_TAB_OPENS,
+            "Save fiber bundle": MENU_TAB_OPENS,
+            "Stopping": MENU_TAB_OFF,
+        }
+        subTabs = []
+        if self.menu.subName == "MRI":
+            subTabs = [MENU_TAB_CLOSES] * len(MENU_MRI_ROWS)
+        elif self.menu.subName == "Structures shown":
+            shown = a.shownLabels()
+            modeColor = {"None": MENU_TAB_OFF, "A few": MENU_TAB_FEW, "All": MENU_TAB_CHANGES}[a.structureMode]
+            self.menu.sub.setLabels("Structures shown", [f"   Mode: {a.structureMode}"] + [
+                f"   {name}: {'on' if label in shown else 'off'}" for label, name, _ in a.structures])
+            subTabs = [modeColor] + [MENU_TAB_CHANGES if label in shown else MENU_TAB_OFF for label, _, _ in a.structures]
+        elif self.menu.subName == "Save fiber bundle":
+            folder = self._saveFolder()
+            self.menu.sub.setLabels("Save fiber bundle", [
+                f"   Folder: {os.path.basename(folder.rstrip(chr(92) + '/')) if folder else 'not set'}",
+                f"   Name: {self._saveName or 'no fiber bundle'}",
+                f"   {self._saveStatus or 'Save'}",
+            ])
+            subTabs = [MENU_TAB_OPENS if len(self.saveFolders) > 1 else None, None, MENU_TAB_CHANGES]
+        self.menu.setRightTabs(mainTabs, subTabs)
 
-    def _openMriSubmenu(self):
-        if not self.anatomy.loaded():
+    def _openSubmenu(self, name):
+        if name in ("MRI", "Structures shown") and not self.anatomy.loaded():
             print("[VR][menu] no anatomy loaded. Use Load anatomy in the module panel.")
             return
-        current = "Off" if self.anatomy.plane is None else self.anatomy.plane
-        self.menu.openSub(MENU_MRI_ROWS.index(current))
-        print("[VR][menu] MRI submenu opened")
+        highlight = 0
+        if name == "MRI":
+            highlight = MENU_MRI_ROWS.index("Off" if self.anatomy.plane is None else self.anatomy.plane)
+        if name == "Save fiber bundle":
+            self._saveStatus = None
+            self._saveName = self._nextSaveName()
+        self.menu.openSub(name, highlight)
+        self._updateMenuLabels()
+        print(f"[VR][menu] {name} submenu opened")
 
     def _menuStickLeft(self):
         if self.menu.subOpen:
+            name = self.menu.subName
             self.menu.closeSub()
-            print("[VR][menu] MRI plane list closed")
+            print(f"[VR][menu] {name} submenu closed")
             return
         self._toggleMenu()
 
     def _menuStickUpDown(self, step):
+        if self.menu.subName == "Structures shown" and self.anatomy.structureMode != "A few":
+            return
         self.menu.move(step)
-        if self.menu.subOpen:
+        if self.menu.subName == "MRI":
             row = MENU_MRI_ROWS[self.menu.sub.highlight]
             self.anatomy.setPlane(None if row == "Off" else row)
             self._showAnatomyChange()
             print(f"[VR][menu] MRI {row} shown: {self.anatomy.sliceLabel()}")
 
     def _menuStickRight(self):
-        if self.menu.subOpen:
+        if self.menu.subName == "MRI":
             self._toggleMenu()
+            return
+        if self.menu.subName == "Structures shown":
+            self._structuresRight(self.menu.sub.highlight)
+            return
+        if self.menu.subName == "Save fiber bundle":
+            self._saveRight(self.menu.sub.highlight)
             return
         row = MENU_MAIN_ROWS[self.menu.main.highlight]
         if row == "Passthrough":
             QTimer.singleShot(0, lambda: self._togglePassthrough("Menu"))
-            return
-        if row == "MRI":
-            self._openMriSubmenu()
-            return
-        if row == "Stopping":
+        elif row == "Stopping":
             QTimer.singleShot(0, self.stopHeadsetSession)
-            return
-        if not self.anatomy.loaded():
-            print("[VR][menu] no anatomy loaded. Use Load anatomy in the module panel.")
-            return
-        self.anatomy.setStructuresVisible(not self.anatomy.structuresVisible)
+        else:
+            self._openSubmenu(row)
+
+    def _structuresRight(self, row):
+        a = self.anatomy
+        if row == 0:
+            a.cycleStructureMode()
+            print(f"[VR][menu] Structures shown: {a.structureMode}, {len(a.shownLabels())} surfaces")
+        elif a.structureMode == "A few":
+            label, name, _ = a.structures[row - 1]
+            a.toggleStructure(label)
+            print(f"[VR][menu] {name} {'on' if label in a.shownLabels() else 'off'}")
         self._showAnatomyChange()
-        print(f"[VR][menu] Structures {'on' if self.anatomy.structuresVisible else 'off'}")
+
+    def _saveRight(self, row):
+        if row == 0 and len(self.saveFolders) > 1:
+            self._saveFolderIndex = (self._saveFolderIndex + 1) % len(self.saveFolders)
+            self._saveStatus = None
+            self._saveName = self._nextSaveName()
+            self._updateMenuLabels()
+            print(f"[VR][menu] save folder: {self._saveFolder()}")
+        elif row == 2:
+            QTimer.singleShot(0, self.saveFiberBundleToFile)
+
+    def _saveFolder(self):
+        if not self.saveFolders:
+            return None
+        return self.saveFolders[self._saveFolderIndex % len(self.saveFolders)]
+
+    def _saveBundleNode(self):
+        return self.fbn or slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLFiberBundleNode")
+
+    def _nextSaveName(self):
+        node = self._saveBundleNode()
+        if node is None:
+            return None
+        base = f"{node.GetName()}_cut_{datetime.now().strftime('%H%M')}"
+        folder = self._saveFolder()
+        name, copy = base, 1
+        while folder and os.path.exists(os.path.join(folder, name + SAVE_EXTENSION)):
+            copy += 1
+            name = f"{base}_{copy}"
+        return name
+
+    def saveFiberBundleToFile(self):
+        folder = self._saveFolder()
+        if folder is None:
+            print("[VR][save] no save folder. Set TRACTVR_SAVE_DIRS in .slicerrc.py.")
+            self._saveStatus = "No folder set"
+            self._updateMenuLabels()
+            return None
+        self.onSaveFiber()
+        node = self._saveBundleNode()
+        if node is None or node.GetPolyData() is None:
+            print("[VR][save] no fiber bundle to save.")
+            self._saveStatus = "No fiber bundle"
+            self._updateMenuLabels()
+            return None
+        os.makedirs(folder, exist_ok=True)
+        self._saveName = self._nextSaveName()
+        path = os.path.join(folder, self._saveName + SAVE_EXTENSION)
+        started = time.perf_counter()
+        writer = vtk.vtkPolyDataWriter()
+        writer.SetFileName(path)
+        writer.SetInputData(node.GetPolyData())
+        writer.SetFileTypeToBinary()
+        ok = writer.Write() == 1
+        if ok:
+            self._saveStatus = f"Saved {self._saveName}{SAVE_EXTENSION}"
+            print(f"[VR][save] {node.GetPolyData().GetNumberOfLines()} fibers saved to {path} "
+                  f"in {(time.perf_counter() - started) * 1000.0:.0f} ms")
+        else:
+            self._saveStatus = "Save failed, see log"
+            print(f"[VR][save] could not write {path}")
+        self._saveName = self._nextSaveName()
+        self._updateMenuLabels()
+        return path if ok else None
 
     def _menuTick(self):
         x, y = self._leftStickX, self._leftStickY
@@ -1983,7 +2103,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         a = self.anatomy
         return (f"{'passthrough' if self._passthroughMode() else 'room'}, "
                 f"MRI {a.plane.lower() if a.plane else 'off'}, "
-                f"structures {'on' if a.loaded() and a.structuresVisible else 'off'}")
+                f"structures {a.structureMode.lower() if a.loaded() else 'off'} ({len(a.shownLabels())})")
 
     def _isRotating(self):
         if self.menu.isOpen:

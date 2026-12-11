@@ -26,7 +26,7 @@ The rows are MRI, Passthrough, Structures shown, Save fiber bundle and Stopping.
 - At load the mode is A few, with left and right hippocampus and amygdala on (Q9).
 - The A few set is kept while the user cycles through None and All, and comes back with A few (Q10).
 - Every surface is built when the anatomy loads. It took 7.0 s for 43 labels at Slicer start, under the 10 s limit, so no surface is built later (Q11).
-- All costs frame rate with 36 surfaces at 50% opacity. The user accepts it. `[VR][perf]` lines measure it, and decimation is the fallback (Q11).
+- All costs frame rate with 43 surfaces at 50% opacity. The user accepts it. `[VR][perf]` lines measure it, and decimation is the fallback (Q11).
 
 ## Save fiber bundle
 

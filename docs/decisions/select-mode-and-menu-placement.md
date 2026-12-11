@@ -1,6 +1,6 @@
 date: 2026-12-11
 sources: grill of 2026-12-11 with the project owner, TractVRV1/TractVRV1.py (_onAButtonEvent, _onStickClick, _refreshCut, _placeMenu), TractVRV1/TractVRV1Lib/vr_menu.py (VRMenu.place)
-status: settled, not built
+status: built, headset check pending
 
 # Keep or delete selection with A, darker tracks, menu below the gaze
 

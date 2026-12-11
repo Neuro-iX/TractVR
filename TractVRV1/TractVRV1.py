@@ -1749,6 +1749,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         a = self.anatomy
         if row == 0:
             a.cycleStructureMode()
+            if a.structureMode == "Some":
+                shown = a.shownLabels()
+                order = self._structureOrder
+                self._structureOrder = [l for l in order if l in shown] + [l for l in order if l not in shown]
             print(f"[VR][menu] Structures shown: {a.structureMode}, {len(a.shownLabels())} surfaces")
         elif a.structureMode == "Some":
             label = self._structureOrder[row - 1]

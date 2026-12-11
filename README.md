@@ -90,6 +90,7 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Right **A** | Reconnect the headset when you release A. The session keeps running and the bundle keeps its edits. Holding A and X together moves the scene and does not reconnect. |
 | Right stick | Fly where you look: forward/back along your gaze, left/right level with the floor |
 | Right stick click | Passthrough only: bring the fiber bundle to the centre of your view, at the same distance |
+| Left stick click | With an MRI plane shown and the menu closed: turn the bundle about its centre so the slice stands vertical and faces you. The side closer to you stays toward you. Coronal and sagittal end superior up. Axial keeps up whichever of anterior and posterior was closer to up. Click again to see the other side. |
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
 | Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight. A grip press that rolls does not cycle the tool. |

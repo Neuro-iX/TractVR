@@ -1,6 +1,6 @@
 date: 2026-12-11
 sources: grill of 2026-12-11 with the project owner, TractVRV1/TractVRV1.py (_rotateBundle, _applyTurntableRotation)
-status: settled, not built
+status: built, headset check pending
 
 # Left stick click turns the MRI slice to face the viewer
 

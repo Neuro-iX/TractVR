@@ -23,7 +23,7 @@ A short press of A switches the cutting tool between red (delete what it touches
 
 ## Menu
 
-- The menu opens 45 cm ahead and about 35 degrees below the gaze, level with the floor. It no longer floats above the left controller (Q9).
+- The menu opens 45 cm ahead and about 35 degrees below the gaze, level with the floor. It no longer floats above the left controller (Q9). A later grill lifted it 10 cm, see fiber-thickness-and-none-list.md.
 - It stays fixed in the room while the viewer looks around. A head-locked panel was rejected as uncomfortable and impossible to look at directly (Q6).
 - Flying 25 cm or more from where the menu opened closes it (Q6, Q10). The owner cut it from 1 m after the first headset test.
 

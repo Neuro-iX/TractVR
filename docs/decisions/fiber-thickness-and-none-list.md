@@ -1,6 +1,6 @@
 date: 2026-12-11
 sources: grill of 2026-12-11 with the project owner, TractVRV1/TractVRV1Lib/vr_menu.py (MENU_MAIN_ROWS, _Tab), TractVRV1/TractVRV1Lib/anatomy.py (toggleStructure), FiberBundle1 line display node (line width 1 px, tubes off)
-status: settled, not built
+status: built, headset check pending
 
 # Fiber thickness row, structure list in None, menu 10 cm higher
 

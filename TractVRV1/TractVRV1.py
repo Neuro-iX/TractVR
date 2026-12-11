@@ -72,6 +72,9 @@ STEP_RESOLUTION = 128
 BUNDLE_CLEARANCE_M = 0.05
 MENU_STICK_PRESS = 0.6
 MENU_STICK_RELEASE = 0.3
+MENU_REPEAT_DELAY_S = 0.4
+MENU_REPEAT_EVERY_S = 0.1
+FILE_MODEL_SCAN_S = 10.0
 OUTSIDE_SHELL_RADIUS_M = 12.0
 OUTSIDE_SHELL_COLOR = (0.04, 0.04, 0.05)
 SLICE_STEP_MM = 1.0
@@ -978,6 +981,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._saveStatus = None
         self._sliceHeld = 0
         self._menuStickLatched = False
+        self._menuRepeat = None
+        self._fileModels = None
+        self._fileModelScanAt = 0.0
         self._sliceRepeatAt = None
 
         self.buttonPressCount = 0
@@ -1645,6 +1651,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._leftStickX = self._leftStickY = 0.0
         self.menu.main.setHighlight(0)
         self._menuStickLatched = False
+        self._menuRepeat = None
         self._sliceHeld = 0
         self._sliceRepeatAt = None
         self._updateMenuLabels()
@@ -1702,7 +1709,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 "Structures shown",
                 [f"   Mode: {a.structureMode}"] + [f"   {names[label]}" for label in order],
                 [MENU_TEXT] + [MENU_TEXT if label in shown else MENU_TEXT_OFF for label in order],
-                bandItem=0)
+                bandItem=0, pinned=1)
             subTabs = [modeColor] + [MENU_TAB_CHANGES if label in shown else MENU_TAB_OFF for label in order]
         elif self.menu.subName == "Save fiber bundle":
             folder = self._saveFolder()
@@ -1740,10 +1747,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         self._toggleMenu()
 
-    def _menuStickUpDown(self, step):
+    def _menuStickUpDown(self, step, wrap=True):
         if self.menu.subName == "Structures shown" and self.anatomy.structureMode != "Some":
             return
-        self.menu.move(step)
+        if not self.menu.move(step, wrap):
+            return
         if self.menu.subName == "MRI":
             row = MENU_MRI_ROWS[self.menu.sub.highlight]
             self.anatomy.setPlane(None if row == "Off" else row)
@@ -1851,17 +1859,42 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _menuTick(self):
         x, y = self._leftStickX, self._leftStickY
         push = max(abs(x), abs(y))
+        now = time.monotonic()
         if self._menuStickLatched:
             self._menuStickLatched = push > MENU_STICK_RELEASE
+            repeat = self._menuRepeat
+            if not self._menuStickLatched or repeat is None or abs(y) <= abs(x) or (y > 0) != (repeat[0] < 0):
+                self._menuRepeat = None
+            elif now >= repeat[1]:
+                self._menuRepeat = (repeat[0], now + MENU_REPEAT_EVERY_S)
+                self._menuStickUpDown(repeat[0], wrap=False)
         elif push >= MENU_STICK_PRESS:
             self._menuStickLatched = True
+            self._menuRepeat = None
             if abs(y) > abs(x):
-                self._menuStickUpDown(-1 if y > 0 else 1)
+                step = -1 if y > 0 else 1
+                self._menuRepeat = (step, now + MENU_REPEAT_DELAY_S)
+                self._menuStickUpDown(step)
             elif x > 0:
                 self._menuStickRight()
             else:
                 self._menuStickLeft()
         self._closeMenuAfterFlight()
+
+    def _logFileModels(self):
+        import qt
+        found = []
+        for root in [slicer.app] + list(qt.QApplication.topLevelWidgets()):
+            for model in root.findChildren(qt.QFileSystemModel):
+                chain, parent = [], model.parent()
+                while parent is not None and len(chain) < 4:
+                    chain.append(f"{parent.className()}:{parent.objectName}")
+                    parent = parent.parent()
+                found.append(f"{' < '.join(chain) or 'no parent'} at '{model.rootPath()}'")
+        found = sorted(set(found))
+        if found != self._fileModels:
+            self._fileModels = found
+            print(f"[VR][files] {len(found)} file-system models: {'; '.join(found) or 'none'}")
 
     def _viewerOrigin(self):
         renderWindow = self._frameRenderWindow
@@ -2220,6 +2253,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _onLeftControllerMoveEvent(self, caller=None, event=None):
         self._lastLeftPoseAt = time.monotonic()
         self.profiler.frame(f"{self._sceneLabel()}, {'stick turning bundle' if self._isRotating() else 'stick at rest'}")
+        if self._lastLeftPoseAt >= self._fileModelScanAt:
+            self._fileModelScanAt = self._lastLeftPoseAt + FILE_MODEL_SCAN_S
+            with self.profiler.timed("File model scan"):
+                self._logFileModels()
         if self.menu.isOpen:
             with self.profiler.timed("Menu open: stick and placement"):
                 self._menuTick()

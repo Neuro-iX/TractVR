@@ -17,6 +17,8 @@ MENU_TEXT = (1.0, 1.0, 1.0)
 MENU_TEXT_OFF = (0.6, 0.6, 0.6)
 MENU_BAND = (0.3, 0.3, 0.32)
 MENU_TITLE_TEXT = (1.0, 0.85, 0.3)
+MENU_DIVIDER = (0.6, 0.6, 0.62)
+MENU_DIVIDER_M = 0.0008
 MENU_HIGHLIGHT_INSET_M = 0.003
 MENU_TAB_WIDTH_M = 0.008
 MENU_TAB_INSET_RATIO = 0.2
@@ -161,21 +163,25 @@ class _Panel:
             width - 2 * MENU_HIGHLIGHT_INSET_M, MENU_ROW_M * 0.9, 0.001, (0.0, 0.0, 0.0005), MENU_HIGHLIGHT)
         self.band, self._bandSource = _box(
             width - 2 * MENU_HIGHLIGHT_INSET_M, MENU_ROW_M * 0.9, 0.0004, (0.0, 0.0, 0.0002), MENU_BAND)
+        self.divider, self._dividerSource = _box(
+            width - 2 * MENU_HIGHLIGHT_INSET_M, MENU_DIVIDER_M, 0.0002, (0.0, 0.0, 0.0012), MENU_DIVIDER)
         self.colors = []
         self.bandItem = None
+        self.pinned = 0
         self.title = _text((self._left, 0.0, 0.002), MENU_TITLE_TEXT)
         self.rows = [_text((self._left, 0.0, 0.002), MENU_TEXT) for _ in range(visibleRows)]
         barEdge = width / 2.0 - MENU_HIGHLIGHT_INSET_M
         self.leftTab = _Tab(-barEdge, 1.0, MENU_ROW_M * 0.9)
         self.rightTab = _Tab(barEdge, -1.0, MENU_ROW_M * 0.9)
-        self.actors = [self.background, self.band, self.highlightBar, self.title] + self.leftTab.actors + self.rightTab.actors + self.rows
+        self.actors = [self.background, self.band, self.highlightBar, self.divider, self.title] + self.leftTab.actors + self.rightTab.actors + self.rows
         for actor in self.actors:
             actor.SetUserMatrix(self.matrix)
 
     def _rowY(self, row):
         return self.height / 2.0 - (row + 0.5) * MENU_ROW_M
 
-    def setLabels(self, title, items, colors=None, bandItem=None):
+    def setLabels(self, title, items, colors=None, bandItem=None, pinned=0):
+        self.pinned = pinned
         self.items = list(items)
         self.colors = list(colors) if colors else [MENU_TEXT] * len(self.items)
         self.bandItem = bandItem
@@ -189,23 +195,30 @@ class _Panel:
     def setHighlight(self, row):
         self.highlight = row % self.rowCount if self.rowCount else 0
         shown = min(self.rowCount, self.visibleRows)
-        if self.highlight < self.first:
-            self.first = self.highlight
-        elif self.highlight >= self.first + shown:
-            self.first = self.highlight - shown + 1
-        self.first = max(0, min(self.first, self.rowCount - shown))
+        pinned = min(self.pinned, shown)
+        window = shown - pinned
+        if self.highlight >= pinned:
+            if self.highlight < self.first:
+                self.first = self.highlight
+            elif self.highlight >= self.first + window:
+                self.first = self.highlight - window + 1
+        self.first = max(pinned, min(self.first, self.rowCount - window))
+        slots = list(range(pinned)) + [self.first + k for k in range(window)]
         for i, actor in enumerate(self.rows):
-            item = self.first + i
             visible = i < shown
+            item = slots[i] if visible else 0
             actor.SetVisibility(visible)
             actor.SetInput(self.items[item] if visible else "")
             actor.GetTextProperty().SetColor(*(self.colors[item] if visible else MENU_TEXT))
             actor.SetPosition(self._left, self._rowY(i + 1), 0.002)
-        bandShown = self.bandItem is not None and self.first <= self.bandItem < self.first + shown
+        bandShown = self.bandItem is not None and self.bandItem in slots
         self.band.SetVisibility(bandShown)
         if bandShown:
-            self._bandSource.SetCenter(0.0, self._rowY(self.bandItem - self.first + 1), 0.0002)
-        y = self._rowY(self.highlight - self.first + 1)
+            self._bandSource.SetCenter(0.0, self._rowY(slots.index(self.bandItem) + 1), 0.0002)
+        self.divider.SetVisibility(pinned > 0)
+        if pinned:
+            self._dividerSource.SetCenter(0.0, self._rowY(pinned + 1) + MENU_ROW_M / 2.0, 0.0012)
+        y = self._rowY((slots.index(self.highlight) if self.highlight in slots else 0) + 1)
         self._highlightSource.SetCenter(0.0, y, 0.0005)
         self.leftTab.setY(y)
         self.rightTab.setY(y)
@@ -236,9 +249,13 @@ class VRMenu:
     def active(self):
         return self.sub if self.subOpen else self.main
 
-    def move(self, step):
-        self.active.setHighlight(self.active.highlight + step)
+    def move(self, step, wrap=True):
+        target = self.active.highlight + step
+        if not wrap and not 0 <= target < self.active.rowCount:
+            return False
+        self.active.setHighlight(target)
         self._updateTabs()
+        return True
 
     def setRightTabs(self, mainTabs, subTabs):
         self.mainRightTabs = dict(mainTabs)
@@ -274,7 +291,7 @@ class VRMenu:
                 for actor in self.subs[name].actors:
                     self.renderer.AddViewProp(actor)
             self.subName = name
-        self.sub.first = 0
+        self.sub.first = self.sub.pinned
         self.sub.setHighlight(highlight)
         self._updateTabs()
         self._layout()

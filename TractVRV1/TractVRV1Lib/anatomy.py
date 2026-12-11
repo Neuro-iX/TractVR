@@ -247,13 +247,16 @@ class AnatomyOverlay:
         self._updateSlice()
         return True
 
+    def sliceNumber(self, plane):
+        n = PLANE_AXES[plane][2]
+        count = int(round(self.dataUpper[n] - self.dataLower[n])) + 1
+        index = int(round(self.position[plane] - self.dataLower[n])) + 1
+        return f"{index}/{count}"
+
     def sliceLabel(self):
         if self.plane is None:
             return "No slice"
-        n = PLANE_AXES[self.plane][2]
-        count = int(round(self.dataUpper[n] - self.dataLower[n])) + 1
-        index = int(round(self.position[self.plane] - self.dataLower[n])) + 1
-        return f"{self.plane} {index}/{count}"
+        return f"{self.plane} {self.sliceNumber(self.plane)}"
 
     def _updateSlice(self):
         u, v, n = PLANE_AXES[self.plane]

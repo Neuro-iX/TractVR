@@ -4,7 +4,7 @@ import numpy as np
 import vtk
 from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 
-WALL_PLANES = ("Sagittal", "Coronal", "Axial")
+WALL_PLANES = ("Axial", "Coronal", "Sagittal")
 WALL_VIEW_AXES = {
     "Sagittal": ((1, -1), (2, 1), 0),
     "Coronal": ((0, -1), (2, 1), 1),
@@ -16,8 +16,10 @@ WALL_VIEW_CENTRE_HEIGHT_M = 1.5
 WALL_VIEW_OFFSET_M = 0.01
 WALL_FRAME_OFFSET_M = 0.005
 WALL_FRAME_M = 0.025
-WALL_FRAME_COLOR = (0.15, 0.35, 0.75)
-WALL_LINE_RGB = (80, 140, 255)
+WALL_PLANE_RGB = {"Axial": (243, 74, 51), "Coronal": (110, 176, 75), "Sagittal": (237, 213, 76)}
+WALL_NUMBER_M = 0.09
+WALL_NUMBER_FONT_PX = 48
+WALL_NUMBER_MARGIN_M = 0.03
 WALL_LINE_PX = 2
 WALL_STRUCTURE_OPACITY = 0.5
 
@@ -38,7 +40,7 @@ def _flatActor(source, color):
 
 
 class _View:
-    def __init__(self):
+    def __init__(self, plane):
         self.quad = vtk.vtkPlaneSource()
         self.frameQuad = vtk.vtkPlaneSource()
         self.texture = vtk.vtkTexture()
@@ -48,7 +50,18 @@ class _View:
         self.image = None
         self.actor = _flatActor(self.quad, (1.0, 1.0, 1.0))
         self.actor.SetTexture(self.texture)
-        self.frame = _flatActor(self.frameQuad, WALL_FRAME_COLOR)
+        color = tuple(c / 255.0 for c in WALL_PLANE_RGB[plane])
+        self.frame = _flatActor(self.frameQuad, color)
+        self.number = vtk.vtkTextActor3D()
+        prop = self.number.GetTextProperty()
+        prop.SetFontSize(WALL_NUMBER_FONT_PX)
+        prop.SetColor(*color)
+        prop.SetBold(True)
+        prop.SetJustificationToRight()
+        prop.SetVerticalJustificationToBottom()
+        self.number.SetScale(WALL_NUMBER_M / WALL_NUMBER_FONT_PX)
+        self.number.PickableOff()
+        self.number.SetVisibility(False)
         self.centre = (0.0, 0.0, 0.0)
         self.base = None
         self.baseKey = None
@@ -67,6 +80,7 @@ class _View:
             quad.SetPoint1(x + w + grow, y - h - grow, depth)
             quad.SetPoint2(x - w - grow, y + h + grow, depth)
             quad.Update()
+        self.number.SetPosition(x + w - WALL_NUMBER_MARGIN_M, y - h + WALL_NUMBER_MARGIN_M, z + WALL_FRAME_OFFSET_M)
 
     def show(self, rgb):
         height, width = rgb.shape[:2]
@@ -85,10 +99,10 @@ class _View:
 
 class WallSlices:
     def __init__(self):
-        self.views = {plane: _View() for plane in WALL_PLANES}
+        self.views = {plane: _View(plane) for plane in WALL_PLANES}
         self.actors = []
         for view in self.views.values():
-            self.actors += [view.frame, view.actor]
+            self.actors += [view.frame, view.actor, view.number]
 
     def place(self, wallZ, floorY):
         step = WALL_VIEW_SIZE_M + WALL_VIEW_GAP_M
@@ -112,6 +126,8 @@ class WallSlices:
                 self._markSlice(rgb, anatomy, plane, selected)
             view.show(rgb)
             view.actor.SetVisibility(True)
+            view.number.SetInput(anatomy.sliceNumber(plane))
+            view.number.SetVisibility(True)
             view.frame.SetVisibility(plane == selected)
 
     @staticmethod
@@ -179,9 +195,10 @@ class WallSlices:
         target = WALL_VIEW_AXES[selected][2]
         position = anatomy.position[selected]
         half = WALL_LINE_PX // 2
+        line = WALL_PLANE_RGB[selected]
         if target == h:
             column = int(round((position - origin[h]) * hSign))
-            rgb[:, max(0, column - half):min(width, column - half + WALL_LINE_PX)] = WALL_LINE_RGB
+            rgb[:, max(0, column - half):min(width, column - half + WALL_LINE_PX)] = line
         elif target == v:
             row = int(round((position - origin[v]) * vSign))
-            rgb[max(0, row - half):min(height, row - half + WALL_LINE_PX), :] = WALL_LINE_RGB
+            rgb[max(0, row - half):min(height, row - half + WALL_LINE_PX), :] = line

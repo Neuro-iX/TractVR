@@ -3,7 +3,7 @@ import math
 import vtk
 
 MENU_MAIN_ROWS = ("MRI", "Passthrough", "Structures shown", "Save fiber bundle", "Stopping")
-MENU_MRI_ROWS = ("Off", "Coronal", "Sagittal", "Axial")
+MENU_MRI_ROWS = ("Off", "Axial", "Coronal", "Sagittal")
 MENU_GAP_ABOVE_HAND_M = 0.08
 MENU_WIDTH_M = 0.19
 MENU_SUB_WIDTHS_M = {"MRI": 0.10, "Structures shown": 0.24, "Save fiber bundle": 0.27}

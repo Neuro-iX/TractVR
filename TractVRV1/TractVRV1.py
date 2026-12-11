@@ -26,7 +26,7 @@ from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 from TractVRV1Lib.anatomy import AnatomyOverlay
 from TractVRV1Lib.wall_slices import WallSlices
 from TractVRV1Lib.vr_menu import (MENU_MAIN_ROWS, MENU_MRI_ROWS, MENU_TAB_CHANGES, MENU_TAB_CLOSES, MENU_TAB_FEW,
-                                  MENU_TAB_OFF, MENU_TAB_OPENS, VRMenu)
+                                  MENU_TAB_OFF, MENU_TAB_OPENS, MENU_TEXT, MENU_TEXT_OFF, VRMenu)
 
 LEFT_CONTROLLER_NODE_NAME = "VirtualReality.LeftController"
 TOOL_MIN_SIZE_MM = 1
@@ -948,6 +948,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.anatomy = AnatomyOverlay()
         self.menu = VRMenu()
         self.saveFolders = []
+        self._structureOrder = []
         self._saveFolderIndex = 0
         self._saveName = None
         self._saveStatus = None
@@ -1645,10 +1646,15 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             subTabs = [MENU_TAB_CLOSES] * len(MENU_MRI_ROWS)
         elif self.menu.subName == "Structures shown":
             shown = a.shownLabels()
-            modeColor = {"None": MENU_TAB_OFF, "A few": MENU_TAB_FEW, "All": MENU_TAB_CHANGES}[a.structureMode]
-            self.menu.sub.setLabels("Structures shown", [f"   Mode: {a.structureMode}"] + [
-                f"   {name}: {'on' if label in shown else 'off'}" for label, name, _ in a.structures])
-            subTabs = [modeColor] + [MENU_TAB_CHANGES if label in shown else MENU_TAB_OFF for label, _, _ in a.structures]
+            modeColor = {"None": MENU_TAB_OFF, "Some": MENU_TAB_FEW, "All": MENU_TAB_CHANGES}[a.structureMode]
+            names = {label: name for label, name, _ in a.structures}
+            order = self._structureOrder
+            self.menu.sub.setLabels(
+                "Structures shown",
+                [f"   Mode: {a.structureMode}"] + [f"   {names[label]}" for label in order],
+                [MENU_TEXT] + [MENU_TEXT if label in shown else MENU_TEXT_OFF for label in order],
+                bandItem=0)
+            subTabs = [modeColor] + [MENU_TAB_CHANGES if label in shown else MENU_TAB_OFF for label in order]
         elif self.menu.subName == "Save fiber bundle":
             folder = self._saveFolder()
             self.menu.sub.setLabels("Save fiber bundle", [
@@ -1666,6 +1672,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         highlight = 0
         if name == "MRI":
             highlight = MENU_MRI_ROWS.index("Off" if self.anatomy.plane is None else self.anatomy.plane)
+        if name == "Structures shown":
+            shown = self.anatomy.shownLabels()
+            labels = [label for label, _, _ in self.anatomy.structures]
+            self._structureOrder = [l for l in labels if l in shown] + [l for l in labels if l not in shown]
         if name == "Save fiber bundle":
             self._saveStatus = None
             self._saveName = self._nextSaveName()
@@ -1682,7 +1692,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._toggleMenu()
 
     def _menuStickUpDown(self, step):
-        if self.menu.subName == "Structures shown" and self.anatomy.structureMode != "A few":
+        if self.menu.subName == "Structures shown" and self.anatomy.structureMode != "Some":
             return
         self.menu.move(step)
         if self.menu.subName == "MRI":
@@ -1714,8 +1724,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if row == 0:
             a.cycleStructureMode()
             print(f"[VR][menu] Structures shown: {a.structureMode}, {len(a.shownLabels())} surfaces")
-        elif a.structureMode == "A few":
-            label, name, _ = a.structures[row - 1]
+        elif a.structureMode == "Some":
+            label = self._structureOrder[row - 1]
+            name = next(n for l, n, _ in a.structures if l == label)
             a.toggleStructure(label)
             print(f"[VR][menu] {name} {'on' if label in a.shownLabels() else 'off'}")
         self._showAnatomyChange()

@@ -15,6 +15,8 @@ MENU_TEXT_FONT_PX = 48
 MENU_BACKGROUND = (0.12, 0.12, 0.14)
 MENU_HIGHLIGHT = (0.15, 0.35, 0.75)
 MENU_TEXT = (1.0, 1.0, 1.0)
+MENU_TEXT_OFF = (0.6, 0.6, 0.6)
+MENU_BAND = (0.3, 0.3, 0.32)
 MENU_TITLE_TEXT = (1.0, 0.85, 0.3)
 MENU_HIGHLIGHT_INSET_M = 0.003
 MENU_TAB_WIDTH_M = 0.008
@@ -158,20 +160,26 @@ class _Panel:
             width, MENU_ROW_M, 0.004, (0.0, 0.0, -0.002), MENU_BACKGROUND)
         self.highlightBar, self._highlightSource = _box(
             width - 2 * MENU_HIGHLIGHT_INSET_M, MENU_ROW_M * 0.9, 0.001, (0.0, 0.0, 0.0005), MENU_HIGHLIGHT)
+        self.band, self._bandSource = _box(
+            width - 2 * MENU_HIGHLIGHT_INSET_M, MENU_ROW_M * 0.9, 0.0004, (0.0, 0.0, 0.0002), MENU_BAND)
+        self.colors = []
+        self.bandItem = None
         self.title = _text((self._left, 0.0, 0.002), MENU_TITLE_TEXT)
         self.rows = [_text((self._left, 0.0, 0.002), MENU_TEXT) for _ in range(visibleRows)]
         barEdge = width / 2.0 - MENU_HIGHLIGHT_INSET_M
         self.leftTab = _Tab(-barEdge, 1.0, MENU_ROW_M * 0.9)
         self.rightTab = _Tab(barEdge, -1.0, MENU_ROW_M * 0.9)
-        self.actors = [self.background, self.highlightBar, self.title] + self.leftTab.actors + self.rightTab.actors + self.rows
+        self.actors = [self.background, self.band, self.highlightBar, self.title] + self.leftTab.actors + self.rightTab.actors + self.rows
         for actor in self.actors:
             actor.SetUserMatrix(self.matrix)
 
     def _rowY(self, row):
         return self.height / 2.0 - (row + 0.5) * MENU_ROW_M
 
-    def setLabels(self, title, items):
+    def setLabels(self, title, items, colors=None, bandItem=None):
         self.items = list(items)
+        self.colors = list(colors) if colors else [MENU_TEXT] * len(self.items)
+        self.bandItem = bandItem
         self.rowCount = len(self.items)
         self.height = (min(self.rowCount, self.visibleRows) + 1) * MENU_ROW_M
         self._backgroundSource.SetYLength(self.height)
@@ -192,7 +200,12 @@ class _Panel:
             visible = i < shown
             actor.SetVisibility(visible)
             actor.SetInput(self.items[item] if visible else "")
+            actor.GetTextProperty().SetColor(*(self.colors[item] if visible else MENU_TEXT))
             actor.SetPosition(self._left, self._rowY(i + 1), 0.002)
+        bandShown = self.bandItem is not None and self.first <= self.bandItem < self.first + shown
+        self.band.SetVisibility(bandShown)
+        if bandShown:
+            self._bandSource.SetCenter(0.0, self._rowY(self.bandItem - self.first + 1), 0.0002)
         y = self._rowY(self.highlight - self.first + 1)
         self._highlightSource.SetCenter(0.0, y, 0.0005)
         self.leftTab.setY(y)
@@ -210,7 +223,7 @@ class VRMenu:
         self.mainRightTabs = {}
         self.subRightTabs = []
         self.main.setLabels("", MENU_MAIN_ROWS)
-        self.subs["MRI"].setLabels("", MENU_MRI_ROWS)
+        self.subs["MRI"].setLabels("MRI plane", ["   " + name for name in MENU_MRI_ROWS])
 
     @property
     def subOpen(self):

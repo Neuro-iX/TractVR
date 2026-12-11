@@ -9,7 +9,7 @@ import slicer
 T1_FILE = os.path.join("mri", "T1.mgz")
 ASEG_FILE = os.path.join("mri", "aseg.mgz")
 DEFAULT_FEW_LABELS = (17, 53, 18, 54)
-STRUCTURE_MODES = ("None", "A few", "All")
+STRUCTURE_MODES = ("None", "Some", "All")
 ASEG_LABELS = {
     2: ("Left-Cerebral-White-Matter", (245, 245, 245)),
     3: ("Left-Cerebral-Cortex", (205, 62, 78)),
@@ -87,7 +87,7 @@ class AnatomyOverlay:
         self.plane = None
         self.position = {}
         self.structures = []
-        self.structureMode = "A few"
+        self.structureMode = "Some"
         self.fewLabels = set(DEFAULT_FEW_LABELS)
         self.lower = self.upper = None
         self.dataLower = self.dataUpper = None
@@ -280,7 +280,7 @@ class AnatomyOverlay:
     def shownLabels(self):
         if self.structureMode == "All":
             return {label for label, _, _ in self.structures}
-        if self.structureMode == "A few":
+        if self.structureMode == "Some":
             return {label for label, _, _ in self.structures if label in self.fewLabels}
         return set()
 

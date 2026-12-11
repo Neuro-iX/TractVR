@@ -2511,18 +2511,18 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _ensureFadeNode(self):
         if self._fadeNode is not None and slicer.mrmlScene.IsNodePresent(self._fadeNode):
-            self._fadeExtract.SetInputConnection(self.fbn.GetMeshConnection())
+            self._fadeNode.SetMeshConnection(self.fbn.GetMeshConnection())
             self._syncFadeMatrix()
             return
         line = self.fbn.GetLineDisplayNode()
-        self._fadeExtract = vtk.vtkExtractPolyDataGeometry()
-        self._fadeExtract.SetImplicitFunction(self.implicitBool)
-        self._fadeExtract.SetInputConnection(self.fbn.GetMeshConnection())
         node = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLFiberBundleNode", "TractVR faded fibers")
         node.SetHideFromEditors(True)
         node.SetSaveWithScene(False)
         node.SetSelectable(0)
-        node.SetMeshConnection(self._fadeExtract.GetOutputPort())
+        node.SetMeshConnection(self.fbn.GetMeshConnection())
+        node.SetSelectWithMarkups(True)
+        self._fadeExtract = node.GetExtractFromROI()
+        self._fadeExtract.SetImplicitFunction(self.implicitBool)
         node.CreateDefaultDisplayNodes()
         for i in range(node.GetNumberOfDisplayNodes()):
             node.GetNthDisplayNode(i).SetVisibility(False)

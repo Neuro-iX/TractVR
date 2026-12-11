@@ -1748,7 +1748,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._toggleMenu()
 
     def _menuStickUpDown(self, step, wrap=True):
-        if self.menu.subName == "Structures shown" and self.anatomy.structureMode != "Some":
+        if self.menu.subName == "Structures shown" and self.anatomy.structureMode == "None":
             return
         if not self.menu.move(step, wrap):
             return
@@ -1785,7 +1785,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 order = self._structureOrder
                 self._structureOrder = [l for l in order if l in shown] + [l for l in order if l not in shown]
             print(f"[VR][menu] Structures shown: {a.structureMode}, {len(a.shownLabels())} surfaces")
-        elif a.structureMode == "Some":
+        elif a.structureMode != "None":
             label = self._structureOrder[row - 1]
             name = next(n for l, n, _ in a.structures if l == label)
             a.toggleStructure(label)

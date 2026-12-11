@@ -4,7 +4,7 @@ status: built on feat/structures-save-menu, headset test pending
 
 # Structures list, fiber bundle save and larger wall views
 
-The menu gets a per-structure list with a None, A few, All switch and a save row with preset folders and generated names. It rejects one global Structures on/off row and a VR keyboard for the file name.
+The menu gets a per-structure list with a None, Some, All switch and a save row with preset folders and generated names. It rejects one global Structures on/off row and a VR keyboard for the file name.
 
 ## Wall views
 
@@ -19,12 +19,13 @@ The rows are MRI, Passthrough, Structures shown, Save fiber bundle and Stopping.
 ## Structures shown
 
 - The list opens to the right of the menu, like the MRI plane list. The stick pushed left goes back to the main menu.
-- Its top row is a mode switch. The stick pushed right cycles None, A few and All, shown by a red, orange or green tab (Q3).
-- Only in A few can the highlight go down into the list. There, the stick pushed right switches one structure on or off.
+- Its top row is a mode switch. The stick pushed right cycles None, Some and All, shown by a red, orange or green tab (Q3).
+- Only in Some can the highlight go down into the list. There, the stick pushed right switches one structure on or off.
+- The Mode row has a dark grey background. Structures that are off show in light grey. The list opens with the structures that are on first and the rest in their aseg order. The order holds while the list stays open and is rebuilt when it reopens.
 - The list holds every aseg label with voxels, 43 for subject 101107. The grill counted 36 from `aseg.stats`, which leaves out cerebral white matter and cortex. Left and right are separate rows, and the left row sits directly above its right row (Q4).
 - The list shows a window of about 12 rows that scrolls with the highlight. The panel is wide enough for the longest FreeSurfer name (Q8).
-- At load the mode is A few, with left and right hippocampus and amygdala on (Q9).
-- The A few set is kept while the user cycles through None and All, and comes back with A few (Q10).
+- At load the mode is Some, with left and right hippocampus and amygdala on (Q9).
+- The Some set is kept while the user cycles through None and All, and comes back with Some (Q10).
 - Every surface is built when the anatomy loads. It took 7.0 s for 43 labels at Slicer start, under the 10 s limit, so no surface is built later (Q11).
 - All costs frame rate with 43 surfaces at 50% opacity. The user accepts it. `[VR][perf]` lines measure it, and decimation is the fallback (Q11).
 

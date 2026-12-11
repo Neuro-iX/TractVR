@@ -49,11 +49,12 @@ This module is intended for trained professionals using tractography tools in a 
 11. To start over, or to load a new version of TractVR, click **Restart Slicer** below **End**. If a session is running, Slicer asks first, because the session's results are saved only by **End**.
 
 ### Open a bundle and the cube at every start
-Slicer runs `%USERPROFILE%\.slicerrc.py` each time it starts. Save this in that file, with the path of your bundle and of a FreeSurfer subject folder. Slicer then loads the bundle and the anatomy, opens TractVRV1 and creates the cube, so usage starts at step 5. Leave `TRACTVR_FREESURFER_DIR` empty to skip the anatomy.
+Slicer runs `%USERPROFILE%\.slicerrc.py` each time it starts. Save this in that file, with the path of your bundle, of a FreeSurfer subject folder and of the folders the VR menu saves bundles to. Slicer then loads the bundle and the anatomy, opens TractVRV1 and creates the cube, so usage starts at step 5. Leave `TRACTVR_FREESURFER_DIR` empty to skip the anatomy.
 
 ```python
 TRACTVR_FIBER_BUNDLE = r"C:\path\to\FiberBundle.vtk"
 TRACTVR_FREESURFER_DIR = r"C:\path\to\subject_freesurfer"
+TRACTVR_SAVE_DIRS = [r"C:\path\to\saves_1", r"C:\path\to\saves_2"]
 
 
 def _openTractVR():
@@ -64,6 +65,8 @@ def _openTractVR():
     slicer.util.loadFiberBundle(TRACTVR_FIBER_BUNDLE)
     slicer.util.selectModule("TractVRV1")
     widget = slicer.util.getModuleWidget("TractVRV1")
+    if hasattr(widget.logic, "setSaveFolders"):
+        widget.logic.setSaveFolders(TRACTVR_SAVE_DIRS)
     if TRACTVR_FREESURFER_DIR and hasattr(widget.logic, "loadAnatomy"):
         widget.logic.loadAnatomy(TRACTVR_FREESURFER_DIR)
     widget.ui.cubeButton.click()
@@ -90,21 +93,28 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
 | Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight. A grip press that rolls does not cycle the tool. |
-| Left menu button (three bars) | Open or close the panel titled Menu, 8 cm above the left controller. Its rows are MRI, Structures, Passthrough and Stopping. The MRI row shows the plane and slice number, such as Coronal 109/218. Two small rounded tabs with a white outline sit inside the blue highlight bar, pointing toward its centre. Each shows what the left stick does that way. The left tab, in the panel colour, closes the menu. The right tab is yellow, like the Menu title, on MRI, where it opens the plane list. On Structures and Passthrough it is green when the setting is on and red when it is off. On Stopping it is red. In the plane list, a blue tab on the left rolls the list back, and a tab in the panel colour on the right closes the menu. |
+| Left menu button (three bars) | Open or close the panel titled Menu, 8 cm above the left controller. Its rows are MRI, Passthrough, Structures shown, Save fiber bundle and Stopping. The MRI row shows the plane and slice number, such as Coronal 109/218. Two small rounded tabs with a white outline sit inside the blue highlight bar, pointing toward its centre. Each shows what the left stick does that way. The left tab, in the panel colour, closes the menu. The right tab is yellow, like the Menu title, on the rows that open a list: MRI, Structures shown and Save fiber bundle. On Passthrough it is green when passthrough is on and red when it is off. On Stopping it is red. In every list, a blue tab on the left rolls the list back. In the plane list, a tab in the panel colour on the right closes the menu. |
 | Left thumbstick forward/back, menu open | Move the highlight up or down the menu |
 | Left thumbstick right, menu open on MRI | Unroll the MRI plane list to the right of the menu: Off, Coronal, Sagittal, Axial. The highlight starts on the current plane. |
 | Left thumbstick forward/back, MRI plane list open | Show the highlighted plane at once, or hide the slice on Off |
 | Left thumbstick left, MRI plane list open | Roll the list back |
 | Left thumbstick left, menu open, no list | Close the menu |
 | Left thumbstick right, MRI plane list open | Close the list and the menu |
-| Left thumbstick right, menu open on Structures | Turn the hippocampus and amygdala on or off |
+| Left thumbstick right, menu open on Structures shown | Unroll the structure list: a Mode row, then every label of `aseg.mgz`, each left structure directly above its right one. The list shows 12 rows and scrolls with the highlight. |
+| Left thumbstick right, structure list on Mode | Cycle None, A few and All. The tab is red for None, orange for A few and green for All. |
+| Left thumbstick forward/back, structure list in A few | Move through the structures. In None and All the highlight stays on Mode. |
+| Left thumbstick right, structure list on a structure | Turn that structure on or off. The tab is green when it is on. TractVR keeps the A few set while you cycle through None and All. |
+| Left thumbstick right, menu open on Save fiber bundle | Unroll the save list: Folder, Name and Save |
+| Left thumbstick right, save list on Folder | Cycle the folders of `TRACTVR_SAVE_DIRS` |
+| Left thumbstick right, save list on Save | Apply the cut of the active tool, as B does, and write the bundle as a `.vtk` file named after the bundle and the time, such as `FiberBundle1_cut_1530.vtk`. A second save in the same minute adds `_2`. Save creates a missing folder. The row then shows the saved file name. |
+| Left thumbstick left, structure or save list open | Roll the list back |
 | Left thumbstick right, menu open on Passthrough | Switch passthrough on or off. Off shows the virtual room. The headset stays connected. |
 | Left thumbstick right, menu open on Stopping | Close Slicer in the headset and return it to its home. Slicer keeps running on the PC, and the session keeps counting until **End**. **Start VR** reopens the headset. |
 
 While the menu is open, the left stick drives the menu only and the bundle does not turn. The triggers, the grip and X and Y keep working.
 
 ### Anatomy
-Click **Load anatomy** and pick a FreeSurfer subject folder. TractVR loads `mri/T1.mgz` and builds the left and right hippocampus and amygdala from `mri/aseg.mgz`, at 50% opacity in FreeSurfer colours. The slice and the structures move and turn with the fiber bundle. The cube and the sphere never cut them. This is a prototype: TractVR centres the anatomy on the bundle instead of registering it, so the overlay is only anatomically right once the bundle and the MRI come from the same subject in the same space. [docs/decisions/anatomy-menu.md](docs/decisions/anatomy-menu.md) records the design.
+Click **Load anatomy** and pick a FreeSurfer subject folder. TractVR loads `mri/T1.mgz` and builds a surface for every label of `mri/aseg.mgz`, at 50% opacity in FreeSurfer colours. That takes about 7 s for 43 labels. The left and right hippocampus and amygdala show at first, and the Structures shown list of the VR menu picks the others. The slice and the structures move and turn with the fiber bundle. The cube and the sphere never cut them. This is a prototype: TractVR centres the anatomy on the bundle instead of registering it, so the overlay is only anatomically right once the bundle and the MRI come from the same subject in the same space. [docs/decisions/anatomy-menu.md](docs/decisions/anatomy-menu.md) records the design.
 
 ### Session log
 Clicking **End** appends one row to `Resources/Logs/tractvrV1_log.csv`. The row holds the task duration, the number of updates and cube moves (sphere moves are not counted), the remaining fiber count, the controller button counts, and the distance and rotation of the headset.
@@ -118,7 +128,7 @@ With passthrough off, TractVR places you in a 6 m virtual room with a floor grid
 
 On the first headset pose after **Start VR**, the room appears centred on you and facing where you look. Three round steps stand on the floor 60 cm in front of you. The bottom step is 1.2 m wide, the middle step 90 cm and the top step 60 cm, each 4 cm thick. The steps use the wood of the floor, and each has a dark brown border 2.4 cm wide that covers its whole side. The fiber bundle floats above them, its lowest point 5 cm above a level 60 cm below your eyes. The left stick turns the bundle in place, and the room and the steps do not move. The right stick flies you through the room, and the bundle stays above the steps. To move the steps, stand where you want to work and click **Start VR** again. In passthrough mode there is no room or steps. The bundle comes in front of you on the first headset pose, and a right stick click recentres it again. In room mode, a dark shell 12 m around your head hides the real room when you fly out of the virtual one. The Passthrough row of the menu switches between the two modes.
 
-Once the anatomy is loaded, the front wall of the room shows three fixed MRI views side by side, each 1 m square and centred 1.5 m above the floor: sagittal, coronal and axial. Each view shows its plane's current slice, with the hippocampus and amygdala blended in at 50% when Structures is on. The views do not turn with the bundle. The plane picked in the menu gets a blue frame, and a blue line on the two other views marks where its slice cuts them. Moving the slice with the triggers updates the wall at once. Passthrough mode has no wall views. When the headset stops receiving images for 5 s after a working session, for example because you took it off, TractVR reconnects it once on its own. The headset stays connected and the session counters keep running.
+Once the anatomy is loaded, the front wall of the room shows three fixed MRI views side by side, each 1.85 m square with 10 cm gaps and centred 1.5 m above the floor: sagittal, coronal and axial. Each view shows its plane's current slice, with the structures shown blended in at 50%. The views do not turn with the bundle. The plane picked in the menu gets a blue frame, and a blue line on the two other views marks where its slice cuts them. Moving the slice with the triggers updates the wall at once. Passthrough mode has no wall views. When the headset stops receiving images for 5 s after a working session, for example because you took it off, TractVR reconnects it once on its own. The headset stays connected and the session counters keep running.
 
 The walls wear the Tiles 0099 marble texture and the floor wears the Wood 0057 hexagon texture, both from [TextureCan](https://www.texturecan.com) under CC0. The wall pattern repeats every 2 m and the floor pattern every metre. The wall copy is a 256-pixel version with softer edges and lower contrast. A fine, high-contrast pattern shimmers in the headset when Slicer misses a frame and the Quest fills the gap with a shifted old image. Walking out of the room hides the wall nearest to you, so you can look back in. To change a texture, put its colour JPEG in `TractVRV1/Resources/Textures` and set `WALL_TEXTURE_FILE` or `FLOOR_TEXTURE_FILE` in `TractVRV1.py`.
 

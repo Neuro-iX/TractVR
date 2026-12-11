@@ -1,6 +1,6 @@
 date: 2026-12-10
 sources: grill of 2026-12-10, answers Q1 to Q16
-status: built on feat/anatomy-menu, headset test pending
+status: merged. The menu rows and the structures were replaced by structures-and-save-menu.md
 
 # Anatomy menu: T1 slice and limbic structures in VR
 

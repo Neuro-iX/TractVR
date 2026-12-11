@@ -1,6 +1,6 @@
 date: 2026-12-11
 sources: grill of 2026-12-10 and 2026-12-11, answers Q1 to Q16
-status: settled, not built
+status: built on feat/structures-save-menu, headset test pending
 
 # Structures list, fiber bundle save and larger wall views
 
@@ -21,11 +21,11 @@ The rows are MRI, Passthrough, Structures shown, Save fiber bundle and Stopping.
 - The list opens to the right of the menu, like the MRI plane list. The stick pushed left goes back to the main menu.
 - Its top row is a mode switch. The stick pushed right cycles None, A few and All, shown by a red, orange or green tab (Q3).
 - Only in A few can the highlight go down into the list. There, the stick pushed right switches one structure on or off.
-- The list holds every aseg label with voxels, 36 for subject 101107. Left and right are separate rows, and the left row sits directly above its right row (Q4).
+- The list holds every aseg label with voxels, 43 for subject 101107. The grill counted 36 from `aseg.stats`, which leaves out cerebral white matter and cortex. Left and right are separate rows, and the left row sits directly above its right row (Q4).
 - The list shows a window of about 12 rows that scrolls with the highlight. The panel is wide enough for the longest FreeSurfer name (Q8).
 - At load the mode is A few, with left and right hippocampus and amygdala on (Q9).
 - The A few set is kept while the user cycles through None and All, and comes back with A few (Q10).
-- Every surface is built when the anatomy loads. If that takes longer than about 10 s, surfaces are built the first time each is switched on instead (Q11).
+- Every surface is built when the anatomy loads. It took 7.0 s for 43 labels at Slicer start, under the 10 s limit, so no surface is built later (Q11).
 - All costs frame rate with 36 surfaces at 50% opacity. The user accepts it. `[VR][perf]` lines measure it, and decimation is the fallback (Q11).
 
 ## Save fiber bundle
@@ -37,6 +37,11 @@ The rows are MRI, Passthrough, Structures shown, Save fiber bundle and Stopping.
 - Save works before any cut and writes the bundle as loaded (Q14).
 - The folders come from a `TRACTVR_SAVE_DIRS` list in `.slicerrc.py`. For testing it holds `C:\Users\bverreman\Documents\test_save_location_1` and `C:\Users\bverreman\Documents\test_save_location_2`. No desktop folder picker or prefix field is built (Q13, Q15).
 - Save creates a missing folder (Q16, taken on the recommendation).
+
+## Built
+
+- Slicer 5.12.3 ships no FreeSurfer colour table, so `anatomy.py` holds the standard aseg names and colours. An unknown label shows as `Label N` in grey.
+- Save writes the bundle node's polydata in its own space, the space of the loaded file, as binary legacy `.vtk`.
 
 ## Deferred
 

@@ -53,6 +53,9 @@ FIBER_FADE = 0.5
 A_HOLD_RECONNECT_S = 2.0
 MENU_AHEAD_M = 0.45
 MENU_BELOW_GAZE_DEG = 35.0
+MENU_LIFT_M = 0.10
+FIBER_WIDTH_PX = 1.0
+FIBER_WIDTH_STEPS = 4
 MENU_CLOSE_FLIGHT_M = 0.25
 TOOL_OPACITY = 0.3
 CUBE_MOVE_COUNT_MIN_MM = 0.5
@@ -982,6 +985,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._sliceHeld = 0
         self._menuStickLatched = False
         self._menuRepeat = None
+        self._fiberWidthStep = 1
         self._fileModels = None
         self._fileModelScanAt = 0.0
         self._sliceRepeatAt = None
@@ -1596,6 +1600,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         pressed = self._isButtonPress("x", calldata)
         if pressed and self._aButtonDown:
             self._aChord = True
+        elif pressed and self._onThicknessRow():
+            self._stepFiberWidth(-1)
         elif pressed:
             with self.profiler.timed("X/Y: resize tool"):
                 self._resizeActiveTool(-TOOL_SIZE_STEP_MM)
@@ -1603,9 +1609,31 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onGrowToolEvent(self, caller, event, calldata):
         pressed = self._isButtonPress("y", calldata)
-        if pressed:
+        if pressed and self._onThicknessRow():
+            self._stepFiberWidth(1)
+        elif pressed:
             with self.profiler.timed("X/Y: resize tool"):
                 self._resizeActiveTool(TOOL_SIZE_STEP_MM)
+
+    def _onThicknessRow(self):
+        return (self.menu.isOpen and not self.menu.subOpen
+                and MENU_MAIN_ROWS[self.menu.main.highlight] == "Fiber thickness")
+
+    def _fiberWidth(self):
+        return FIBER_WIDTH_PX * self._fiberWidthStep
+
+    def _stepFiberWidth(self, step):
+        self._fiberWidthStep = (self._fiberWidthStep - 1 + step) % FIBER_WIDTH_STEPS + 1
+        self._applyFiberWidth()
+        self._updateMenuLabels()
+        print(f"[VR][menu] Fiber thickness: {self._fiberWidth():g} px")
+
+    def _applyFiberWidth(self):
+        width = self._fiberWidth()
+        if self.fbn is not None and self.fbn.GetLineDisplayNode() is not None:
+            self.fbn.GetLineDisplayNode().SetLineWidth(width)
+        for actor in self._fadeActors.values():
+            actor.GetProperty().SetLineWidth(width)
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onLeftTriggerEvent(self, caller, event, calldata):
@@ -1688,6 +1716,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             f"   Passthrough: {'on' if passthrough else 'off'}",
             f"   Structures shown: {structures}",
             "   Save fiber bundle",
+            f"   Fiber thickness: {self._fiberWidth():g} px",
             "   Stopping: off",
         ])
         mainTabs = {
@@ -1695,6 +1724,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Passthrough": MENU_TAB_CHANGES if passthrough else MENU_TAB_OFF,
             "Structures shown": MENU_TAB_OPENS,
             "Save fiber bundle": MENU_TAB_OPENS,
+            "Fiber thickness": "X/Y",
             "Stopping": MENU_TAB_OFF,
         }
         subTabs = []
@@ -1748,8 +1778,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._toggleMenu()
 
     def _menuStickUpDown(self, step, wrap=True):
-        if self.menu.subName == "Structures shown" and self.anatomy.structureMode == "None":
-            return
         if not self.menu.move(step, wrap):
             return
         if self.menu.subName == "MRI":
@@ -1773,6 +1801,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             QTimer.singleShot(0, lambda: self._togglePassthrough("Menu"))
         elif row == "Stopping":
             QTimer.singleShot(0, self.stopHeadsetSession)
+        elif row == "Fiber thickness":
+            return
         else:
             self._openSubmenu(row)
 
@@ -1785,10 +1815,14 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 order = self._structureOrder
                 self._structureOrder = [l for l in order if l in shown] + [l for l in order if l not in shown]
             print(f"[VR][menu] Structures shown: {a.structureMode}, {len(a.shownLabels())} surfaces")
-        elif a.structureMode != "None":
+        else:
             label = self._structureOrder[row - 1]
             name = next(n for l, n, _ in a.structures if l == label)
+            fromNone = a.structureMode == "None"
             a.toggleStructure(label)
+            if fromNone:
+                self._structureOrder = [label] + [l for l in self._structureOrder if l != label]
+                self.menu.sub.setHighlight(1)
             print(f"[VR][menu] {name} {'on' if label in a.shownLabels() else 'off'}")
         self._showAnatomyChange()
 
@@ -1947,8 +1981,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         headUp = _normalize([head.GetElement(r, 1) for r in range(3)])
         angle = math.radians(MENU_BELOW_GAZE_DEG)
         down = _normalize([look[r] * math.cos(angle) - headUp[r] * math.sin(angle) for r in range(3)])
-        centre = [headPos[r] + down[r] * MENU_AHEAD_M * worldPerMeter for r in range(3)]
-        self.menu.place(centre, headPos, _normalize(renderWindow.GetPhysicalViewUp()), worldPerMeter)
+        up = _normalize(renderWindow.GetPhysicalViewUp())
+        centre = [headPos[r] + (down[r] * MENU_AHEAD_M + up[r] * MENU_LIFT_M) * worldPerMeter for r in range(3)]
+        self.menu.place(centre, headPos, up, worldPerMeter)
 
     def _runningXRBackend(self, vr, viewNode):
         viewWidget = vr.viewWidget()
@@ -2463,6 +2498,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.efr is not None and self.fbn is fiberBundle:
             return
         self.fbn = fiberBundle
+        self._applyFiberWidth()
         self.implicitBool = vtk.vtkImplicitBoolean()
         self.implicitBool.SetOperationTypeToUnion()
         self.implicitBool.SetTransform(self._cutBundleTransform)
@@ -2521,6 +2557,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         actor.SetMapper(mapper)
         actor.PickableOff()
         actor.SetUserMatrix(self._fadeMatrix)
+        actor.GetProperty().SetLineWidth(self._fiberWidth())
         actor.SetVisibility(self.activeTool is not None)
         renderer.AddViewProp(actor)
         self._fadeActors[renderer] = actor

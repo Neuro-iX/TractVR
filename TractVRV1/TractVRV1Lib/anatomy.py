@@ -295,6 +295,9 @@ class AnatomyOverlay:
         if self.structureMode == "All":
             self.structureMode = "Some"
             self.fewLabels = {l for l, _, _ in self.structures if l != label}
+        elif self.structureMode == "None":
+            self.structureMode = "Some"
+            self.fewLabels = {label}
         elif label in self.fewLabels:
             self.fewLabels.discard(label)
         else:

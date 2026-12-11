@@ -2,7 +2,8 @@ import math
 
 import vtk
 
-MENU_MAIN_ROWS = ("MRI", "Passthrough", "Structures shown", "Save fiber bundle", "Stopping")
+MENU_MAIN_ROWS = ("MRI", "Passthrough", "Structures shown", "Save fiber bundle", "Fiber thickness", "Stopping")
+MENU_RIGHT_TEXT_M = 0.024
 MENU_MRI_ROWS = ("Off", "Axial", "Coronal", "Sagittal")
 MENU_WIDTH_M = 0.19
 MENU_SUB_WIDTHS_M = {"MRI": 0.10, "Structures shown": 0.24, "Save fiber bundle": 0.27}
@@ -173,7 +174,10 @@ class _Panel:
         barEdge = width / 2.0 - MENU_HIGHLIGHT_INSET_M
         self.leftTab = _Tab(-barEdge, 1.0, MENU_ROW_M * 0.9)
         self.rightTab = _Tab(barEdge, -1.0, MENU_ROW_M * 0.9)
-        self.actors = [self.background, self.band, self.highlightBar, self.divider, self.title] + self.leftTab.actors + self.rightTab.actors + self.rows
+        self.rightText = _text((barEdge - MENU_RIGHT_TEXT_M, 0.0, 0.002), MENU_TEXT)
+        self.rightText.SetVisibility(False)
+        self.actors = ([self.background, self.band, self.highlightBar, self.divider, self.title, self.rightText]
+                       + self.leftTab.actors + self.rightTab.actors + self.rows)
         for actor in self.actors:
             actor.SetUserMatrix(self.matrix)
 
@@ -222,6 +226,7 @@ class _Panel:
         self._highlightSource.SetCenter(0.0, y, 0.0005)
         self.leftTab.setY(y)
         self.rightTab.setY(y)
+        self.rightText.SetPosition(self.width / 2.0 - MENU_HIGHLIGHT_INSET_M - MENU_RIGHT_TEXT_M, y, 0.002)
 
 
 class VRMenu:
@@ -264,8 +269,14 @@ class VRMenu:
 
     def _updateTabs(self):
         self.main.leftTab.setVisible(not self.subOpen)
-        self.main.rightTab.setVisible(not self.subOpen)
-        self.main.rightTab.setColor(self.mainRightTabs.get(MENU_MAIN_ROWS[self.main.highlight], MENU_TAB_OFF))
+        right = self.mainRightTabs.get(MENU_MAIN_ROWS[self.main.highlight], MENU_TAB_OFF)
+        isText = isinstance(right, str)
+        self.main.rightTab.setVisible(not self.subOpen and not isText)
+        self.main.rightText.SetVisibility(not self.subOpen and isText)
+        if isText:
+            self.main.rightText.SetInput(right)
+        else:
+            self.main.rightTab.setColor(right)
         sub = self.sub
         if sub is None:
             return

@@ -1,6 +1,6 @@
 date: 2026-12-11
 sources: grill of 2026-12-11 with the project owner, TractVRV1/TractVRV1.py (_menuTick, MENU_STICK_PRESS), TractVRV1/TractVRV1Lib/vr_menu.py (_Panel.first, MENU_SUB_VISIBLE_ROWS), %TEMP%\Slicer\TractVR_native_stack_20261211_152832.txt
-status: settled, not built
+status: built, headset check pending
 
 # Hold the left stick to scroll menus, pin the Mode row
 
@@ -20,7 +20,7 @@ Holding the left stick forward or back repeats the step at a fixed pace. It reje
 
 ## Freeze of 2026-12-11 15:28
 
-The headset stopped while the sagittal slice stepped with all 43 structures shown. The native stack shows Slicer's main thread blocked over 20 s in one Windows file-attribute query, inside a Qt file-system model sort. No TractVR frame is on the stack. The 12:51 freeze had a background file-model thread stuck in the same query. No file-system model exists right after start, so a widget creates one later. The freeze watcher will also list each live file-system model, its owner and its root folder on a stall, so the next freeze names them (Q5).
+The headset stopped while the sagittal slice stepped with all 43 structures shown. The native stack shows Slicer's main thread blocked over 20 s in one Windows file-attribute query, inside a Qt file-system model sort. No TractVR frame is on the stack. The 12:51 freeze had a background file-model thread stuck in the same query. No file-system model exists right after start, so a widget creates one later. The freeze watcher runs in a separate process and cannot read Qt objects. So TractVR scans for file-system models on the main thread every 10 s during VR and logs a `[VR][files]` line when the list changes. The scan costs about 1 ms. A model with no Qt parent escapes the scan (Q5).
 
 ## Deferred
 

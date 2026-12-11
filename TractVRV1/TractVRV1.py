@@ -17,6 +17,8 @@ from datetime import datetime
 from qt import QWidget, QObject, QEvent, QApplication, Qt, QTimer
 import contextlib
 import faulthandler
+import subprocess
+import threading
 import tempfile
 import math
 import qt
@@ -923,6 +925,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._cutBundleTransform = vtk.vtkTransform()
         self._freezeLog = None
         self._freezeArmedAt = float("-inf")
+        self._stackWatcher = None
         self._cutTimer = QTimer()
         self._cutTimer.setSingleShot(True)
         self._cutTimer.setInterval(CUT_REFRESH_MS)
@@ -1054,14 +1057,36 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._freezeLog = open(path, "w")
             self._freezeLog.write(f"Python stacks dumped every {FREEZE_DUMP_AFTER_S:.0f} s while the VR frame loop stalls\n")
             self._freezeLog.flush()
+            self._startStackWatcher(path, folder)
         now = time.monotonic()
         if now - self._freezeArmedAt < FREEZE_REARM_EVERY_S:
             return
         self._freezeArmedAt = now
         faulthandler.dump_traceback_later(FREEZE_DUMP_AFTER_S, repeat=True, file=self._freezeLog)
 
+    def _startStackWatcher(self, freezeLog, folder):
+        if os.name != "nt":
+            return
+        script = os.path.join(os.path.dirname(__file__), "TractVRV1Lib", "hang_stack.py")
+        python = os.path.join(os.path.dirname(sys.executable), "python-real.exe")
+        if not os.path.exists(python):
+            python = sys.executable
+        try:
+            self._stackWatcher = subprocess.Popen(
+                [python, script, str(os.getpid()), str(threading.get_native_id()), freezeLog, folder],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW)
+        except OSError as error:
+            print(f"[VR][stall] native stack watcher not started: {error}")
+
+    def _stopStackWatcher(self):
+        if self._stackWatcher is not None:
+            self._stackWatcher.terminate()
+            self._stackWatcher = None
+
     def _disarmFreezeWatchdog(self):
         faulthandler.cancel_dump_traceback_later()
+        self._stopStackWatcher()
         self._freezeArmedAt = float("-inf")
         if self._freezeLog is not None:
             self._freezeLog.close()

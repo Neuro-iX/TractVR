@@ -4,7 +4,6 @@ import vtk
 
 MENU_MAIN_ROWS = ("MRI", "Passthrough", "Structures shown", "Save fiber bundle", "Stopping")
 MENU_MRI_ROWS = ("Off", "Axial", "Coronal", "Sagittal")
-MENU_GAP_ABOVE_HAND_M = 0.08
 MENU_WIDTH_M = 0.19
 MENU_SUB_WIDTHS_M = {"MRI": 0.10, "Structures shown": 0.24, "Save fiber bundle": 0.27}
 MENU_SUB_VISIBLE_ROWS = {"MRI": 4, "Structures shown": 12, "Save fiber bundle": 3}
@@ -295,9 +294,7 @@ class VRMenu:
         self.renderer = None
         self.isOpen = False
 
-    def place(self, handWorld, headWorld, upWorld, worldPerMeter):
-        above = MENU_GAP_ABOVE_HAND_M + self.main.height / 2.0
-        center = [handWorld[i] + upWorld[i] * above * worldPerMeter for i in range(3)]
+    def place(self, center, headWorld, upWorld, worldPerMeter):
         toHead = [headWorld[i] - center[i] for i in range(3)]
         length = math.sqrt(sum(c * c for c in toHead))
         if length < 1e-6:

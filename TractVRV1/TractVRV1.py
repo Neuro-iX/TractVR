@@ -48,6 +48,12 @@ TOOL_START_SIZE_MM = {"cube": 10, "sphere": 20}
 TOOL_START_POSITION = (30.0, 40.0, 50.0)
 TOOL_CYCLE = ("cube", "sphere", None)
 TOOL_COLOR = (1.0, 0.0, 0.0)
+TOOL_KEEP_COLOR = (0.0, 1.0, 0.0)
+FIBER_FADE = 0.5
+A_HOLD_RECONNECT_S = 2.0
+MENU_AHEAD_M = 0.45
+MENU_BELOW_GAZE_DEG = 35.0
+MENU_CLOSE_FLIGHT_M = 1.0
 TOOL_OPACITY = 0.3
 CUBE_MOVE_COUNT_MIN_MM = 0.5
 CUT_REFRESH_MS = 100
@@ -345,6 +351,7 @@ class CuttingTool:
     def __init__(self, kind):
         self.kind = kind
         self.size = TOOL_START_SIZE_MM[kind]
+        self.color = TOOL_COLOR
         name = "VR_Cube" if kind == "cube" else "VR_Sphere"
         if kind == "cube":
             self.source = vtk.vtkCubeSource()
@@ -356,7 +363,7 @@ class CuttingTool:
             self.implicit = vtk.vtkSphere()
         self.modelNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLModelNode", name)
         self.displayNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLModelDisplayNode")
-        self.displayNode.SetColor(*TOOL_COLOR)
+        self.displayNode.SetColor(*self.color)
         self.displayNode.SetOpacity(TOOL_OPACITY)
         self.displayNode.SetVisibility3D(True)
         self.modelNode.SetAndObserveDisplayNodeID(self.displayNode.GetID())
@@ -379,7 +386,7 @@ class CuttingTool:
         actor = vtk.vtkActor()
         actor.SetMapper(mapper)
         actor.PickableOff()
-        actor.GetProperty().SetColor(*TOOL_COLOR)
+        actor.GetProperty().SetColor(*self.color)
         actor.GetProperty().SetOpacity(TOOL_OPACITY)
         actor.SetVisibility(self.displayNode.GetVisibility())
         self.vrPose.DeepCopy(self.pose())
@@ -487,13 +494,17 @@ class CuttingTool:
             self.vrActor.SetVisibility(visible)
 
     def setColor(self, color):
+        self.color = color
+        self._paint(color)
+
+    def _paint(self, color):
         self.displayNode.SetColor(*color)
         if self.vrActor is not None:
             self.vrActor.GetProperty().SetColor(*color)
 
     def flash(self, durationMs=200):
-        self.setColor((1, 1, 1))
-        QTimer.singleShot(durationMs, lambda: self.setColor(TOOL_COLOR))
+        self._paint((1, 1, 1))
+        QTimer.singleShot(durationMs, lambda: self._paint(self.color))
 
 
 class FiberIndex:
@@ -891,6 +902,15 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._bButtonDown = False  # state flag: True between press and release
         self._aButtonDown = False
         self._aChord = False
+        self._aPresses = 0
+        self._aReconnected = False
+        self._keepMode = False
+        self._fadeNode = None
+        self._fadeExtract = None
+        self._fadeLut = None
+        self._fadeMatrix = vtk.vtkMatrix4x4()
+        self._fadeActors = {}
+        self._menuOrigin = None
         self._lastModeSwitchAt = None
 
         # >>> NEW: left stick turntable rotation + modifier (roll) button
@@ -1430,6 +1450,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._vrRenderer = renderer
         for tool in self.tools.values():
             tool.attachVR(renderer)
+        self._attachFade(renderer)
         self._lastFrameAt = time.monotonic()
         self._stallSince = None
         self._stallHeadPose = None
@@ -1492,6 +1513,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._frameRenderWindow = None
         self._frameObserverTags = []
         self._frameStartedAt = None
+        self._detachFade(self._vrRenderer)
         self._vrRenderer = None
         if self._stallTimer is not None:
             self._stallTimer.stop()
@@ -1627,6 +1649,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._sliceRepeatAt = None
         self._updateMenuLabels()
         self._placeMenu()
+        self._menuOrigin = self._viewerOrigin()
         self.menu.open(self._vrRenderer)
         print("[VR][menu] opened")
 
@@ -1838,7 +1861,24 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self._menuStickRight()
             else:
                 self._menuStickLeft()
-        self._placeMenu()
+        self._closeMenuAfterFlight()
+
+    def _viewerOrigin(self):
+        renderWindow = self._frameRenderWindow
+        if renderWindow is None:
+            return None
+        m = vtk.vtkMatrix4x4()
+        renderWindow.GetPhysicalToWorldMatrix(m)
+        return ([m.GetElement(r, 3) for r in range(3)], _norm([m.GetElement(r, 0) for r in range(3)]))
+
+    def _closeMenuAfterFlight(self):
+        now, start = self._viewerOrigin(), self._menuOrigin
+        if not self.menu.isOpen or now is None or start is None:
+            return
+        if _norm([a - b for a, b in zip(now[0], start[0])]) >= MENU_CLOSE_FLIGHT_M * now[1]:
+            self.menu.close()
+            self._lastRotationTickTime = None
+            print("[VR][menu] closed, you flew away from it")
 
     def _sliceTick(self):
         now = time.monotonic()
@@ -1861,21 +1901,21 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._sliceRepeatAt = None
 
     def _placeMenu(self):
-        node = self._leftControllerNode or slicer.mrmlScene.GetFirstNodeByName(LEFT_CONTROLLER_NODE_NAME)
         renderWindow = self._frameRenderWindow
-        if node is None or self._headTransformNode is None or renderWindow is None:
+        if self._headTransformNode is None or renderWindow is None:
             return
-        hand = vtk.vtkMatrix4x4()
-        node.GetMatrixTransformToWorld(hand)
         head = vtk.vtkMatrix4x4()
         self._headTransformNode.GetMatrixTransformToParent(head)
         physicalToWorld = vtk.vtkMatrix4x4()
         renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
-        self.menu.place(
-            [hand.GetElement(r, 3) for r in range(3)],
-            [head.GetElement(r, 3) for r in range(3)],
-            _normalize(renderWindow.GetPhysicalViewUp()),
-            _norm([physicalToWorld.GetElement(r, 0) for r in range(3)]))
+        worldPerMeter = _norm([physicalToWorld.GetElement(r, 0) for r in range(3)])
+        headPos = [head.GetElement(r, 3) for r in range(3)]
+        look = _normalize([-head.GetElement(r, 2) for r in range(3)])
+        headUp = _normalize([head.GetElement(r, 1) for r in range(3)])
+        angle = math.radians(MENU_BELOW_GAZE_DEG)
+        down = _normalize([look[r] * math.cos(angle) - headUp[r] * math.sin(angle) for r in range(3)])
+        centre = [headPos[r] + down[r] * MENU_AHEAD_M * worldPerMeter for r in range(3)]
+        self.menu.place(centre, headPos, _normalize(renderWindow.GetPhysicalViewUp()), worldPerMeter)
 
     def _runningXRBackend(self, vr, viewNode):
         viewWidget = vr.viewWidget()
@@ -1960,10 +2000,32 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _onAButtonEvent(self, caller, event, calldata):
         wasDown = self._aButtonDown
         self._aButtonDown = self._isButtonPress("a", calldata)
-        if self._aButtonDown:
+        if self._aButtonDown and not wasDown:
             self._aChord = False
-        elif wasDown and not self._aChord:
-            QTimer.singleShot(0, self._reconnectVR)
+            self._aReconnected = False
+            self._aPresses += 1
+            press = self._aPresses
+            QTimer.singleShot(int(A_HOLD_RECONNECT_S * 1000), lambda: self._onAHeld(press))
+        elif wasDown and not self._aButtonDown and not self._aChord and not self._aReconnected:
+            self._toggleKeepMode()
+
+    def _onAHeld(self, press):
+        if press != self._aPresses or not self._aButtonDown or self._aChord:
+            return
+        self._aReconnected = True
+        self._reconnectVR()
+
+    def _toggleKeepMode(self):
+        self._keepMode = not self._keepMode
+        mode = "green, keep the tracks it touches" if self._keepMode else "red, delete the tracks it touches"
+        if self.activeTool is not None:
+            self.activeTool.setColor(self._toolColor())
+            self._configureFiberFilter()
+            self._updateFiberDisplay()
+        print(f"[VR][tool] A: tool is {mode}.")
+
+    def _toolColor(self):
+        return TOOL_KEEP_COLOR if self._keepMode else TOOL_COLOR
 
     def _restartAllowed(self, source):
         now = time.monotonic()
@@ -1993,7 +2055,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _onStickClick(self, side, calldata):
         if not self._isButtonPress(side + "Stick", calldata):
             return
-        if side == "right" and not self._tableMode:
+        if side == "right":
             with self.profiler.timed("Right stick click: recentre bundle"):
                 self._recenterFiberBundleInView()
         elif side == "left":
@@ -2030,7 +2092,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _reconnectVR(self):
         if not self._restartAllowed("A"):
             return
-        print("[VR] A: reconnecting the headset.")
+        print("[VR] A held 2 s: reconnecting the headset.")
         self.onStartVR(resetSession=False)
 
     def _recenterFiberBundleInView(self):
@@ -2054,8 +2116,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         renderWindow.GetPhysicalToWorldMatrix(currentMatrix)
         newMatrix = vtk.vtkMatrix4x4()
         vtk.vtkMatrix4x4.Multiply4x4(shift.GetMatrix(), currentMatrix, newMatrix)
-        self._setPhysicalToWorld(renderWindow, newMatrix)
-        print(f"[VR] 'A': fiber bundle centred in view at {distance:.0f} mm.")
+        renderWindow.SetPhysicalToWorldMatrix(newMatrix)
+        print(f"[VR] Right stick click: fiber bundle centred in view at {distance:.0f} mm.")
 
     # Layer 1 Menu3DEvent handler (Slicer 5.12.0): aborts the menu and calls onSaveFiber().
     # In Slicer 5.12.3 the SlicerVR manifest replaces the VTK one so Menu3DEvent never
@@ -2370,14 +2432,89 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._bundleTransformNode = None
         self._syncCutBundleTransform()
         self.efr = self.fbn.GetExtractFromROI()
+        self._ensureFadeNode()
         self._configureFiberFilter()
         self.fbn.SetSelectWithMarkups(True)
 
+    def _ensureFadeNode(self):
+        if self._fadeNode is not None and slicer.mrmlScene.IsNodePresent(self._fadeNode):
+            self._fadeExtract.SetInputConnection(self.fbn.GetMeshConnection())
+            self._syncFadeMatrix()
+            return
+        line = self.fbn.GetLineDisplayNode()
+        self._fadeExtract = vtk.vtkExtractPolyDataGeometry()
+        self._fadeExtract.SetImplicitFunction(self.implicitBool)
+        self._fadeExtract.SetInputConnection(self.fbn.GetMeshConnection())
+        node = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLFiberBundleNode", "TractVR faded fibers")
+        node.SetHideFromEditors(True)
+        node.SetSaveWithScene(False)
+        node.SetSelectable(0)
+        node.SetMeshConnection(self._fadeExtract.GetOutputPort())
+        node.CreateDefaultDisplayNodes()
+        for i in range(node.GetNumberOfDisplayNodes()):
+            node.GetNthDisplayNode(i).SetVisibility(False)
+        fadeLine = node.GetLineDisplayNode()
+        fadeLine.SetColorMode(line.GetColorMode())
+        fadeLine.AddViewNodeID("TractVRNoView")
+        fadeLine.SetVisibility(True)
+        self._fadeNode = node
+        self._fadeLut = vtk.vtkLookupTable()
+        self._fadeLut.DeepCopy(line.GetColorNode().GetLookupTable())
+        for i in range(self._fadeLut.GetNumberOfTableValues()):
+            r, g, b, a = self._fadeLut.GetTableValue(i)
+            self._fadeLut.SetTableValue(i, r * FIBER_FADE, g * FIBER_FADE, b * FIBER_FADE, a)
+        self._syncFadeMatrix()
+        threeD = slicer.app.layoutManager().threeDWidget(0) if slicer.app.layoutManager() else None
+        if threeD is not None:
+            self._attachFade(threeD.threeDView().renderWindow().GetRenderers().GetFirstRenderer())
+        if self._vrRenderer is not None:
+            self._attachFade(self._vrRenderer)
+
+    def _attachFade(self, renderer):
+        if self._fadeNode is None or renderer is None or renderer in self._fadeActors:
+            return
+        mapper = vtk.vtkPolyDataMapper()
+        mapper.SetInputConnection(self._fadeNode.GetLineDisplayNode().GetOutputMeshConnection())
+        mapper.SetLookupTable(self._fadeLut)
+        mapper.SetScalarRange(self._fadeLut.GetRange())
+        mapper.SetScalarModeToUsePointData()
+        mapper.SetColorModeToMapScalars()
+        mapper.ScalarVisibilityOn()
+        actor = vtk.vtkActor()
+        actor.SetMapper(mapper)
+        actor.PickableOff()
+        actor.SetUserMatrix(self._fadeMatrix)
+        actor.SetVisibility(self.activeTool is not None)
+        renderer.AddViewProp(actor)
+        self._fadeActors[renderer] = actor
+
+    def _detachFade(self, renderer):
+        actor = self._fadeActors.pop(renderer, None)
+        if actor is not None:
+            renderer.RemoveViewProp(actor)
+
+    def _syncFadeMatrix(self):
+        toWorld = self._bundleToWorld()
+        if toWorld is None:
+            self._fadeMatrix.Identity()
+        else:
+            self._fadeMatrix.DeepCopy(toWorld)
+        self._fadeMatrix.Modified()
+
     def _configureFiberFilter(self):
+        keep = self._keepMode and self.activeTool is not None
         self.efr.SetImplicitFunction(self.implicitBool)
-        self.efr.SetExtractInside(False)
-        self.efr.SetExtractBoundaryCells(False)
+        self.efr.SetExtractInside(keep)
+        self.efr.SetExtractBoundaryCells(keep)
         self.efr.Modified()
+        if self._fadeExtract is not None:
+            self._fadeExtract.SetImplicitFunction(self.implicitBool)
+            self._fadeExtract.SetExtractInside(not keep)
+            self._fadeExtract.SetExtractBoundaryCells(not keep)
+            self._fadeExtract.Modified()
+            shown = bool(self.activeTool is not None and self.fbn.GetLineDisplayNode().GetVisibility())
+            for actor in self._fadeActors.values():
+                actor.SetVisibility(shown)
 
     def _activateTool(self, kind):
         tool = self.tools[kind]
@@ -2389,6 +2526,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self.implicitBool.AddFunction(tool.implicit)
             tool.setVisible(True)
             self.activeTool = tool
+            tool.setColor(self._toolColor())
+            self._configureFiberFilter()
         self._followLeftController()
         self._syncSizeSlider()
         self._refreshCut(force=True)
@@ -2411,7 +2550,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.activeTool = None
         self._cutTimer.stop()
         self._appliedCut = None
-        self.efr.Modified()
+        self._configureFiberFilter()
         self._updateFiberDisplay()
         print("[VR][tool] no tool, all fibers shown")
 
@@ -2487,6 +2626,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         tool.updateImplicit()
         self._syncCutBundleTransform()
         self.efr.Modified()
+        if self._fadeExtract is not None:
+            self._fadeExtract.Modified()
         self._updateFiberDisplay()
         self.profiler.add("Cut refresh, fibers changed", (time.perf_counter() - started) * 1000.0)
 
@@ -2502,6 +2643,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if toWorld is None:
             toWorld = vtk.vtkMatrix4x4()
         self._cutBundleTransform.SetMatrix(toWorld)
+        self._syncFadeMatrix()
 
     def _ensureBundleTransform(self):
         if self.fbn is None:
@@ -2532,13 +2674,17 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             parent.GetMatrixTransformFromWorld(fromWorld)
             vtk.vtkMatrix4x4.Multiply4x4(fromWorld, rotated, rotated)
         node.SetMatrixTransformToParent(rotated)
+        self._syncFadeMatrix()
         self._cutTimer.start()
 
     def _updateFiberDisplay(self):
-        for i in range(self.fbn.GetNumberOfDisplayNodes()):
-            displayNode = self.fbn.GetNthDisplayNode(i)
-            if displayNode.GetVisibility() and displayNode.GetOutputMeshConnection() is not None:
-                displayNode.GetOutputMeshConnection().GetProducer().Update()
+        for node in (self.fbn, self._fadeNode):
+            if node is None:
+                continue
+            for i in range(node.GetNumberOfDisplayNodes()):
+                displayNode = node.GetNthDisplayNode(i)
+                if displayNode.GetVisibility() and displayNode.GetOutputMeshConnection() is not None:
+                    displayNode.GetOutputMeshConnection().GetProducer().Update()
 
     def _resizeActiveTool(self, delta):
         if self.activeTool is None:
@@ -2593,6 +2739,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
         self.fbn.SetMeshConnection(passThrough.GetOutputPort())
         self.efr = self.fbn.GetExtractFromROI()
+        self._ensureFadeNode()
         self._configureFiberFilter()
         self._fiberIndex = None
         self._appliedCut = None

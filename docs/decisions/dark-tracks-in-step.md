@@ -19,3 +19,7 @@ In the headset, a track sometimes flickered between bright and dark, and sometim
 ## Possible improvement
 
 - Draw the whole bundle dark once, just behind the bright tracks, with a depth offset on the dark actor. This removes the per-cut cost. It needs a headset check that the bright tracks win at every angle and width.
+
+## Startup freeze
+
+The first build turned on the fade node's markup selection before giving its filter the tool's implicit function. The node then ran its filter once with an empty vtkPlanes, which logged one VTK error per fiber point, about 50 000 to 120 000 lines. Slicer froze at every start while it printed them. The fade node now gets the implicit function before the selection turns on and before it receives the bundle's mesh. A startup then logs no vtkPlanes error.

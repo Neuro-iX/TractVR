@@ -63,13 +63,15 @@ TOOL_DISTANCE_MAX_MM = 100
 TOOL_DISTANCE_STEP_MM = 10
 MRI_FEATURES = ("Plane", "Wall")
 MRI_PLANE_VALUES = ("Off", "Axial", "Coronal", "Sagittal")
-MENU_FEATURE_ROWS = {"MRI": MRI_FEATURES, "Fiber features": ("Fibers",) + FIBER_FEATURES, "Tool features": ("Tool",) + TOOL_FEATURES + ("Number",)}
+MENU_FEATURE_ROWS = {"MRI": MRI_FEATURES, "Fiber features": ("Fibers",) + FIBER_FEATURES, "Tool features": ("Tool",) + TOOL_FEATURES + ("Number", "Number size")}
 FIBER_FEATURE_PERCENT_STEP = 10
 MENU_CLOSE_FLIGHT_M = 0.25
 TOOL_OPACITY = 0.3
 CUBE_MOVE_COUNT_MIN_MM = 0.5
 CUT_REFRESH_MS = 100
-TOOL_NUMBER_HEIGHT_MM = 15.0
+TOOL_NUMBER_SIZE_START_MM = 3
+TOOL_NUMBER_SIZE_MIN_MM = 1
+TOOL_NUMBER_SIZE_MAX_MM = 10
 TOOL_NUMBER_WHITEN = 0.4
 FIBER_CHUNK_POINTS = 16
 PERF_REPORT_SECONDS = 10
@@ -1014,6 +1016,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._fibersShown = True
         self._toolNumberShown = False
         self._toolNumberCount = 0
+        self._toolNumberSizeMm = TOOL_NUMBER_SIZE_START_MM
         self._toolNumberActor = None
         self._toolNumberRenderer = None
         self._toolDistanceMm = TOOL_DISTANCE_START_MM
@@ -1704,6 +1707,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return "no tool"
         if name == "Number":
             return "On" if self._toolNumberShown else "Off"
+        if name == "Number size":
+            return f"{self._toolNumberSizeMm} mm"
         if name == "Size":
             return f"{self.activeTool.size:g} mm"
         if name == "Colour":
@@ -1741,7 +1746,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             mapper.SetInputConnection(center.GetOutputPort())
             text = vtk.vtkActor()
             text.SetMapper(mapper)
-            text.SetScale(TOOL_NUMBER_HEIGHT_MM)
             text.GetProperty().SetAmbient(1.0)
             text.GetProperty().SetDiffuse(0.0)
             text.GetShaderProperty().AddFragmentShaderReplacement("//VTK::Depth::Impl", True, "gl_FragDepth = 0.0;", False)
@@ -1755,6 +1759,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             renderer.AddViewProp(actor)
             self._toolNumberRenderer = renderer
         actor.SetCamera(renderer.GetActiveCamera())
+        actor.GetProp3D().SetScale(self._toolNumberSizeMm)
         text = str(self._toolNumberCount)
         if self._toolNumberText.GetText() != text:
             self._toolNumberText.SetText(text)
@@ -1808,6 +1813,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 return
             if self._setActiveToolSize(target):
                 self._syncSizeSlider()
+        elif name == "Number size":
+            values = list(range(TOOL_NUMBER_SIZE_MIN_MM, TOOL_NUMBER_SIZE_MAX_MM + 1))
+            index = values.index(self._toolNumberSizeMm) + step
+            if not wrap and not 0 <= index < len(values):
+                return
+            self._toolNumberSizeMm = values[index % len(values)]
+            self._updateToolNumber()
         else:
             values = list(range(TOOL_DISTANCE_MIN_MM, TOOL_DISTANCE_MAX_MM + 1, TOOL_DISTANCE_STEP_MM))
             index = values.index(self._toolDistanceMm) + step
@@ -1988,7 +2000,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             if "Fibers" in names:
                 subTabs[0] = MENU_TAB_CHANGES if self._fibersShown else MENU_TAB_OFF
             if "Number" in names and not noTool:
-                subTabs[-1] = MENU_TAB_CHANGES if self._toolNumberShown else MENU_TAB_OFF
+                subTabs[names.index("Number")] = MENU_TAB_CHANGES if self._toolNumberShown else MENU_TAB_OFF
             if "Colour" in names and not noTool:
                 subTabs[names.index("Colour")] = MENU_TAB_CHANGES if self._keepMode else MENU_TAB_OFF
             if self.menu.detailOpen:

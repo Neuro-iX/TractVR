@@ -69,9 +69,9 @@ MENU_CLOSE_FLIGHT_M = 0.25
 TOOL_OPACITY = 0.3
 CUBE_MOVE_COUNT_MIN_MM = 0.5
 CUT_REFRESH_MS = 100
-TOOL_NUMBER_SIZE_START_MM = 3
+TOOL_NUMBER_SIZE_START_MM = 1
 TOOL_NUMBER_SIZE_MIN_MM = 1
-TOOL_NUMBER_SIZE_MAX_MM = 10
+TOOL_NUMBER_SIZE_MAX_MM = 5
 TOOL_NUMBER_WHITEN = 0.4
 FIBER_CHUNK_POINTS = 16
 PERF_REPORT_SECONDS = 10
@@ -1989,7 +1989,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             names = MENU_FEATURE_ROWS[self.menu.subName]
             noTool = self.menu.subName == "Tool features" and self.activeTool is None
             off = [name == "Wall" and passthrough or noTool and name != "Tool"
-                   or name in FIBER_FEATURES and not self._fibersShown for name in names]
+                   or name in FIBER_FEATURES and not self._fibersShown
+                   or name == "Number size" and not self._toolNumberShown for name in names]
             self.menu.sub.setLabels(self.menu.subName, [f"   {name}: {self._featureLabel(name)}" for name in names],
                                     [MENU_TEXT_OFF if o else MENU_TEXT for o in off])
             subTabs = [None if o else MENU_TAB_OPENS for o in off]
@@ -2061,6 +2062,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 print("[VR][menu] fibers are off. Switch the Fibers row on to change their look.")
             elif name == "Number":
                 self._toggleToolNumber()
+            elif name == "Number size" and not self._toolNumberShown:
+                print("[VR][menu] Number is off. Switch the Number row on to change its size.")
             elif name == "Wall" and self._passthroughMode():
                 print("[VR][menu] Wall: passthrough has no wall. Switch to the virtual room to change the wall order.")
             elif name in MRI_FEATURES:

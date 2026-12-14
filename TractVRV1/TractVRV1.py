@@ -63,12 +63,14 @@ TOOL_DISTANCE_MAX_MM = 100
 TOOL_DISTANCE_STEP_MM = 10
 MRI_FEATURES = ("Plane", "Wall")
 MRI_PLANE_VALUES = ("Off", "Axial", "Coronal", "Sagittal")
-MENU_FEATURE_ROWS = {"MRI": MRI_FEATURES, "Fiber features": ("Fibers",) + FIBER_FEATURES, "Tool features": ("Tool",) + TOOL_FEATURES}
+MENU_FEATURE_ROWS = {"MRI": MRI_FEATURES, "Fiber features": ("Fibers",) + FIBER_FEATURES, "Tool features": ("Tool",) + TOOL_FEATURES + ("Number",)}
 FIBER_FEATURE_PERCENT_STEP = 10
 MENU_CLOSE_FLIGHT_M = 0.25
 TOOL_OPACITY = 0.3
 CUBE_MOVE_COUNT_MIN_MM = 0.5
 CUT_REFRESH_MS = 100
+TOOL_NUMBER_HEIGHT_MM = 15.0
+TOOL_NUMBER_WHITEN = 0.4
 FIBER_CHUNK_POINTS = 16
 PERF_REPORT_SECONDS = 10
 PERF_FRAME_GAP_MAX_MS = 250
@@ -1010,6 +1012,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._menuRepeat = None
         self._fiberFeatures = dict(FIBER_FEATURE_START)
         self._fibersShown = True
+        self._toolNumberShown = False
+        self._toolNumberCount = 0
+        self._toolNumberActor = None
+        self._toolNumberRenderer = None
         self._toolDistanceMm = TOOL_DISTANCE_START_MM
         self._rayWidthTag = None
         self._fileModels = None
@@ -1560,6 +1566,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._frameObserverTags = []
         self._frameStartedAt = None
         self._detachFade(self._vrRenderer)
+        self._detachToolNumber()
         if self._vrRenderer is not None and self._rayWidthTag is not None:
             self._vrRenderer.RemoveObserver(self._rayWidthTag)
         self._rayWidthTag = None
@@ -1695,6 +1702,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return self.activeTool.kind.capitalize() if self.activeTool is not None else "Off"
         if self.activeTool is None:
             return "no tool"
+        if name == "Number":
+            return "On" if self._toolNumberShown else "Off"
         if name == "Size":
             return f"{self.activeTool.size:g} mm"
         if name == "Colour":
@@ -1706,7 +1715,62 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.fbn is not None:
             self.fbn.GetLineDisplayNode().SetVisibility(self._fibersShown)
             self._configureFiberFilter()
+        self._updateToolNumber()
         print(f"[VR][menu] Fibers {'on' if self._fibersShown else 'off'}")
+
+    def _toggleToolNumber(self):
+        self._toolNumberShown = not self._toolNumberShown
+        self._updateToolNumber()
+        print(f"[VR][menu] Tool number {'on' if self._toolNumberShown else 'off'}")
+
+    def _updateToolNumber(self):
+        renderer = self._vrRenderer
+        shown = bool(self._toolNumberShown and self._fibersShown and self.activeTool is not None and renderer is not None)
+        actor = self._toolNumberActor
+        if not shown:
+            if actor is not None:
+                actor.SetVisibility(False)
+            return
+        if actor is None:
+            self._toolNumberText = vtk.vtkVectorText()
+            center = vtk.vtkTransformPolyDataFilter()
+            center.SetInputConnection(self._toolNumberText.GetOutputPort())
+            self._toolNumberCentre = vtk.vtkTransform()
+            center.SetTransform(self._toolNumberCentre)
+            mapper = vtk.vtkPolyDataMapper()
+            mapper.SetInputConnection(center.GetOutputPort())
+            text = vtk.vtkActor()
+            text.SetMapper(mapper)
+            text.SetScale(TOOL_NUMBER_HEIGHT_MM)
+            text.GetProperty().SetAmbient(1.0)
+            text.GetProperty().SetDiffuse(0.0)
+            text.GetShaderProperty().AddFragmentShaderReplacement("//VTK::Depth::Impl", True, "gl_FragDepth = 0.0;", False)
+            actor = vtk.vtkProp3DFollower()
+            actor.SetProp3D(text)
+            actor.PickableOff()
+            self._toolNumberActor = actor
+        if self._toolNumberRenderer is not renderer:
+            if self._toolNumberRenderer is not None:
+                self._toolNumberRenderer.RemoveViewProp(actor)
+            renderer.AddViewProp(actor)
+            self._toolNumberRenderer = renderer
+        actor.SetCamera(renderer.GetActiveCamera())
+        text = str(self._toolNumberCount)
+        if self._toolNumberText.GetText() != text:
+            self._toolNumberText.SetText(text)
+            self._toolNumberText.Update()
+            b = self._toolNumberText.GetOutput().GetBounds()
+            self._toolNumberCentre.Identity()
+            self._toolNumberCentre.Translate(-(b[0] + b[1]) / 2.0, -(b[2] + b[3]) / 2.0, 0.0)
+        color = self._toolColor()
+        actor.GetProp3D().GetProperty().SetColor(*[c + (1.0 - c) * TOOL_NUMBER_WHITEN for c in color])
+        actor.SetPosition(self.activeTool.center())
+        actor.SetVisibility(True)
+
+    def _detachToolNumber(self):
+        if self._toolNumberRenderer is not None and self._toolNumberActor is not None:
+            self._toolNumberRenderer.RemoveViewProp(self._toolNumberActor)
+        self._toolNumberRenderer = None
 
     def _stepMriFeature(self, name, step, wrap):
         if name == "Wall" and self._passthroughMode():
@@ -1912,7 +1976,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         elif self.menu.subName in MENU_FEATURE_ROWS:
             names = MENU_FEATURE_ROWS[self.menu.subName]
             noTool = self.menu.subName == "Tool features" and self.activeTool is None
-            off = [name == "Wall" and passthrough or noTool and name != "Tool" for name in names]
+            off = [name == "Wall" and passthrough or noTool and name != "Tool"
+                   or name in FIBER_FEATURES and not self._fibersShown for name in names]
             self.menu.sub.setLabels(self.menu.subName, [f"   {name}: {self._featureLabel(name)}" for name in names],
                                     [MENU_TEXT_OFF if o else MENU_TEXT for o in off])
             subTabs = [None if o else MENU_TAB_OPENS for o in off]
@@ -1922,6 +1987,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 subTabs[0] = MENU_TAB_OFF if noTool else MENU_TAB_FEW
             if "Fibers" in names:
                 subTabs[0] = MENU_TAB_CHANGES if self._fibersShown else MENU_TAB_OFF
+            if "Number" in names and not noTool:
+                subTabs[-1] = MENU_TAB_CHANGES if self._toolNumberShown else MENU_TAB_OFF
             if "Colour" in names and not noTool:
                 subTabs[names.index("Colour")] = MENU_TAB_CHANGES if self._keepMode else MENU_TAB_OFF
             if self.menu.detailOpen:
@@ -1978,6 +2045,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self._toggleFibersShown()
             elif self.menu.subName == "Tool features" and self.activeTool is None:
                 print("[VR][menu] no tool shown. The Tool row or the left grip cycles cube, sphere and no tool.")
+            elif name in FIBER_FEATURES and not self._fibersShown:
+                print("[VR][menu] fibers are off. Switch the Fibers row on to change their look.")
+            elif name == "Number":
+                self._toggleToolNumber()
             elif name == "Wall" and self._passthroughMode():
                 print("[VR][menu] Wall: passthrough has no wall. Switch to the virtual room to change the wall order.")
             elif name in MRI_FEATURES:
@@ -2304,6 +2375,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.activeTool.setColor(self._toolColor())
         self._configureFiberFilter()
         self._updateFiberDisplay()
+        self._updateToolNumber()
         print(f"[VR][tool] tool is {mode}.")
         if self.menu.isOpen:
             self._updateMenuLabels()
@@ -2868,6 +2940,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._appliedCut = None
         self._configureFiberFilter()
         self._updateFiberDisplay()
+        self._updateToolNumber()
         print("[VR][tool] no tool, all fibers shown")
         if self.menu.isOpen:
             self._updateMenuLabels()
@@ -2903,8 +2976,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             rotation = [[1.0 if r == c else 0.0 for c in range(3)] for r in range(3)]
         else:
             rotation = [[axes[c][r] for c in range(3)] for r in range(3)]
-        if tool.follow(rotation, [m.GetElement(i, 3) + forward[i] * offset for i in range(3)]) and not self._cutTimer.isActive():
+        center = [m.GetElement(i, 3) + forward[i] * offset for i in range(3)]
+        if tool.follow(rotation, center) and not self._cutTimer.isActive():
             self._cutTimer.start()
+        if self._toolNumberActor is not None and self._toolNumberActor.GetVisibility():
+            self._toolNumberActor.SetPosition(center)
 
     def _setActiveToolSize(self, size):
         tool = self.activeTool
@@ -2941,6 +3017,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self.profiler.add("Cut check, fibers unchanged", (time.perf_counter() - started) * 1000.0)
             return
         self._appliedCut = cut
+        self._toolNumberCount = len(cut)
+        self._updateToolNumber()
         tool.updateImplicit()
         self._syncCutBundleTransform()
         self.efr.Modified()

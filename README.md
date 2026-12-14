@@ -26,11 +26,12 @@ This module is intended for trained professionals using tractography tools in a 
 - 3D Slicer 5.12.0 or 5.12.3
 - SlicerVirtualReality extension
 - SlicerDMRI extension, for loading fiber bundles
+- SlicerFreeSurfer extension, for the FreeSurfer pial and orig surfaces. Without it, the rest of the anatomy still loads.
 
 ## Installation
 1. Install 3D Slicer
 2. Install the SlicerVirtualReality extension
-3. Install SlicerDMRI if not done yet
+3. Install SlicerDMRI if not done yet, and SlicerFreeSurfer for the surfaces. The first surface load installs the NiBabel Python package, which takes about 25 s once.
 4. Clone or download this repository
 5. In 3D Slicer, open **Edit > Application Settings > Modules** and add the `TractVRV1` folder of this repository to **Additional module paths**
 6. Restart 3D Slicer
@@ -96,7 +97,7 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Left thumbstick left/right | Turn the fiber bundle around the vertical axis |
 | Left thumbstick forward/back | Tilt the fiber bundle toward or away from you |
 | Left grip held + left thumbstick left/right | Roll the fiber bundle around your line of sight. A grip press that rolls does not cycle the tool. |
-| Left menu button (three bars) | Open or close the panel titled Menu. It opens 45 cm ahead of you and 35° below your gaze, then 10 cm higher, level with the floor, and then stays fixed in the room. Flying 25 cm or more away from where it opened closes it, and so does a recentre that moves you that far. Its rows are MRI, Passthrough, Structures shown, Save fiber bundle, Tool features, Fiber features and Stopping. The MRI row shows the plane and slice number, such as Coronal 109/218. Two small rounded tabs with a white outline sit inside the blue highlight bar, pointing toward its centre. Each shows what the left stick does that way. The left tab, in the panel colour, closes the menu. The right tab is yellow, like the Menu title, on the rows that open a list: MRI, Structures shown, Save fiber bundle, Tool features and Fiber features. On Passthrough it is green when passthrough is on and red when it is off. On Stopping it is red. In every list, a blue tab on the left rolls the list back. In the plane list and in a fiber feature panel, a tab in the panel colour on the right closes the menu. |
+| Left menu button (three bars) | Open or close the panel titled Menu. It opens 45 cm ahead of you and 35° below your gaze, then 10 cm higher, level with the floor, and then stays fixed in the room. Flying 25 cm or more away from where it opened closes it, and so does a recentre that moves you that far. Its rows are MRI, Passthrough, Structures shown, Surfaces, Save fiber bundle, Tool features, Fiber features and Stopping. The MRI row shows the plane and slice number, such as Coronal 109/218. Two small rounded tabs with a white outline sit inside the blue highlight bar, pointing toward its centre. Each shows what the left stick does that way. The left tab, in the panel colour, closes the menu. The right tab is yellow, like the Menu title, on the rows that open a list: MRI, Structures shown, Surfaces, Save fiber bundle, Tool features and Fiber features. On Passthrough it is green when passthrough is on and red when it is off. On Stopping it is red. In every list, a blue tab on the left rolls the list back. In the plane list and in a fiber feature panel, a tab in the panel colour on the right closes the menu. |
 | Left thumbstick forward/back, menu open | Move the highlight up or down the menu or the open list. Hold to keep moving: after 0.4 s, one row every 0.1 s. A held stick stops at the first and last rows. A fresh push there wraps to the other end. |
 | Left thumbstick right, menu open on MRI | Unroll the MRI plane list to the right of the menu: Off, Axial, Coronal, Sagittal. The highlight starts on the current plane. |
 | Left thumbstick forward/back, MRI plane list open | Show the highlighted plane at once, or hide the slice on Off |
@@ -106,6 +107,7 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Left thumbstick right, menu open on Structures shown | Unroll the structure list: a Mode row, then every label of `aseg.mgz`, each left structure directly above its right one. The list shows 12 rows. The Mode row stays at the top, above a thin divider, and the 11 rows below it scroll with the highlight. |
 | Left thumbstick right, structure list on Mode | Cycle None, Some and All. The Mode row has a dark grey background. The tab is red for None, orange for Some and green for All. |
 | Left thumbstick forward/back, structure list | Move through the structures, in every mode. |
+| Left thumbstick right, menu open on Surfaces | Unroll the surface list: a Mode row, then Left pial, Right pial, Left orig and Right orig. Mode cycles None, Some and All, as for the structures. Some first shows both pial surfaces. A right push on a surface shows or hides it, and any number can show at once. The row reads no extension or no surfaces, in place of the mode, when SlicerFreeSurfer or the `surf` folder is missing. |
 | Left thumbstick right, structure list on a structure | Turn that structure on or off. A structure that is off shows in light grey, and its tab is red. The list puts the structures that are on first, the rest in their usual order. A structure keeps its place until you roll the list back, so the highlight never jumps. In All, turning a structure off switches the mode to Some with every other structure on, and the highlight stays on that structure. This replaces the earlier Some set. In None, turning a structure on switches the mode to Some with only that structure on. It moves to the first row under Mode and the highlight follows it. This also replaces the earlier Some set. Otherwise TractVR keeps the Some set while you cycle through None and All. Returning to Some moves the structures it turns back on to the top at once. The ones you turned off stay just below them, in the same order, until you roll the list back. |
 | Left thumbstick right, menu open on Save fiber bundle | Unroll the save list: Folder, Name and Save |
 | Left thumbstick right, save list on Folder | Cycle the folders of `TRACTVR_SAVE_DIRS` |
@@ -120,6 +122,8 @@ While the menu is open, the left stick drives the menu only and the bundle does 
 
 ### Anatomy
 Click **Load anatomy** and pick a FreeSurfer subject folder. TractVR loads `mri/T1.mgz` and builds a surface for every label of `mri/aseg.mgz`, at 50% opacity in FreeSurfer colours. That takes about 7 s for 43 labels. The left and right hippocampus and amygdala show at first, and the Structures shown list of the VR menu picks the others. The slice and the structures move and turn with the fiber bundle. The cube and the sphere never cut them. This is a prototype: TractVR centres the anatomy on the bundle instead of registering it, so the overlay is only anatomically right once the bundle and the MRI come from the same subject in the same space. [docs/decisions/anatomy-menu.md](docs/decisions/anatomy-menu.md) records the design.
+
+With SlicerFreeSurfer installed, the same load reads `surf/lh.pial`, `rh.pial`, `lh.orig` and `rh.orig`, thinned to 25% of their triangles. That adds about 10 s. Pial surfaces are cortex red and orig surfaces white, at 50% opacity, hidden at first. The PC slice views outline the shown surfaces on the T1. While the left stick turns the bundle, those views pause and the outlines hide, then catch up when the stick returns to rest. [docs/decisions/freesurfer-surfaces.md](docs/decisions/freesurfer-surfaces.md) records the design.
 
 ### Session log
 Clicking **End** appends one row to `Resources/Logs/tractvrV1_log.csv`. The row holds the task duration, the number of updates and cube moves (sphere moves are not counted), the remaining fiber count, the controller button counts, and the distance and rotation of the headset.

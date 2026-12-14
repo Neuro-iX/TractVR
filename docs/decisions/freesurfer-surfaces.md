@@ -1,6 +1,6 @@
 date: 2026-12-14
 sources: grill of 2026-12-14 on adding the FreeSurfer pial and orig surfaces
-status: settled, not built
+status: built 2026-12-14 at 2ea626c
 
 # FreeSurfer surfaces in the headset
 
@@ -19,7 +19,7 @@ TractVR loads the lh/rh pial and orig surfaces through the SlicerFreeSurfer exte
 - Q10 and Q11. The list works like Structures shown. Any number of surfaces can show at once, including none. A right push toggles a row, and its tab is green when shown and red when hidden.
 - Q12. Without the extension or without `surf`, the anatomy loads as today. The Surfaces row reads "no extension" or "no surfaces" in grey, and a right push does nothing.
 - Q14. The list has a Mode row cycling None, Some and All, then the four toggle rows. The main row shows the mode, as Structures does.
-- Q15. The PC's 2D slice views outline the shown surfaces, as Slicer does by default. Each bundle turn step then re-cuts every shown surface in the three 2D views. The turn cost needs reading after the build.
+- Q15. The PC's 2D slice views outline the shown surfaces, as Slicer does by default. Each bundle turn step then re-cuts every shown surface in the three 2D views. Measured after the build, a turn step cost 25 ms with both pial surfaces and 50 ms with all four, against 5 ms without. TractVR therefore pauses the PC slice views while the left stick turns the bundle. The T1 and aseg leave the bundle transform and the outlines hide. When the stick rests, both return in one catch-up of about 44 ms, and the outlines sit on the T1 again. A paused turn step costs about 2 ms. Leaving the T1 off the bundle transform for good had shifted the outlines away from the T1 in the PC views.
 - Q16. Some starts with both pial surfaces.
 
 ## Possible improvements

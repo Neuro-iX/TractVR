@@ -1,6 +1,6 @@
 date: 2026-12-14
 sources: grill of 2026-12-14 on an undo for fiber cuts
-status: settled, not built
+status: built 2026-12-14
 
 # Undo fiber cuts with A then X
 

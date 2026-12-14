@@ -70,11 +70,12 @@ SlicerVirtualReality maps some Quest buttons differently on OpenXR than on OpenV
 | Action | OpenVR (earlier versions) | OpenXR (current) |
 | --- | --- | --- |
 | Move the cube or sphere | Left controller | Left controller |
-| Move the scene with both hands | Both grips | Not available. A and X held together do nothing, and X does not shrink the tool while A is held. |
+| Move the scene with both hands | Both grips | Not available. |
 | Fly forward and back | Right thumbstick | Right thumbstick or right trigger |
 | Update Fiber | Right B | Right B, deletes the darker fibers |
-| Switch the tool between red and green | Not available | Right A, short press |
-| Reconnect the headset | Right A, on release | Right A, held 2 s |
+| Switch the tool between red and green | Not available | Right grip |
+| Reconnect the headset | Right A, on release | Automatic after 5 s without headset images |
+| Undo the last cut | Not available | Right A held, then left X |
 | Centre the fiber bundle in view | Not available: the bundle floats above the steps | Right stick click, in both modes |
 | Switch between room and passthrough | Right A, on release | Passthrough row of the left menu |
 | Turn and tilt the fiber bundle | Left thumbstick | Left thumbstick |

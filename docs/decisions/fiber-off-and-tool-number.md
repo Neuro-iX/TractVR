@@ -12,7 +12,7 @@ With Fibers Off, the Fiber features rows below it turn grey and do nothing. The 
 - Q2. Number is the last row: Tool, Size, Colour, Distance, Number.
 - Q3. The number counts the fibers the tool touches, inside or crossing it. It is the set the cut uses, in red and in green mode.
 - Q4. The text takes the tool colour, opaque and brighter than the see-through tool.
-- Q5. The text is 15 mm high whatever the tool size, because a 1 mm tool would make scaled text unreadable.
+- Q5. The text height does not follow the tool size, because a 1 mm tool would make scaled text unreadable. It was 15 mm at first. A later request set it to 3 mm, adjustable from 1 to 10 mm on a Number size row.
 - Q6. The text faces the eyes and draws over the fibers and the tool.
 - Q7. Number starts Off and lasts until Slicer closes.
 - Q8. The row reads Number: On with a green tab or Number: Off with a red tab. It turns grey with no tab when the tool is Off.

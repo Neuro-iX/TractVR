@@ -48,7 +48,7 @@ TOOL_START_POSITION = (30.0, 40.0, 50.0)
 TOOL_CYCLE = ("cube", "sphere", None)
 TOOL_COLOR = (1.0, 0.0, 0.0)
 TOOL_KEEP_COLOR = (0.0, 1.0, 0.0)
-A_HOLD_RECONNECT_S = 2.0
+UNDO_FLASH_COLOR = (1.0, 0.9, 0.1)
 MENU_AHEAD_M = 0.45
 MENU_BELOW_GAZE_DEG = 35.0
 MENU_LIFT_M = 0.10
@@ -527,8 +527,8 @@ class CuttingTool:
         if self.vrActor is not None:
             self.vrActor.GetProperty().SetColor(*color)
 
-    def flash(self, durationMs=200):
-        self._paint((1, 1, 1))
+    def flash(self, durationMs=200, color=(1, 1, 1)):
+        self._paint(color)
         QTimer.singleShot(durationMs, lambda: self._paint(self.color))
 
 
@@ -794,6 +794,7 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.ui.sphereButton.clicked.connect(self.logic.onSphereCreate)
         self.ui.sizeCube.valueChanged.connect(self.logic.onToolSizeChanged)
         self.ui.saveFiber.clicked.connect(self.logic.onSaveFiber)
+        self.ui.undoFiber.clicked.connect(self.logic.undoCut)
         self.ui.saveFiber.enabled = False
         self.ui.endTask.clicked.connect(self.logic.onEndTask)
         self.ui.restartSlicer.clicked.connect(self.onRestartSlicer)
@@ -920,6 +921,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.startTime = None
         self.endTime = None
         self.updateClickCount = 0
+        self.undoClickCount = 0
+        self._cutHistory = []
+        self._cutCurrent = None
         self.cubeMoveCount = 0
         self.timeRunning = False
 
@@ -935,8 +939,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._bButtonDown = False  # state flag: True between press and release
         self._aButtonDown = False
         self._aChord = False
-        self._aPresses = 0
-        self._aReconnected = False
         self._keepMode = False
         self._fadeNode = None
         self._fadeExtract = None
@@ -1268,6 +1270,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self.disableSelection()
                 self.startTime = time.perf_counter()
                 self.updateClickCount = 0
+                self.undoClickCount = 0
                 self.cubeMoveCount = 0
                 self.timeRunning = True
                 self.profiler.reset()
@@ -1650,7 +1653,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _onShrinkToolEvent(self, caller, event, calldata):
         pressed = self._isButtonPress("x", calldata)
         if pressed and self._aButtonDown:
-            self._aChord = True
+            if not self._aChord:
+                self._aChord = True
+                self.undoCut()
         elif pressed:
             with self.profiler.timed("X/Y: resize tool"):
                 self._resizeActiveTool(-TOOL_SIZE_STEP_MM)
@@ -2385,16 +2390,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._aButtonDown = self._isButtonPress("a", calldata)
         if self._aButtonDown and not wasDown:
             self._aChord = False
-            self._aReconnected = False
-            self._aPresses += 1
-            press = self._aPresses
-            QTimer.singleShot(int(A_HOLD_RECONNECT_S * 1000), lambda: self._onAHeld(press))
-
-    def _onAHeld(self, press):
-        if press != self._aPresses or not self._aButtonDown or self._aChord:
-            return
-        self._aReconnected = True
-        self._reconnectVR()
 
     def _toggleKeepMode(self):
         if self.activeTool is None:
@@ -2474,12 +2469,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     turn.SetElement(r, c, rotation[r][c])
                 turn.SetElement(r, 3, pivot[r] - sum(rotation[r][c] * pivot[c] for c in range(3)))
             self._rotateBundle(turn)
-
-    def _reconnectVR(self):
-        if not self._restartAllowed("A"):
-            return
-        print("[VR] A held 2 s: reconnecting the headset.")
-        self.onStartVR(resetSession=False)
 
     def _recenterFiberBundleInView(self):
         pivot = self._getFiberPivotWorld()
@@ -2840,6 +2829,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         self.fbn = fiberBundle
         self._fibersShown = True
+        self._cutHistory = []
+        self._cutCurrent = None
         self._applyFiberWidth()
         self.implicitBool = vtk.vtkImplicitBoolean()
         self.implicitBool.SetOperationTypeToUnion()
@@ -3165,12 +3156,22 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self.activeTool.flash()
         self.updateClickCount += 1
 
+        previous = self._cutCurrent
+        if previous is None:
+            previous = vtk.vtkPolyData()
+            previous.DeepCopy(self.fbn.GetPolyData())
+        if outputPD.GetNumberOfLines() != previous.GetNumberOfLines():
+            self._cutHistory.append(previous)
         polyCopy = vtk.vtkPolyData()
         polyCopy.DeepCopy(outputPD)
-        passThrough = vtk.vtkPassThrough()
-        passThrough.SetInputData(polyCopy)
-        passThrough.Update()
+        self._showBundlePolyData(polyCopy)
+        self.profiler.add("B: update fiber", (time.perf_counter() - started) * 1000.0)
 
+    def _showBundlePolyData(self, polyData):
+        passThrough = vtk.vtkPassThrough()
+        passThrough.SetInputData(polyData)
+        passThrough.Update()
+        self._cutCurrent = polyData
         self.fbn.SetMeshConnection(passThrough.GetOutputPort())
         self.efr = self.fbn.GetExtractFromROI()
         self._ensureFadeNode()
@@ -3178,7 +3179,20 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._fiberIndex = None
         self._appliedCut = None
         self._updateFiberDisplay()
-        self.profiler.add("B: update fiber", (time.perf_counter() - started) * 1000.0)
+
+    def undoCut(self):
+        if self.efr is None or not self._cutHistory:
+            print("[VR][undo] nothing to undo.")
+            return
+        started = time.perf_counter()
+        polyData = self._cutHistory.pop()
+        self._showBundlePolyData(polyData)
+        self._refreshCut(force=True)
+        if self.activeTool is not None:
+            self.activeTool.flash(color=UNDO_FLASH_COLOR)
+        self.undoClickCount += 1
+        self.profiler.add("A+X: undo cut", (time.perf_counter() - started) * 1000.0)
+        print(f"[VR][undo] last cut undone: {polyData.GetNumberOfLines()} fibers, {len(self._cutHistory)} more cuts can be undone.")
 
        # >>> NEW: nettoyage des observeurs VR
     def _teardownVRSensors(self):
@@ -3246,6 +3260,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
             print(f"Durée totale : {duration:.2f} secondes")
             print(f"Nombre de clics sur 'Update' : {self.updateClickCount}")
+            print(f"Nombre d'annulations : {self.undoClickCount}")
             print(f"Nombre de déplacements du cube : {self.cubeMoveCount}")
 
             # >>> NEW: print métriques VR
@@ -3253,7 +3268,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             print(f"[VR] HMD distance: {self.hmdDistance_mm:.1f} mm | rotation: {self.hmdRotation_deg:.1f}°")
             self.profiler.report("session", self.profiler.session)
 
-            self.saveResultsToFile(duration, self.updateClickCount, self.cubeMoveCount, numFibers,self.buttonPressCount,
+            self.saveResultsToFile(duration, self.updateClickCount, self.undoClickCount, self.cubeMoveCount, numFibers,self.buttonPressCount,
                 self.buttonReleaseCount,
                 self.interactionCount,
                 self.hmdDistance_mm,
@@ -3282,9 +3297,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     #         writer.writerow([timestamp, f"{duration:.2f}", updateClicks, moveCount, numFibers])
     #         print(f"[DEBUG] Chemin de fichier : {logFile}")
 
-    def saveResultsToFile(self, duration, updateClicks, moveCount, numFibers,
+    def saveResultsToFile(self, duration, updateClicks, undoClicks, moveCount, numFibers,
                           vrPress, vrRelease, vrInteractions, hmdDistMM, hmdRotDeg):
         logFile = self.getLogFilePath()
+        self._addUndoColumn(logFile)
         fileExists = os.path.isfile(logFile)
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -3295,6 +3311,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     "Horodatage",
                     "Durée (s)",
                     "Nb Update",
+                    "Nb Undo",
                     "Nb Déplacements Cube",
                     "Fibres restantes",
                     "VR Press",
@@ -3307,6 +3324,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 timestamp,
                 f"{duration:.2f}",
                 updateClicks,
+                undoClicks,
                 moveCount,
                 numFibers,
                 vrPress,
@@ -3316,6 +3334,21 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 f"{hmdRotDeg:.1f}"
             ])
             print(f"[DEBUG] Chemin de fichier : {logFile}")
+
+    @staticmethod
+    def _addUndoColumn(logFile):
+        if not os.path.isfile(logFile):
+            return
+        with open(logFile, newline="") as f:
+            rows = list(csv.reader(f))
+        if not rows or "Nb Undo" in rows[0] or "Nb Update" not in rows[0]:
+            return
+        at = rows[0].index("Nb Update") + 1
+        for i, row in enumerate(rows):
+            if len(row) >= at:
+                row.insert(at, "Nb Undo" if i == 0 else "")
+        with open(logFile, mode="w", newline="") as f:
+            csv.writer(f).writerows(rows)
 
 
 

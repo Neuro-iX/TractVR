@@ -1,6 +1,6 @@
 date: 2026-12-14
 sources: grill of 2026-12-14 on greying the fiber rows and a fiber count inside the tool
-status: settled, not built
+status: built 2026-12-14
 
 # Fibers Off greys its list, and the tool shows its fiber count
 

@@ -43,7 +43,6 @@ FRAMES_BEFORE_AUTO_RECONNECT = 30
 FREEZE_REARM_EVERY_S = 0.5
 TOOL_SIZE_STEP_MM = 5
 TOOL_SIZE_LADDER_MM = (1, 3) + tuple(range(TOOL_SIZE_STEP_MM, TOOL_MAX_SIZE_MM + 1, TOOL_SIZE_STEP_MM))
-TOOL_HAND_GAP_MM = 20.0
 TOOL_START_SIZE_MM = {"cube": 10, "sphere": 20}
 TOOL_START_POSITION = (30.0, 40.0, 50.0)
 TOOL_CYCLE = ("cube", "sphere", None)
@@ -56,7 +55,13 @@ MENU_LIFT_M = 0.10
 FIBER_WIDTH_PX = 1.0
 FIBER_FEATURES = ("Thickness", "Opacity", "Darkness")
 FIBER_FEATURE_RANGE = {"Thickness": (1, 10), "Opacity": (1, 10), "Darkness": (0, 9)}
-FIBER_FEATURE_START = {"Thickness": 1, "Opacity": 6, "Darkness": 1}
+FIBER_FEATURE_START = {"Thickness": 1, "Opacity": 3, "Darkness": 5}
+TOOL_FEATURES = ("Size", "Colour", "Distance")
+TOOL_DISTANCE_START_MM = 20
+TOOL_DISTANCE_MIN_MM = 10
+TOOL_DISTANCE_MAX_MM = 100
+TOOL_DISTANCE_STEP_MM = 10
+MENU_FEATURE_ROWS = {"Fiber features": FIBER_FEATURES, "Tool features": TOOL_FEATURES}
 FIBER_FEATURE_PERCENT_STEP = 10
 MENU_CLOSE_FLIGHT_M = 0.25
 TOOL_OPACITY = 0.3
@@ -116,6 +121,11 @@ def _cross(a, b):
         a[2] * b[0] - a[0] * b[2],
         a[0] * b[1] - a[1] * b[0],
     )
+
+def _levelled(v, up):
+    rise = v[0] * up[0] + v[1] * up[1] + v[2] * up[2]
+    flat = (v[0] - rise * up[0], v[1] - rise * up[1], v[2] - rise * up[2])
+    return _normalize(flat) if _norm(flat) > 1e-3 else None
 
 def _dot(a, b):
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -924,6 +934,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         # >>> NEW: left stick turntable rotation + modifier (roll) button
         self._leftStickObserverTag = None
         self._rotationModifierObserverTag = None
+        self._rightGripObserverTag = None
         self._leftStickX = 0.0
         self._leftStickY = 0.0
         self._rightStickX = 0.0
@@ -988,6 +999,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._menuStickLatched = False
         self._menuRepeat = None
         self._fiberFeatures = dict(FIBER_FEATURE_START)
+        self._toolDistanceMm = TOOL_DISTANCE_START_MM
         self._rayWidthTag = None
         self._fileModels = None
         self._fileModelScanAt = 0.0
@@ -1354,6 +1366,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     )
                     self._buttonObserversIds.append(self._rotationModifierObserverTag)
 
+                    self._rightGripObserverTag = self.vrInteractor.AddObserver(
+                        ControllerEvents.RightGripClickEvent, self._onRightGripEvent, highPriority
+                    )
+                    self._buttonObserversIds.append(self._rightGripObserverTag)
+
                     self._rightTriggerObserverTag = self.vrInteractor.AddObserver(
                         ControllerEvents.RightTriggerClickEvent, self._onRightTriggerEvent, highPriority
                     )
@@ -1654,6 +1671,44 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._updateMenuLabels()
         print(f"[VR][menu] Fiber {name.lower()}: {self._fiberFeatureLabel(name)}")
 
+    def _featureLabel(self, name):
+        if name in FIBER_FEATURES:
+            return self._fiberFeatureLabel(name)
+        if self.activeTool is None:
+            return "no tool"
+        if name == "Size":
+            return f"{self.activeTool.size:g} mm"
+        if name == "Colour":
+            return "green" if self._keepMode else "red"
+        return f"{self._toolDistanceMm:g} mm"
+
+    def _stepFeature(self, name, step, wrap):
+        if name in FIBER_FEATURES:
+            self._stepFiberFeature(name, step, wrap)
+            return
+        if self.activeTool is None:
+            return
+        if name == "Size":
+            ladder = list(TOOL_SIZE_LADDER_MM)
+            size = self.activeTool.size
+            if step > 0:
+                target = next((v for v in ladder if v > size), ladder[0] if wrap else None)
+            else:
+                target = next((v for v in reversed(ladder) if v < size), ladder[-1] if wrap else None)
+            if target is None:
+                return
+            if self._setActiveToolSize(target):
+                self._syncSizeSlider()
+        else:
+            values = list(range(TOOL_DISTANCE_MIN_MM, TOOL_DISTANCE_MAX_MM + 1, TOOL_DISTANCE_STEP_MM))
+            index = values.index(self._toolDistanceMm) + step
+            if not wrap and not 0 <= index < len(values):
+                return
+            self._toolDistanceMm = values[index % len(values)]
+            self._followLeftController()
+        self._updateMenuLabels()
+        print(f"[VR][menu] Tool {name.lower()}: {self._featureLabel(name)}")
+
     def _applyFadeBrightness(self):
         if self._fadeLut is None:
             return
@@ -1758,6 +1813,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             f"   Passthrough: {'on' if passthrough else 'off'}",
             f"   Structures shown: {structures}",
             "   Save fiber bundle",
+            "   Tool features",
             "   Fiber features",
             "   Stopping: off",
         ])
@@ -1766,6 +1822,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Passthrough": MENU_TAB_CHANGES if passthrough else MENU_TAB_OFF,
             "Structures shown": MENU_TAB_OPENS,
             "Save fiber bundle": MENU_TAB_OPENS,
+            "Tool features": MENU_TAB_OPENS,
             "Fiber features": MENU_TAB_OPENS,
             "Stopping": MENU_TAB_OFF,
         }
@@ -1791,13 +1848,17 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 f"   {self._saveStatus or 'Save'}",
             ])
             subTabs = [MENU_TAB_OPENS if len(self.saveFolders) > 1 else None, None, MENU_TAB_CHANGES]
-        elif self.menu.subName == "Fiber features":
-            self.menu.sub.setLabels("Fiber features",
-                                    [f"   {name}: {self._fiberFeatureLabel(name)}" for name in FIBER_FEATURES])
-            subTabs = [MENU_TAB_OPENS] * len(FIBER_FEATURES)
+        elif self.menu.subName in MENU_FEATURE_ROWS:
+            names = MENU_FEATURE_ROWS[self.menu.subName]
+            noTool = self.menu.subName == "Tool features" and self.activeTool is None
+            self.menu.sub.setLabels(self.menu.subName, [f"   {name}: {self._featureLabel(name)}" for name in names],
+                                    [MENU_TEXT_OFF if noTool else MENU_TEXT] * len(names))
+            subTabs = [None if noTool else MENU_TAB_OPENS] * len(names)
+            if "Colour" in names and not noTool:
+                subTabs[names.index("Colour")] = MENU_TAB_CHANGES if self._keepMode else MENU_TAB_OFF
             if self.menu.detailOpen:
-                name = FIBER_FEATURES[self.menu.sub.highlight]
-                self.menu.detail.setLabels(name, [f"   {self._fiberFeatureLabel(name)}"])
+                name = names[self.menu.sub.highlight]
+                self.menu.detail.setLabels(name, [f"   {self._featureLabel(name)}"])
                 self.menu.detail.setArrows()
         self.menu.setRightTabs(mainTabs, subTabs)
 
@@ -1832,7 +1893,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _menuStickUpDown(self, step, wrap=True):
         if self.menu.detailOpen:
-            self._stepFiberFeature(FIBER_FEATURES[self.menu.sub.highlight], -step, wrap)
+            self._stepFeature(MENU_FEATURE_ROWS[self.menu.subName][self.menu.sub.highlight], -step, wrap)
             return
         if not self.menu.move(step, wrap):
             return
@@ -1846,11 +1907,16 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.menu.subName == "MRI" or self.menu.detailOpen:
             self._toggleMenu()
             return
-        if self.menu.subName == "Fiber features":
-            name = FIBER_FEATURES[self.menu.sub.highlight]
-            self.menu.openDetail(name, [f"   {self._fiberFeatureLabel(name)}"])
+        if self.menu.subName in MENU_FEATURE_ROWS:
+            name = MENU_FEATURE_ROWS[self.menu.subName][self.menu.sub.highlight]
+            if self.menu.subName == "Tool features" and self.activeTool is None:
+                print("[VR][menu] no tool shown. The left grip cycles cube, sphere and no tool.")
+            elif name == "Colour":
+                self._toggleKeepMode()
+            else:
+                self.menu.openDetail(name, [f"   {self._featureLabel(name)}"])
+                print(f"[VR][menu] {name} panel opened")
             self._updateMenuLabels()
-            print(f"[VR][menu] Fiber {name.lower()} panel opened")
             return
         if self.menu.subName == "Structures shown":
             self._structuresRight(self.menu.sub.highlight)
@@ -2134,8 +2200,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._aPresses += 1
             press = self._aPresses
             QTimer.singleShot(int(A_HOLD_RECONNECT_S * 1000), lambda: self._onAHeld(press))
-        elif wasDown and not self._aButtonDown and not self._aChord and not self._aReconnected:
-            self._toggleKeepMode()
 
     def _onAHeld(self, press):
         if press != self._aPresses or not self._aButtonDown or self._aChord:
@@ -2150,7 +2214,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self.activeTool.setColor(self._toolColor())
             self._configureFiberFilter()
             self._updateFiberDisplay()
-        print(f"[VR][tool] A: tool is {mode}.")
+        print(f"[VR][tool] tool is {mode}.")
+        if self.menu.isOpen:
+            self._updateMenuLabels()
 
     def _toolColor(self):
         return TOOL_KEEP_COLOR if self._keepMode else TOOL_COLOR
@@ -2238,8 +2304,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         forward = _normalize((-m.GetElement(0, 2), -m.GetElement(1, 2), -m.GetElement(2, 2)))
         distance = _norm([p - h for p, h in zip(pivot, headPos)])
         target = [h + f * distance for h, f in zip(headPos, forward)]
+        delta = [p - t for p, t in zip(pivot, target)]
+        if not self._passthroughMode():
+            up = _normalize(renderWindow.GetPhysicalViewUp())
+            rise = sum(d * u for d, u in zip(delta, up))
+            delta = [d - rise * u for d, u in zip(delta, up)]
         shift = vtk.vtkTransform()
-        shift.Translate(pivot[0] - target[0], pivot[1] - target[1], pivot[2] - target[2])
+        shift.Translate(*delta)
         currentMatrix = vtk.vtkMatrix4x4()
         renderWindow.GetPhysicalToWorldMatrix(currentMatrix)
         newMatrix = vtk.vtkMatrix4x4()
@@ -2331,6 +2402,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         m = vtk.vtkMatrix4x4()
         head.GetMatrixTransformToParent(m)
         look = _normalize((-m.GetElement(0, 2), -m.GetElement(1, 2), -m.GetElement(2, 2)))
+        if not self._passthroughMode():
+            look = _levelled(look, up)
+            if look is None:
+                look = _levelled((m.GetElement(0, 1), m.GetElement(1, 1), m.GetElement(2, 1)), up)
+            if look is None:
+                return
         right = _cross(look, up)
         if _norm(right) < 1e-6 or _norm(look) < 1e-6:
             return
@@ -2374,6 +2451,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.menu.isOpen:
             return False
         return abs(self._leftStickX) >= VR_STICK_DEADZONE or abs(self._leftStickY) >= VR_STICK_DEADZONE
+
+    @vtk.calldata_type(vtk.VTK_OBJECT)
+    def _onRightGripEvent(self, caller, event, calldata):
+        caller.GetCommand(self._rightGripObserverTag).AbortFlagOn()
+        if self._isButtonPress("rightGrip", calldata):
+            with self.profiler.timed("Right grip: switch red and green"):
+                self._toggleKeepMode()
 
     # >>> NEW: grip gauche (left_grip_click) -> modificateur de mode de rotation (roulis)
     @vtk.calldata_type(vtk.VTK_OBJECT)
@@ -2666,6 +2750,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._syncSizeSlider()
         self._refreshCut(force=True)
         print(f"[VR][tool] {kind} active, {tool.size} mm")
+        if self.menu.isOpen:
+            self._updateMenuLabels()
 
     def _cycleTool(self):
         current = self.activeTool.kind if self.activeTool is not None else None
@@ -2687,6 +2773,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._configureFiberFilter()
         self._updateFiberDisplay()
         print("[VR][tool] no tool, all fibers shown")
+        if self.menu.isOpen:
+            self._updateMenuLabels()
 
     def _onToolMoved(self, tool):
         if tool is self.activeTool and not self._cutTimer.isActive():
@@ -2714,7 +2802,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if (0.0, 0.0, 0.0) in axes:
             return
         forward = [-a for a in axes[2]]
-        offset = TOOL_HAND_GAP_MM + tool.size / 2.0
+        offset = self._toolDistanceMm + tool.size / 2.0
         if tool.kind == "sphere":
             rotation = [[1.0 if r == c else 0.0 for c in range(3)] for r in range(3)]
         else:
@@ -2832,6 +2920,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self._setActiveToolSize(target):
             self._syncSizeSlider()
         print(f"[VR][tool] {self.activeTool.kind} size {self.activeTool.size} mm")
+        if self.menu.isOpen:
+            self._updateMenuLabels()
 
     def onToolSizeChanged(self, value):
         self._setActiveToolSize(value)

@@ -2,12 +2,12 @@ import math
 
 import vtk
 
-MENU_MAIN_ROWS = ("MRI", "Passthrough", "Structures shown", "Save fiber bundle", "Tool features", "Fiber features", "Stopping")
+MENU_MAIN_ROWS = ("MRI", "Passthrough", "Structures shown", "Surfaces", "Save fiber bundle", "Tool features", "Fiber features", "Stopping")
 MENU_RIGHT_TEXT_M = 0.024
 MENU_MRI_ROWS = ("Off", "Axial", "Coronal", "Sagittal")
 MENU_WIDTH_M = 0.19
-MENU_SUB_WIDTHS_M = {"MRI": 0.10, "Structures shown": 0.24, "Save fiber bundle": 0.27, "Tool features": 0.19, "Fiber features": 0.18}
-MENU_SUB_VISIBLE_ROWS = {"MRI": 4, "Structures shown": 12, "Save fiber bundle": 3, "Tool features": 3, "Fiber features": 3}
+MENU_SUB_WIDTHS_M = {"MRI": 0.10, "Structures shown": 0.24, "Surfaces": 0.17, "Save fiber bundle": 0.27, "Tool features": 0.19, "Fiber features": 0.18}
+MENU_SUB_VISIBLE_ROWS = {"MRI": 4, "Structures shown": 12, "Surfaces": 5, "Save fiber bundle": 3, "Tool features": 3, "Fiber features": 3}
 MENU_DETAIL_WIDTH_M = 0.13
 MENU_SUB_GAP_M = 0.006
 MENU_ROW_M = 0.022

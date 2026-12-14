@@ -1754,7 +1754,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if error:
             print(f"[VR][anatomy] {error}")
             return error
-        print(f"[VR][anatomy] T1 and {len(self.anatomy.structures)} aseg structures loaded from {folder} "
+        for message in self.anatomy.surfaceMessages:
+            print(f"[VR][anatomy] {message}")
+        print(f"[VR][anatomy] T1, {len(self.anatomy.structures)} aseg structures and "
+              f"{len(self.anatomy.surfaceNodes)} FreeSurfer surfaces loaded from {folder} "
               f"in {time.perf_counter() - started:.1f} s, centred on the fiber bundle.")
         self._showAnatomyChange()
         return None
@@ -1804,7 +1807,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if not a.loaded():
             mri = "no anatomy"
             structures = "no anatomy"
+            surfaces = "no anatomy"
         else:
+            surfaces = a.surfaceStatus or a.surfaceMode.lower()
             mri = "off" if a.plane is None else a.sliceLabel()
             structures = a.structureMode.lower()
         passthrough = self._passthroughMode()
@@ -1812,6 +1817,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             f"   MRI: {mri}",
             f"   Passthrough: {'on' if passthrough else 'off'}",
             f"   Structures shown: {structures}",
+            f"   Surfaces: {surfaces}",
             "   Save fiber bundle",
             "   Tool features",
             "   Fiber features",
@@ -1821,6 +1827,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "MRI": MENU_TAB_OPENS,
             "Passthrough": MENU_TAB_CHANGES if passthrough else MENU_TAB_OFF,
             "Structures shown": MENU_TAB_OPENS,
+            "Surfaces": MENU_TAB_OPENS if self._surfacesAvailable() else None,
             "Save fiber bundle": MENU_TAB_OPENS,
             "Tool features": MENU_TAB_OPENS,
             "Fiber features": MENU_TAB_OPENS,
@@ -1840,6 +1847,16 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 [MENU_TEXT] + [MENU_TEXT if label in shown else MENU_TEXT_OFF for label in order],
                 bandItem=0, pinned=1)
             subTabs = [modeColor] + [MENU_TAB_CHANGES if label in shown else MENU_TAB_OFF for label in order]
+        elif self.menu.subName == "Surfaces":
+            shown = a.shownSurfaces()
+            rows = a.surfaces()
+            modeColor = {"None": MENU_TAB_OFF, "Some": MENU_TAB_FEW, "All": MENU_TAB_CHANGES}[a.surfaceMode]
+            self.menu.sub.setLabels(
+                "Surfaces",
+                [f"   Mode: {a.surfaceMode}"] + [f"   {name}" for _, name in rows],
+                [MENU_TEXT] + [MENU_TEXT if key in shown else MENU_TEXT_OFF for key, _ in rows],
+                bandItem=0, pinned=1)
+            subTabs = [modeColor] + [MENU_TAB_CHANGES if key in shown else MENU_TAB_OFF for key, _ in rows]
         elif self.menu.subName == "Save fiber bundle":
             folder = self._saveFolder()
             self.menu.sub.setLabels("Save fiber bundle", [
@@ -1863,8 +1880,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.menu.setRightTabs(mainTabs, subTabs)
 
     def _openSubmenu(self, name):
-        if name in ("MRI", "Structures shown") and not self.anatomy.loaded():
+        if name in ("MRI", "Structures shown", "Surfaces") and not self.anatomy.loaded():
             print("[VR][menu] no anatomy loaded. Use Load anatomy in the module panel.")
+            return
+        if name == "Surfaces" and not self._surfacesAvailable():
+            print(f"[VR][menu] Surfaces: {self.anatomy.surfaceStatus}. See the anatomy load lines in the log.")
             return
         highlight = 0
         if name == "MRI":
@@ -1921,6 +1941,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.menu.subName == "Structures shown":
             self._structuresRight(self.menu.sub.highlight)
             return
+        if self.menu.subName == "Surfaces":
+            self._surfacesRight(self.menu.sub.highlight)
+            return
         if self.menu.subName == "Save fiber bundle":
             self._saveRight(self.menu.sub.highlight)
             return
@@ -1951,6 +1974,20 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self.menu.sub.setHighlight(1)
             print(f"[VR][menu] {name} {'on' if label in a.shownLabels() else 'off'}")
         self._showAnatomyChange()
+
+    def _surfacesAvailable(self):
+        return self.anatomy.loaded() and self.anatomy.surfaceStatus is None
+
+    def _surfacesRight(self, row):
+        a = self.anatomy
+        if row == 0:
+            a.cycleSurfaceMode()
+            print(f"[VR][menu] Surfaces: {a.surfaceMode}, {len(a.shownSurfaces())} shown")
+        else:
+            key, name = a.surfaces()[row - 1]
+            a.toggleSurface(key)
+            print(f"[VR][menu] {name} {'on' if key in a.shownSurfaces() else 'off'}")
+        self._updateMenuLabels()
 
     def _saveRight(self, row):
         if row == 0 and len(self.saveFolders) > 1:
@@ -2437,6 +2474,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         else:
             with self.profiler.timed("Left stick: turn bundle"):
                 self._applyTurntableRotation(self._leftStickX, self._leftStickY)
+        rotating = self._isRotating()
+        if self.anatomy.loaded() and rotating != self.anatomy.slicerViewsPaused:
+            with self.profiler.timed("PC slice views: pause while turning" if rotating else "PC slice views: catch up after turning"):
+                self.anatomy.pauseSlicerViews(rotating)
         self._sliceTick()
         with self.profiler.timed("Right stick: fly where you look"):
             self._flyTick()
@@ -2447,7 +2488,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         a = self.anatomy
         return (f"{'passthrough' if self._passthroughMode() else 'room'}, "
                 f"MRI {a.plane.lower() if a.plane else 'off'}, "
-                f"structures {a.structureMode.lower() if a.loaded() else 'off'} ({len(a.shownLabels())})")
+                f"structures {a.structureMode.lower() if a.loaded() else 'off'} ({len(a.shownLabels())}), "
+                f"surfaces {len(a.shownSurfaces()) if a.loaded() else 0}")
 
     def _isRotating(self):
         if self.menu.isOpen:

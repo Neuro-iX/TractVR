@@ -67,6 +67,16 @@ MRI_DATA_THRESHOLD_RATIO = 0.05
 STRUCTURE_SMOOTHING_ITERATIONS = 20
 PLANE_AXES = {"Axial": (0, 1, 2), "Coronal": (0, 2, 1), "Sagittal": (1, 2, 0)}
 SHIFT_NODE_NAME = "TractVR anatomy shift"
+SURFACE_FOLDER = "surf"
+SURFACE_FILE_TYPE = "FreeSurfer model"
+SURFACES = (
+    ("lh.pial", "Left pial", (205, 62, 78)),
+    ("rh.pial", "Right pial", (205, 62, 78)),
+    ("lh.orig", "Left orig", (245, 245, 245)),
+    ("rh.orig", "Right orig", (245, 245, 245)),
+)
+DEFAULT_FEW_SURFACES = ("lh.pial", "rh.pial")
+SURFACE_KEEP_RATIO = 0.25
 SLICE_NODE_NAME = "TractVR T1 slice"
 
 
@@ -89,6 +99,12 @@ class AnatomyOverlay:
         self.structures = []
         self.structureMode = "Some"
         self.fewLabels = set(DEFAULT_FEW_LABELS)
+        self.surfaceNodes = {}
+        self.surfaceMode = "None"
+        self.fewSurfaces = set(DEFAULT_FEW_SURFACES)
+        self.surfaceStatus = "no anatomy"
+        self.surfaceMessages = []
+        self.slicerViewsPaused = False
         self.lower = self.upper = None
         self.dataLower = self.dataUpper = None
         self._reslice = None
@@ -104,8 +120,10 @@ class AnatomyOverlay:
         if missing:
             return f"Missing {', '.join(missing)}"
         plane, mode, few = self.plane, self.structureMode, self.fewLabels
+        surfaceMode, fewSurfaces = self.surfaceMode, self.fewSurfaces
         self.remove()
         self.plane, self.structureMode, self.fewLabels = plane, mode, few
+        self.surfaceMode, self.fewSurfaces = surfaceMode, fewSurfaces
         self.volume = slicer.util.loadVolume(t1Path, {"name": "T1"})
         aseg = slicer.util.loadLabelVolume(asegPath, {"name": "aseg", "show": False})
         self.shiftNode = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLLinearTransformNode", SHIFT_NODE_NAME)
@@ -113,9 +131,11 @@ class AnatomyOverlay:
         self.nodes = [self.volume, aseg, self.shiftNode]
         self._measureVolume()
         self._centreOn(bundleNode)
+        self.pauseSlicerViews(False)
         self.structures = _presentStructures(aseg)
         self.structureNodes = {label: self._structureModel(aseg, label, name, color) for label, name, color in self.structures}
         self.nodes += list(self.structureNodes.values())
+        self._loadSurfaces(folder)
         self._buildSlice()
         self.position = {name: (self.dataLower[n] + self.dataUpper[n]) / 2.0 for name, (_, _, n) in PLANE_AXES.items()}
         self._applyStructures()
@@ -302,10 +322,96 @@ class AnatomyOverlay:
             self.fewLabels.add(label)
         self._applyStructures()
 
+    def pauseSlicerViews(self, paused):
+        self.slicerViewsPaused = paused
+        if self.shiftNode is None:
+            return
+        for node in (self.volume, self.labelVolume):
+            node.SetAndObserveTransformNodeID(None if paused else self.shiftNode.GetID())
+        for model in self.surfaceNodes.values():
+            model.GetDisplayNode().SetVisibility2D(not paused)
+
+    def surfaces(self):
+        return [(key, name) for key, name, _ in SURFACES if key in self.surfaceNodes]
+
+    def shownSurfaces(self):
+        return _shown(self.surfaceMode, self.fewSurfaces, [key for key, _ in self.surfaces()])
+
+    def cycleSurfaceMode(self):
+        self.surfaceMode = STRUCTURE_MODES[(STRUCTURE_MODES.index(self.surfaceMode) + 1) % len(STRUCTURE_MODES)]
+        self._applySurfaces()
+
+    def toggleSurface(self, key):
+        self.surfaceMode, self.fewSurfaces = _toggled(self.surfaceMode, self.fewSurfaces,
+                                                      [k for k, _ in self.surfaces()], key)
+        self._applySurfaces()
+
+    def _applySurfaces(self):
+        shown = self.shownSurfaces()
+        for key, model in self.surfaceNodes.items():
+            model.GetDisplayNode().SetVisibility(key in shown)
+
+    def _loadSurfaces(self, folder):
+        self.surfaceMessages = []
+        if not hasattr(slicer.modules, "nibabelmodelio"):
+            self.surfaceStatus = "no extension"
+            self.surfaceMessages.append("FreeSurfer surfaces skipped: install the SlicerFreeSurfer extension.")
+            return
+        for key, name, color in SURFACES:
+            path = os.path.join(folder, SURFACE_FOLDER, key)
+            if not os.path.exists(path):
+                self.surfaceMessages.append(f"FreeSurfer surface missing: {path}")
+                continue
+            try:
+                model = slicer.util.loadNodeFromFile(path, SURFACE_FILE_TYPE)
+            except Exception as error:
+                self.surfaceMessages.append(f"FreeSurfer surface {key} not loaded: {error}")
+                continue
+            model.SetName(name)
+            model.SetAndObservePolyData(_thinned(model.GetPolyData()))
+            display = model.GetDisplayNode()
+            display.SetColor(*[c / 255.0 for c in color])
+            display.SetOpacity(STRUCTURE_OPACITY)
+            display.SetVisibility2D(not self.slicerViewsPaused)
+            model.SetAndObserveTransformNodeID(self.shiftNode.GetID())
+            self.surfaceNodes[key] = model
+            self.nodes.append(model)
+        self.surfaceStatus = None if self.surfaceNodes else "no surfaces"
+        self._applySurfaces()
+
     def _applyStructures(self):
         shown = self.shownLabels()
         for label, model in self.structureNodes.items():
             model.GetDisplayNode().SetVisibility(label in shown)
+
+
+def _shown(mode, few, keys):
+    if mode == "All":
+        return set(keys)
+    if mode == "Some":
+        return {k for k in keys if k in few}
+    return set()
+
+
+def _toggled(mode, few, keys, key):
+    if mode == "All":
+        return "Some", {k for k in keys if k != key}
+    if mode == "None":
+        return "Some", {key}
+    return mode, (few - {key}) if key in few else (few | {key})
+
+
+def _thinned(polyData):
+    decimate = vtk.vtkQuadricDecimation()
+    decimate.SetInputData(polyData)
+    decimate.SetTargetReduction(1.0 - SURFACE_KEEP_RATIO)
+    decimate.VolumePreservationOn()
+    normals = vtk.vtkPolyDataNormals()
+    normals.SetInputConnection(decimate.GetOutputPort())
+    normals.SplittingOff()
+    normals.ConsistencyOn()
+    normals.Update()
+    return normals.GetOutput()
 
 
 def _presentStructures(aseg):

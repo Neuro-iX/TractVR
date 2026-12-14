@@ -23,7 +23,7 @@ This repository contains the operational virtual reality module intended for rou
 This module is intended for trained professionals using tractography tools in a virtual reality environment.
 
 ## Dependencies
-- 3D Slicer 5.12.0 or 5.12.3
+- 3D Slicer 5.12.3, the only version tested
 - SlicerVirtualReality extension
 - SlicerDMRI extension, for loading fiber bundles
 - SlicerFreeSurfer extension, for the FreeSurfer pial and orig surfaces. Without it, the rest of the anatomy still loads.
@@ -40,7 +40,7 @@ This module is intended for trained professionals using tractography tools in a 
 1. Launch **3D Slicer**
 2. Open the **TractVRV1** module
 3. Load the fiber bundle
-4. Click on **Create cube** or **Create sphere** to create the tool used for fiber editing. Both buttons refuse to run until a fiber bundle is loaded. The slider sets the size of the active tool, from 1 to 75 mm.
+4. Click on **Create cube** or **Create sphere** to create the tool used for fiber editing. Both buttons refuse to run until a fiber bundle is loaded. The slider sets the size of the active tool, from 1 to 50 mm.
 5. Connect the VR headset and make sure that **Steam** and **SteamVR** are installed and running
 6. Start the VR environment by clicking on **Start VR**
 7. In the VR environment, the red tool follows your left controller, 40 mm in front of it by default. Move it to the region where fibers need to be removed. The fibers passing through it turn see-through. Press the side grip on the right controller to turn the tool green. A green tool keeps the fibers it touches solid and makes all the others see-through. Press the grip again to go back to red.
@@ -90,7 +90,7 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Right **B** | Update Fiber: remove the see-through fibers for good. With no tool shown, B does nothing. A green tool that touches no fiber refuses B, so one mistaken press cannot delete the whole bundle. A last single fiber can still be deleted. |
 | Right grip (side button) | Switch the tool between red and green. A red tool makes the fibers it touches see-through. A green tool makes every fiber it does not touch see-through. The colour stays until the next press and is shared by the cube and the sphere. It also works while the menu is open. With no tool shown, the colour does not change. See-through fibers start 50% darker at 50% opacity. The Fiber features list changes both. |
 | Right **A** held, then left **X** | Undo the last fiber cut, from B, Update Fiber or Save. The fibers come back and the tool flashes yellow. Each undo needs a fresh press of A, so a second X during the same hold does nothing. You can undo every cut since the bundle loaded, one at a time. There is no redo, and the next cut starts from the restored bundle. A file already saved stays as it is. With nothing left to undo, nothing happens. X never shrinks the tool while A is held, and X held before A does not undo. It works with the menu open. The Undo button in the module does the same. |
-| Right **A** alone | Nothing. Holding A no longer reconnects the headset. TractVR still reconnects on its own when the headset stops receiving images. |
+| Right **A** alone | Nothing, however long you hold it. It no longer reconnects the headset. TractVR reconnects on its own after 5 s without headset images, and keeps the session counters. **Start VR** also reconnects, but it restarts the session counters. |
 | Right stick | Fly where you look: forward/back along your gaze, left/right level with the floor. In the room, without passthrough, you stay at the same height and forward follows your gaze flattened onto the floor. |
 | Right stick click | Bring the fiber bundle to the centre of your view, at the same distance. In the room it moves you, as flying does, and the room stays. It moves you level only, so your height stays the same. |
 | Left stick click | With an MRI plane shown and the menu closed: turn the bundle about its centre so the slice stands vertical and faces you. The side closer to you stays toward you. Coronal and sagittal end superior up. Axial keeps up whichever of anterior and posterior was closer to up. Click again to see the other side. |
@@ -125,9 +125,7 @@ Click **Load anatomy** and pick a FreeSurfer subject folder. TractVR loads `mri/
 With SlicerFreeSurfer installed, the same load reads `surf/lh.pial`, `rh.pial`, `lh.orig` and `rh.orig`, thinned to 25% of their triangles. That adds about 10 s. Pial surfaces are cortex red and orig surfaces white, at 50% opacity, hidden at first. The PC slice views outline the shown surfaces on the T1. While the left stick turns the bundle, those views pause and the outlines hide, then catch up when the stick returns to rest. [docs/decisions/freesurfer-surfaces.md](docs/decisions/freesurfer-surfaces.md) records the design.
 
 ### Session log
-Clicking **End** appends one row to `Resources/Logs/tractvrV1_log.csv`. The row holds the task duration, the number of updates and cube moves (sphere moves are not counted), the remaining fiber count, the controller button counts, and the distance and rotation of the headset.
-
-The triggers, the grip, X and Y need Slicer 5.12.3.
+Clicking **End** appends one row to `Resources/Logs/tractvrV1_log.csv`. The row holds the task duration, the number of updates, undos and cube moves (sphere moves are not counted), the remaining fiber count, the controller button counts, and the distance and rotation of the headset.
 
 [docs/controls-and-performance.md](docs/controls-and-performance.md) lists each control with its computation time per frame.
 
@@ -150,7 +148,7 @@ To use it, tick **Passthrough (mixed reality)** in the TractVR module and click 
 ## Notes
 - TractVR uses SlicerVR to support VR visualization and controller-based interaction
 For more details on how VR controllers are handled in 3D Slicer, please refer to the official [SlicerVirtualReality](https://github.com/KitwareMedical/SlicerVirtualReality) GitHub repository and developer documentation
-- The VR interaction in this project was implemented using the **OpenVR** backend. Passthrough mode uses the **OpenXR** backend.
+- The controls are built and tested on the **OpenXR** backend with a Meta Quest 3. Passthrough mode needs OpenXR.
 - This repository contains the operational version of the VR module. If you are looking for the version used specifically during the experimental study, please refer to the [TractVR_UserStudy](https://github.com/TinaNant28/TractVR_UserStudy) repository
 
 ## Funding

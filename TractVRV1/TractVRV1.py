@@ -1951,7 +1951,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         passthrough = self._passthroughMode()
         mainLabels = {
             "MRI": f"   MRI: {mri}",
-            "Structures shown": f"   Structures shown: {structures}",
+            "Structures": f"   Structures: {structures}",
             "Surfaces": f"   Surfaces: {surfaces}",
             "Tool features": "   Tool features",
             "Fiber features": "   Fiber features",
@@ -1963,7 +1963,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         mainTabs = {
             "MRI": MENU_TAB_OPENS,
             "Passthrough": MENU_TAB_CHANGES if passthrough else MENU_TAB_OFF,
-            "Structures shown": MENU_TAB_OPENS,
+            "Structures": MENU_TAB_OPENS,
             "Surfaces": MENU_TAB_OPENS if self._surfacesAvailable() else None,
             "Save fiber bundle": MENU_TAB_OPENS,
             "Tool features": MENU_TAB_OPENS,
@@ -1971,13 +1971,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Stopping": MENU_TAB_OFF,
         }
         subTabs = []
-        if self.menu.subName == "Structures shown":
+        if self.menu.subName == "Structures":
             shown = a.shownLabels()
             modeColor = {"None": MENU_TAB_OFF, "Some": MENU_TAB_FEW, "All": MENU_TAB_CHANGES}[a.structureMode]
             names = {label: name for label, name, _ in a.structures}
             order = self._structureOrder
             self.menu.sub.setLabels(
-                "Structures shown",
+                "Structures",
                 [f"   Mode: {a.structureMode}"] + [f"   {names[label]}" for label in order],
                 [MENU_TEXT] + [MENU_TEXT if label in shown else MENU_TEXT_OFF for label in order],
                 bandItem=0, pinned=1)
@@ -2026,14 +2026,14 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.menu.setRightTabs(mainTabs, subTabs)
 
     def _openSubmenu(self, name):
-        if name in ("MRI", "Structures shown", "Surfaces") and not self.anatomy.loaded():
+        if name in ("MRI", "Structures", "Surfaces") and not self.anatomy.loaded():
             print("[VR][menu] no anatomy loaded. Use Load anatomy in the module panel.")
             return
         if name == "Surfaces" and not self._surfacesAvailable():
             print(f"[VR][menu] Surfaces: {self.anatomy.surfaceStatus}. See the anatomy load lines in the log.")
             return
         highlight = 0
-        if name == "Structures shown":
+        if name == "Structures":
             shown = self.anatomy.shownLabels()
             labels = [label for label, _, _ in self.anatomy.structures]
             self._structureOrder = [l for l in labels if l in shown] + [l for l in labels if l not in shown]
@@ -2090,7 +2090,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 print(f"[VR][menu] {name} panel opened")
             self._updateMenuLabels()
             return
-        if self.menu.subName == "Structures shown":
+        if self.menu.subName == "Structures":
             self._structuresRight(self.menu.sub.highlight)
             return
         if self.menu.subName == "Surfaces":
@@ -2115,7 +2115,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 shown = a.shownLabels()
                 order = self._structureOrder
                 self._structureOrder = [l for l in order if l in shown] + [l for l in order if l not in shown]
-            print(f"[VR][menu] Structures shown: {a.structureMode}, {len(a.shownLabels())} surfaces")
+            print(f"[VR][menu] Structures: {a.structureMode}, {len(a.shownLabels())} surfaces")
         else:
             label = self._structureOrder[row - 1]
             name = next(n for l, n, _ in a.structures if l == label)

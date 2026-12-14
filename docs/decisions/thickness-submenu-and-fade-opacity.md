@@ -1,6 +1,6 @@
 date: 2026-12-14
 sources: request of 2026-12-14 from the project owner, TractVRV1/TractVRV1.py (_stepFiberWidth, _attachFade, _menuStickUpDown), TractVRV1/TractVRV1Lib/vr_menu.py (_Panel.setArrows), headless Slicer check with FiberBundle1_cut_1328.vtk
-status: built, headset check pending
+status: superseded by fiber-features-menu.md
 
 # Thickness list on the left stick, see-through fibers at 60% opacity
 

@@ -87,7 +87,7 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Left **X** | Shrink the active tool one step: 50, 45 … 10, 5, 3, 1 mm |
 | Left **Y** | Grow the active tool one step: 1, 3, 5, 10 … 50 mm |
 | Right **B** | Update Fiber: remove the see-through fibers for good. With no tool shown, B does nothing. A green tool that touches no fiber refuses B, so one mistaken press cannot delete the whole bundle. A last single fiber can still be deleted. |
-| Right **A**, short press | Switch the tool between red and green. A red tool makes the fibers it touches see-through. A green tool makes every fiber it does not touch see-through. The colour stays until the next press and is shared by the cube and the sphere. See-through fibers keep their colour at 80% opacity. |
+| Right **A**, short press | Switch the tool between red and green. A red tool makes the fibers it touches see-through. A green tool makes every fiber it does not touch see-through. The colour stays until the next press and is shared by the cube and the sphere. See-through fibers show 10% darker at 60% opacity. |
 | Right **A**, held 2 s | Reconnect the headset. It fires at 2 s while A is still down, and the release then changes nothing. The session keeps running and the bundle keeps its edits. Holding A and X together does nothing. |
 | Right stick | Fly where you look: forward/back along your gaze, left/right level with the floor |
 | Right stick click | Bring the fiber bundle to the centre of your view, at the same distance. In the room it moves you, as flying does, and the room stays. |
@@ -111,7 +111,7 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Left thumbstick right, save list on Save | Apply the cut of the active tool, as B does, and write the bundle as a `.vtk` file named after the bundle and the time, such as `FiberBundle1_cut_1530.vtk`. A second save in the same minute adds `_2`. Save creates a missing folder. The row then shows the saved file name. |
 | Left thumbstick left, structure or save list open | Roll the list back |
 | Left thumbstick right, menu open on Passthrough | Switch passthrough on or off. Off shows the virtual room. The headset stays connected. |
-| Left thumbstick forward / back, thickness list | Draw the fibers 1 px thicker or thinner, from 1 to 10 px. Holding the stick repeats the step. The width stops at 1 and 10 px and does not wrap. Two arrows on the row show the directions, and an arrow turns grey at its limit. The see-through fibers follow, and so does Slicer's 3D view on the PC. The width lasts until Slicer closes. X and Y always resize the tool. |
+| Left thumbstick forward / back, thickness list | Draw the fibers 1 px thicker or thinner, from 1 to 10 px. Holding the stick repeats the step. A fresh push past 10 px goes to 1 px, and past 1 px goes to 10 px. A held stick stops at the end. Two arrows on the row show the directions. The see-through fibers follow, and so does Slicer's 3D view on the PC. The width lasts until Slicer closes. X and Y always resize the tool. |
 | Left thumbstick right, menu open on Stopping | Close Slicer in the headset and return it to its home. Slicer keeps running on the PC, and the session keeps counting until **End**. **Start VR** reopens the headset. |
 
 While the menu is open, the left stick drives the menu only and the bundle does not turn. The triggers, the grip and X and Y keep working.

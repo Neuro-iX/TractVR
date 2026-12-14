@@ -63,7 +63,7 @@ TOOL_DISTANCE_MAX_MM = 100
 TOOL_DISTANCE_STEP_MM = 10
 MRI_FEATURES = ("Plane", "Wall")
 MRI_PLANE_VALUES = ("Off", "Axial", "Coronal", "Sagittal")
-MENU_FEATURE_ROWS = {"MRI": MRI_FEATURES, "Fiber features": FIBER_FEATURES, "Tool features": TOOL_FEATURES}
+MENU_FEATURE_ROWS = {"MRI": MRI_FEATURES, "Fiber features": ("Fibers",) + FIBER_FEATURES, "Tool features": ("Tool",) + TOOL_FEATURES}
 FIBER_FEATURE_PERCENT_STEP = 10
 MENU_CLOSE_FLIGHT_M = 0.25
 TOOL_OPACITY = 0.3
@@ -1009,6 +1009,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._menuStickLatched = False
         self._menuRepeat = None
         self._fiberFeatures = dict(FIBER_FEATURE_START)
+        self._fibersShown = True
         self._toolDistanceMm = TOOL_DISTANCE_START_MM
         self._rayWidthTag = None
         self._fileModels = None
@@ -1688,6 +1689,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return self.room.wallOrder
         if name in FIBER_FEATURES:
             return self._fiberFeatureLabel(name)
+        if name == "Fibers":
+            return "On" if self._fibersShown else "Off"
+        if name == "Tool":
+            return self.activeTool.kind.capitalize() if self.activeTool is not None else "Off"
         if self.activeTool is None:
             return "no tool"
         if name == "Size":
@@ -1695,6 +1700,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if name == "Colour":
             return "green" if self._keepMode else "red"
         return f"{self._toolDistanceMm:g} mm"
+
+    def _toggleFibersShown(self):
+        self._fibersShown = not self._fibersShown
+        if self.fbn is not None:
+            self.fbn.GetLineDisplayNode().SetVisibility(self._fibersShown)
+            self._configureFiberFilter()
+        print(f"[VR][menu] Fibers {'on' if self._fibersShown else 'off'}")
 
     def _stepMriFeature(self, name, step, wrap):
         if name == "Wall" and self._passthroughMode():
@@ -1900,12 +1912,16 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         elif self.menu.subName in MENU_FEATURE_ROWS:
             names = MENU_FEATURE_ROWS[self.menu.subName]
             noTool = self.menu.subName == "Tool features" and self.activeTool is None
-            off = [name == "Wall" and passthrough or noTool for name in names]
+            off = [name == "Wall" and passthrough or noTool and name != "Tool" for name in names]
             self.menu.sub.setLabels(self.menu.subName, [f"   {name}: {self._featureLabel(name)}" for name in names],
                                     [MENU_TEXT_OFF if o else MENU_TEXT for o in off])
             subTabs = [None if o else MENU_TAB_OPENS for o in off]
             if self.menu.subName == "MRI":
                 subTabs = [MENU_TAB_OFF if a.plane is None else MENU_TAB_FEW, None if passthrough else MENU_TAB_FEW]
+            if "Tool" in names:
+                subTabs[0] = MENU_TAB_OFF if noTool else MENU_TAB_FEW
+            if "Fibers" in names:
+                subTabs[0] = MENU_TAB_CHANGES if self._fibersShown else MENU_TAB_OFF
             if "Colour" in names and not noTool:
                 subTabs[names.index("Colour")] = MENU_TAB_CHANGES if self._keepMode else MENU_TAB_OFF
             if self.menu.detailOpen:
@@ -1956,8 +1972,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         if self.menu.subName in MENU_FEATURE_ROWS:
             name = MENU_FEATURE_ROWS[self.menu.subName][self.menu.sub.highlight]
-            if self.menu.subName == "Tool features" and self.activeTool is None:
-                print("[VR][menu] no tool shown. The left grip cycles cube, sphere and no tool.")
+            if name == "Tool":
+                self._cycleTool()
+            elif name == "Fibers":
+                self._toggleFibersShown()
+            elif self.menu.subName == "Tool features" and self.activeTool is None:
+                print("[VR][menu] no tool shown. The Tool row or the left grip cycles cube, sphere and no tool.")
             elif name == "Wall" and self._passthroughMode():
                 print("[VR][menu] Wall: passthrough has no wall. Switch to the virtual room to change the wall order.")
             elif name in MRI_FEATURES:
@@ -2277,7 +2297,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _toggleKeepMode(self):
         if self.activeTool is None:
-            print("[VR][tool] no tool shown, the colour stays. The left grip cycles cube, sphere and no tool.")
+            print("[VR][tool] no tool shown, the colour stays. The Tool row or the left grip cycles cube, sphere and no tool.")
             return
         self._keepMode = not self._keepMode
         mode = "green, keep the tracks it touches" if self._keepMode else "red, delete the tracks it touches"
@@ -2717,6 +2737,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.efr is not None and self.fbn is fiberBundle:
             return
         self.fbn = fiberBundle
+        self._fibersShown = True
         self._applyFiberWidth()
         self.implicitBool = vtk.vtkImplicitBoolean()
         self.implicitBool.SetOperationTypeToUnion()

@@ -1904,6 +1904,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self.menu.sub.setLabels(self.menu.subName, [f"   {name}: {self._featureLabel(name)}" for name in names],
                                     [MENU_TEXT_OFF if o else MENU_TEXT for o in off])
             subTabs = [None if o else MENU_TAB_OPENS for o in off]
+            if self.menu.subName == "MRI":
+                subTabs = [MENU_TAB_OFF if a.plane is None else MENU_TAB_FEW, None if passthrough else MENU_TAB_FEW]
             if "Colour" in names and not noTool:
                 subTabs[names.index("Colour")] = MENU_TAB_CHANGES if self._keepMode else MENU_TAB_OFF
             if self.menu.detailOpen:
@@ -1958,6 +1960,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 print("[VR][menu] no tool shown. The left grip cycles cube, sphere and no tool.")
             elif name == "Wall" and self._passthroughMode():
                 print("[VR][menu] Wall: passthrough has no wall. Switch to the virtual room to change the wall order.")
+            elif name in MRI_FEATURES:
+                self._stepMriFeature(name, 1, True)
             elif name == "Colour":
                 self._toggleKeepMode()
             else:

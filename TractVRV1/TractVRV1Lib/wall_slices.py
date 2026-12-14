@@ -7,7 +7,6 @@ from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 WALL_PLANES = ("Axial", "Coronal", "Sagittal")
 WALL_ORDERS = {"A/C/S": ("Axial", "Coronal", "Sagittal"), "S/A/C": ("Sagittal", "Axial", "Coronal"),
                "C/S/A": ("Coronal", "Sagittal", "Axial")}
-WALL_OUTLINE_SAMPLES_PER_PX = 2
 WALL_VIEW_AXES = {
     "Sagittal": ((1, -1), (2, 1), 0),
     "Coronal": ((0, -1), (2, 1), 1),
@@ -200,8 +199,8 @@ class WallSlices:
         start, end = points[connectivity[index]], points[connectivity[index + 1]]
         cols = np.stack([(start[:, h] - origin[h]) * hSign, (end[:, h] - origin[h]) * hSign], axis=1)
         rows = np.stack([(start[:, v] - origin[v]) * vSign, (end[:, v] - origin[v]) * vSign], axis=1)
-        length = np.max(np.abs(np.concatenate([cols[:, 1:] - cols[:, :1], rows[:, 1:] - rows[:, :1]], axis=1)))
-        t = np.linspace(0.0, 1.0, int(math.ceil(length * WALL_OUTLINE_SAMPLES_PER_PX)) + 2)[None, :]
+        steps = np.maximum(np.ceil(np.maximum(np.abs(cols[:, 1] - cols[:, 0]), np.abs(rows[:, 1] - rows[:, 0]))), 1.0)[:, None]
+        t = np.minimum(np.arange(int(steps.max()) + 1)[None, :], steps) / steps
         c = np.rint(cols[:, :1] + (cols[:, 1:] - cols[:, :1]) * t).astype(int).ravel()
         r = np.rint(rows[:, :1] + (rows[:, 1:] - rows[:, :1]) * t).astype(int).ravel()
         height, width = rgb.shape[:2]

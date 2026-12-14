@@ -1,6 +1,6 @@
 date: 2026-12-14
 sources: grill of 2026-12-14 on wall surface outlines, menu order, the MRI submenu and the value panel
-status: settled, not built
+status: built 2026-12-14 at 32ddd7b
 
 # Wall surface outlines, menu order and the MRI submenu
 

@@ -217,10 +217,9 @@ class _Panel:
         self.title.SetPosition(self._left, self._rowY(0), 0.002)
         self.setHighlight(self.highlight)
 
-    def setArrows(self, upOn, downOn):
-        for actor, on in ((self.upArrow, upOn), (self.downArrow, downOn)):
+    def setArrows(self):
+        for actor in self.arrows:
             actor.SetVisibility(True)
-            actor.GetProperty().SetColor(*(MENU_TEXT if on else MENU_TEXT_OFF))
 
     def setHighlight(self, row):
         self.highlight = row % self.rowCount if self.rowCount else 0

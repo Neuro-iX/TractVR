@@ -49,7 +49,8 @@ TOOL_START_POSITION = (30.0, 40.0, 50.0)
 TOOL_CYCLE = ("cube", "sphere", None)
 TOOL_COLOR = (1.0, 0.0, 0.0)
 TOOL_KEEP_COLOR = (0.0, 1.0, 0.0)
-FIBER_FADE_OPACITY = 0.8
+FIBER_FADE = 0.9
+FIBER_FADE_OPACITY = 0.6
 A_HOLD_RECONNECT_S = 2.0
 MENU_AHEAD_M = 0.45
 MENU_BELOW_GAZE_DEG = 35.0
@@ -1614,9 +1615,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _fiberWidth(self):
         return FIBER_WIDTH_PX * self._fiberWidthStep
 
-    def _stepFiberWidth(self, step):
-        target = max(1, min(FIBER_WIDTH_STEPS, self._fiberWidthStep + step))
-        if target == self._fiberWidthStep:
+    def _stepFiberWidth(self, step, wrap=True):
+        target = self._fiberWidthStep + step
+        if wrap:
+            target = (target - 1) % FIBER_WIDTH_STEPS + 1
+        elif not 1 <= target <= FIBER_WIDTH_STEPS:
             return
         self._fiberWidthStep = target
         self._applyFiberWidth()
@@ -1746,7 +1749,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             subTabs = [MENU_TAB_OPENS if len(self.saveFolders) > 1 else None, None, MENU_TAB_CHANGES]
         elif self.menu.subName == "Fiber thickness":
             self.menu.sub.setLabels("Fiber thickness", [f"   {self._fiberWidth():g} px"])
-            self.menu.sub.setArrows(self._fiberWidthStep < FIBER_WIDTH_STEPS, self._fiberWidthStep > 1)
+            self.menu.sub.setArrows()
             subTabs = [MENU_TAB_CLOSES]
         self.menu.setRightTabs(mainTabs, subTabs)
 
@@ -1778,7 +1781,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _menuStickUpDown(self, step, wrap=True):
         if self.menu.subName == "Fiber thickness":
-            self._stepFiberWidth(-step)
+            self._stepFiberWidth(-step, wrap)
             return
         if not self.menu.move(step, wrap):
             return
@@ -2536,7 +2539,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._fadeLut.DeepCopy(line.GetColorNode().GetLookupTable())
         for i in range(self._fadeLut.GetNumberOfTableValues()):
             r, g, b, a = self._fadeLut.GetTableValue(i)
-            self._fadeLut.SetTableValue(i, r, g, b, a)
+            self._fadeLut.SetTableValue(i, r * FIBER_FADE, g * FIBER_FADE, b * FIBER_FADE, a)
         self._syncFadeMatrix()
         threeD = slicer.app.layoutManager().threeDWidget(0) if slicer.app.layoutManager() else None
         if threeD is not None:

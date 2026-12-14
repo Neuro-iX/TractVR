@@ -23,3 +23,7 @@ The right grip switches red and green. This rejects the right trigger, which kee
 ## Possible improvement
 
 Free vertical flight in the room. The user asked to keep the idea. It could go on a held modifier or on the left stick while a button is held. It would need the room steps to stay reachable, which is why level flight is the default.
+
+## Later change
+
+On 2026-12-14, after a headset test, the user moved the starting values to a 40 mm distance, 3 px fibers and 50% see-through opacity.

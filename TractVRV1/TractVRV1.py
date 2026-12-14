@@ -49,13 +49,13 @@ TOOL_START_POSITION = (30.0, 40.0, 50.0)
 TOOL_CYCLE = ("cube", "sphere", None)
 TOOL_COLOR = (1.0, 0.0, 0.0)
 TOOL_KEEP_COLOR = (0.0, 1.0, 0.0)
-FIBER_FADE = 0.5
+FIBER_FADE_OPACITY = 0.8
 A_HOLD_RECONNECT_S = 2.0
 MENU_AHEAD_M = 0.45
 MENU_BELOW_GAZE_DEG = 35.0
 MENU_LIFT_M = 0.10
 FIBER_WIDTH_PX = 1.0
-FIBER_WIDTH_STEPS = 4
+FIBER_WIDTH_STEPS = 10
 MENU_CLOSE_FLIGHT_M = 0.25
 TOOL_OPACITY = 0.3
 CUBE_MOVE_COUNT_MIN_MM = 0.5
@@ -1600,8 +1600,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         pressed = self._isButtonPress("x", calldata)
         if pressed and self._aButtonDown:
             self._aChord = True
-        elif pressed and self._onThicknessRow():
-            self._stepFiberWidth(-1)
         elif pressed:
             with self.profiler.timed("X/Y: resize tool"):
                 self._resizeActiveTool(-TOOL_SIZE_STEP_MM)
@@ -1609,21 +1607,18 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onGrowToolEvent(self, caller, event, calldata):
         pressed = self._isButtonPress("y", calldata)
-        if pressed and self._onThicknessRow():
-            self._stepFiberWidth(1)
-        elif pressed:
+        if pressed:
             with self.profiler.timed("X/Y: resize tool"):
                 self._resizeActiveTool(TOOL_SIZE_STEP_MM)
-
-    def _onThicknessRow(self):
-        return (self.menu.isOpen and not self.menu.subOpen
-                and MENU_MAIN_ROWS[self.menu.main.highlight] == "Fiber thickness")
 
     def _fiberWidth(self):
         return FIBER_WIDTH_PX * self._fiberWidthStep
 
     def _stepFiberWidth(self, step):
-        self._fiberWidthStep = (self._fiberWidthStep - 1 + step) % FIBER_WIDTH_STEPS + 1
+        target = max(1, min(FIBER_WIDTH_STEPS, self._fiberWidthStep + step))
+        if target == self._fiberWidthStep:
+            return
+        self._fiberWidthStep = target
         self._applyFiberWidth()
         self._updateMenuLabels()
         print(f"[VR][menu] Fiber thickness: {self._fiberWidth():g} px")
@@ -1724,7 +1719,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Passthrough": MENU_TAB_CHANGES if passthrough else MENU_TAB_OFF,
             "Structures shown": MENU_TAB_OPENS,
             "Save fiber bundle": MENU_TAB_OPENS,
-            "Fiber thickness": "X/Y",
+            "Fiber thickness": MENU_TAB_OPENS,
             "Stopping": MENU_TAB_OFF,
         }
         subTabs = []
@@ -1749,6 +1744,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 f"   {self._saveStatus or 'Save'}",
             ])
             subTabs = [MENU_TAB_OPENS if len(self.saveFolders) > 1 else None, None, MENU_TAB_CHANGES]
+        elif self.menu.subName == "Fiber thickness":
+            self.menu.sub.setLabels("Fiber thickness", [f"   {self._fiberWidth():g} px"])
+            self.menu.sub.setArrows(self._fiberWidthStep < FIBER_WIDTH_STEPS, self._fiberWidthStep > 1)
+            subTabs = [MENU_TAB_CLOSES]
         self.menu.setRightTabs(mainTabs, subTabs)
 
     def _openSubmenu(self, name):
@@ -1778,6 +1777,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._toggleMenu()
 
     def _menuStickUpDown(self, step, wrap=True):
+        if self.menu.subName == "Fiber thickness":
+            self._stepFiberWidth(-step)
+            return
         if not self.menu.move(step, wrap):
             return
         if self.menu.subName == "MRI":
@@ -1787,7 +1789,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             print(f"[VR][menu] MRI {row} shown: {self.anatomy.sliceLabel()}")
 
     def _menuStickRight(self):
-        if self.menu.subName == "MRI":
+        if self.menu.subName in ("MRI", "Fiber thickness"):
             self._toggleMenu()
             return
         if self.menu.subName == "Structures shown":
@@ -1801,8 +1803,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             QTimer.singleShot(0, lambda: self._togglePassthrough("Menu"))
         elif row == "Stopping":
             QTimer.singleShot(0, self.stopHeadsetSession)
-        elif row == "Fiber thickness":
-            return
         else:
             self._openSubmenu(row)
 
@@ -2536,7 +2536,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._fadeLut.DeepCopy(line.GetColorNode().GetLookupTable())
         for i in range(self._fadeLut.GetNumberOfTableValues()):
             r, g, b, a = self._fadeLut.GetTableValue(i)
-            self._fadeLut.SetTableValue(i, r * FIBER_FADE, g * FIBER_FADE, b * FIBER_FADE, a)
+            self._fadeLut.SetTableValue(i, r, g, b, a)
         self._syncFadeMatrix()
         threeD = slicer.app.layoutManager().threeDWidget(0) if slicer.app.layoutManager() else None
         if threeD is not None:
@@ -2559,6 +2559,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         actor.PickableOff()
         actor.SetUserMatrix(self._fadeMatrix)
         actor.GetProperty().SetLineWidth(self._fiberWidth())
+        actor.GetProperty().SetOpacity(FIBER_FADE_OPACITY)
         actor.SetVisibility(self.activeTool is not None)
         renderer.AddViewProp(actor)
         self._fadeActors[renderer] = actor

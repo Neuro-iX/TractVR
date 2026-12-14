@@ -6,8 +6,8 @@ MENU_MAIN_ROWS = ("MRI", "Passthrough", "Structures shown", "Save fiber bundle",
 MENU_RIGHT_TEXT_M = 0.024
 MENU_MRI_ROWS = ("Off", "Axial", "Coronal", "Sagittal")
 MENU_WIDTH_M = 0.19
-MENU_SUB_WIDTHS_M = {"MRI": 0.10, "Structures shown": 0.24, "Save fiber bundle": 0.27}
-MENU_SUB_VISIBLE_ROWS = {"MRI": 4, "Structures shown": 12, "Save fiber bundle": 3}
+MENU_SUB_WIDTHS_M = {"MRI": 0.10, "Structures shown": 0.24, "Save fiber bundle": 0.27, "Fiber thickness": 0.12}
+MENU_SUB_VISIBLE_ROWS = {"MRI": 4, "Structures shown": 12, "Save fiber bundle": 3, "Fiber thickness": 1}
 MENU_SUB_GAP_M = 0.006
 MENU_ROW_M = 0.022
 MENU_TEXT_M = 0.012
@@ -34,6 +34,11 @@ MENU_TAB_CHANGES = (0.2, 0.8, 0.3)
 MENU_TAB_FEW = (1.0, 0.55, 0.1)
 MENU_TAB_BACK = MENU_HIGHLIGHT
 MENU_TAB_CLOSES = MENU_BACKGROUND
+MENU_ARROW_WIDTH_M = 0.008
+MENU_ARROW_HEIGHT_M = 0.006
+MENU_ARROW_GAP_M = 0.0015
+MENU_ARROW_FROM_TAB_M = 0.012
+MENU_ARROW_Z_M = 0.002
 
 
 def _box(width, height, depth, center, color):
@@ -121,6 +126,16 @@ def _flatActor(polyData, color):
     return actor
 
 
+def _arrow(centerX, direction):
+    halfWidth = MENU_ARROW_WIDTH_M / 2.0
+    base = direction * MENU_ARROW_GAP_M
+    tip = base + direction * MENU_ARROW_HEIGHT_M
+    outline = [(centerX - halfWidth, base), (centerX + halfWidth, base), (centerX, tip)]
+    if direction < 0:
+        outline.reverse()
+    return _flatActor(_outlinePolyData(outline, MENU_ARROW_Z_M, False), MENU_TEXT)
+
+
 class _Tab:
     def __init__(self, edgeX, direction, height):
         outline = _tabOutline(edgeX, direction, height)
@@ -176,8 +191,14 @@ class _Panel:
         self.rightTab = _Tab(barEdge, -1.0, MENU_ROW_M * 0.9)
         self.rightText = _text((barEdge - MENU_RIGHT_TEXT_M, 0.0, 0.002), MENU_TEXT)
         self.rightText.SetVisibility(False)
+        arrowX = barEdge - MENU_TAB_WIDTH_M - MENU_ARROW_FROM_TAB_M
+        self.upArrow = _arrow(arrowX, 1.0)
+        self.downArrow = _arrow(arrowX, -1.0)
+        self.arrows = [self.upArrow, self.downArrow]
+        for actor in self.arrows:
+            actor.SetVisibility(False)
         self.actors = ([self.background, self.band, self.highlightBar, self.divider, self.title, self.rightText]
-                       + self.leftTab.actors + self.rightTab.actors + self.rows)
+                       + self.leftTab.actors + self.rightTab.actors + self.arrows + self.rows)
         for actor in self.actors:
             actor.SetUserMatrix(self.matrix)
 
@@ -195,6 +216,11 @@ class _Panel:
         self.title.SetInput(title)
         self.title.SetPosition(self._left, self._rowY(0), 0.002)
         self.setHighlight(self.highlight)
+
+    def setArrows(self, upOn, downOn):
+        for actor, on in ((self.upArrow, upOn), (self.downArrow, downOn)):
+            actor.SetVisibility(True)
+            actor.GetProperty().SetColor(*(MENU_TEXT if on else MENU_TEXT_OFF))
 
     def setHighlight(self, row):
         self.highlight = row % self.rowCount if self.rowCount else 0
@@ -226,6 +252,8 @@ class _Panel:
         self._highlightSource.SetCenter(0.0, y, 0.0005)
         self.leftTab.setY(y)
         self.rightTab.setY(y)
+        for actor in self.arrows:
+            actor.SetPosition(0.0, y, 0.0)
         self.rightText.SetPosition(self.width / 2.0 - MENU_HIGHLIGHT_INSET_M - MENU_RIGHT_TEXT_M, y, 0.002)
 
 

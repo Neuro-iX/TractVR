@@ -334,6 +334,27 @@ class VRMenu:
             self.detail.rightTab.setColor(MENU_TAB_CLOSES)
             self.detail.rightTab.setVisible(True)
 
+    def covers(self, eye, point, marginWorld):
+        panels = [self.main]
+        if self.subOpen:
+            panels.append(self.sub)
+        if self.detailOpen:
+            panels.append(self.detail)
+        for panel in panels:
+            toLocal = vtk.vtkMatrix4x4()
+            vtk.vtkMatrix4x4.Invert(panel.matrix, toLocal)
+            e = toLocal.MultiplyPoint(tuple(eye) + (1.0,))
+            p = toLocal.MultiplyPoint(tuple(point) + (1.0,))
+            if e[2] <= 0.0 or p[2] >= 0.0:
+                continue
+            t = e[2] / (e[2] - p[2])
+            scale = math.sqrt(sum(panel.matrix.GetElement(r, 0) ** 2 for r in range(3)))
+            margin = marginWorld / scale if scale > 0.0 else 0.0
+            if (abs(e[0] + t * (p[0] - e[0])) <= panel.width / 2.0 + margin
+                    and abs(e[1] + t * (p[1] - e[1])) <= panel.height / 2.0 + margin):
+                return True
+        return False
+
     def open(self, renderer):
         self.close()
         for actor in self.main.actors:

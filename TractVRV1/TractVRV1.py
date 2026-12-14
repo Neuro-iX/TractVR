@@ -72,6 +72,7 @@ CUT_REFRESH_MS = 100
 TOOL_NUMBER_SIZE_START_MM = 1
 TOOL_NUMBER_SIZE_MIN_MM = 1
 TOOL_NUMBER_SIZE_MAX_MM = 5
+TOOL_NUMBER_HALF_WIDTH_PER_CHAR = 0.4
 TOOL_NUMBER_WHITEN = 0.4
 FIBER_CHUNK_POINTS = 16
 PERF_REPORT_SECONDS = 10
@@ -1018,6 +1019,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._toolNumberCount = 0
         self._toolNumberSizeMm = TOOL_NUMBER_SIZE_START_MM
         self._toolNumberActor = None
+        self._toolNumberWanted = False
         self._toolNumberRenderer = None
         self._toolDistanceMm = TOOL_DISTANCE_START_MM
         self._rayWidthTag = None
@@ -1732,6 +1734,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         renderer = self._vrRenderer
         shown = bool(self._toolNumberShown and self._fibersShown and self.activeTool is not None and renderer is not None)
         actor = self._toolNumberActor
+        self._toolNumberWanted = shown
         if not shown:
             if actor is not None:
                 actor.SetVisibility(False)
@@ -1770,7 +1773,19 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         color = self._toolColor()
         actor.GetProp3D().GetProperty().SetColor(*[c + (1.0 - c) * TOOL_NUMBER_WHITEN for c in color])
         actor.SetPosition(self.activeTool.center())
-        actor.SetVisibility(True)
+        self._hideToolNumberBehindMenu()
+
+    def _hideToolNumberBehindMenu(self):
+        actor = self._toolNumberActor
+        if actor is None or not self._toolNumberWanted:
+            return
+        covered = False
+        camera = self._toolNumberRenderer.GetActiveCamera() if self._toolNumberRenderer is not None else None
+        if self.menu.isOpen and camera is not None:
+            size = self._toolNumberSizeMm
+            margin = size * (TOOL_NUMBER_HALF_WIDTH_PER_CHAR * len(self._toolNumberText.GetText() or "") + 0.5)
+            covered = self.menu.covers(camera.GetPosition(), actor.GetPosition(), margin)
+        actor.SetVisibility(not covered)
 
     def _detachToolNumber(self):
         if self._toolNumberRenderer is not None and self._toolNumberActor is not None:
@@ -2994,8 +3009,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         center = [m.GetElement(i, 3) + forward[i] * offset for i in range(3)]
         if tool.follow(rotation, center) and not self._cutTimer.isActive():
             self._cutTimer.start()
-        if self._toolNumberActor is not None and self._toolNumberActor.GetVisibility():
+        if self._toolNumberActor is not None and self._toolNumberWanted:
             self._toolNumberActor.SetPosition(center)
+            self._hideToolNumberBehindMenu()
 
     def _setActiveToolSize(self, size):
         tool = self.activeTool

@@ -2,13 +2,13 @@ import math
 
 import vtk
 
-MENU_MAIN_ROWS = ("MRI", "Passthrough", "Structures shown", "Surfaces", "Save fiber bundle", "Tool features", "Fiber features", "Stopping")
+MENU_MAIN_ROWS = ("MRI", "Structures shown", "Surfaces", "Tool features", "Fiber features", "Passthrough", "Save fiber bundle", "Stopping")
 MENU_RIGHT_TEXT_M = 0.024
-MENU_MRI_ROWS = ("Off", "Axial", "Coronal", "Sagittal")
 MENU_WIDTH_M = 0.19
-MENU_SUB_WIDTHS_M = {"MRI": 0.10, "Structures shown": 0.24, "Surfaces": 0.17, "Save fiber bundle": 0.27, "Tool features": 0.19, "Fiber features": 0.18}
-MENU_SUB_VISIBLE_ROWS = {"MRI": 4, "Structures shown": 12, "Surfaces": 5, "Save fiber bundle": 3, "Tool features": 3, "Fiber features": 3}
-MENU_DETAIL_WIDTH_M = 0.13
+MENU_SUB_WIDTHS_M = {"MRI": 0.17, "Structures shown": 0.24, "Surfaces": 0.17, "Save fiber bundle": 0.27, "Tool features": 0.19, "Fiber features": 0.18}
+MENU_SUB_VISIBLE_ROWS = {"MRI": 2, "Structures shown": 12, "Surfaces": 5, "Save fiber bundle": 3, "Tool features": 3, "Fiber features": 3}
+MENU_DETAIL_Z_M = 0.005
+MENU_FADED_OPACITY = 0.5
 MENU_SUB_GAP_M = 0.006
 MENU_ROW_M = 0.022
 MENU_TEXT_M = 0.012
@@ -203,6 +203,13 @@ class _Panel:
         for actor in self.actors:
             actor.SetUserMatrix(self.matrix)
 
+    def setOpacity(self, opacity):
+        for actor in self.actors:
+            if isinstance(actor, vtk.vtkTextActor3D):
+                actor.GetTextProperty().SetOpacity(opacity)
+            else:
+                actor.GetProperty().SetOpacity(opacity)
+
     def _rowY(self, row):
         return self.height / 2.0 - (row + 0.5) * MENU_ROW_M
 
@@ -264,13 +271,12 @@ class VRMenu:
         self.pose = vtk.vtkMatrix4x4()
         self.main = _Panel(MENU_WIDTH_M, len(MENU_MAIN_ROWS))
         self.subs = {name: _Panel(width, MENU_SUB_VISIBLE_ROWS[name]) for name, width in MENU_SUB_WIDTHS_M.items()}
-        self.detail = _Panel(MENU_DETAIL_WIDTH_M, 1)
+        self.details = {name: _Panel(width, 1) for name, width in MENU_SUB_WIDTHS_M.items()}
         self.detailOpen = False
         self.renderer = None
         self.mainRightTabs = {}
         self.subRightTabs = []
         self.main.setLabels("", MENU_MAIN_ROWS)
-        self.subs["MRI"].setLabels("MRI plane", ["   " + name for name in MENU_MRI_ROWS])
 
     @property
     def subOpen(self):
@@ -279,6 +285,10 @@ class VRMenu:
     @property
     def sub(self):
         return self.subs[self.subName] if self.subName else None
+
+    @property
+    def detail(self):
+        return self.details[self.subName] if self.subName else None
 
     @property
     def active(self):
@@ -349,6 +359,7 @@ class VRMenu:
             for actor in self.detail.actors:
                 self.renderer.AddViewProp(actor)
         self.detailOpen = True
+        self.sub.setOpacity(MENU_FADED_OPACITY)
         self.detail.setLabels(title, items)
         self.detail.setHighlight(0)
         self._updateTabs()
@@ -358,6 +369,8 @@ class VRMenu:
         if self.detailOpen and self.renderer is not None:
             for actor in self.detail.actors:
                 self.renderer.RemoveViewProp(actor)
+        if self.detailOpen:
+            self.sub.setOpacity(1.0)
         self.detailOpen = False
         self._updateTabs()
 
@@ -410,7 +423,7 @@ class VRMenu:
         if not self.detailOpen:
             return
         detail = self.detail
-        offset.SetElement(0, 3, offset.GetElement(0, 3) + (sub.width + detail.width) / 2.0 + MENU_SUB_GAP_M)
+        offset.SetElement(2, 3, MENU_DETAIL_Z_M)
         rowY = sub._rowY(sub.highlight - sub.first + sub.pinned + 1) if sub.highlight >= sub.pinned else sub._rowY(sub.highlight + 1)
         offset.SetElement(1, 3, offset.GetElement(1, 3) + rowY - detail._rowY(1))
         vtk.vtkMatrix4x4.Multiply4x4(self.pose, offset, detail.matrix)

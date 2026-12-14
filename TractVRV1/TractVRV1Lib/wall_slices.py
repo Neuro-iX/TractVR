@@ -5,6 +5,9 @@ import vtk
 from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 
 WALL_PLANES = ("Axial", "Coronal", "Sagittal")
+WALL_ORDERS = {"A/C/S": ("Axial", "Coronal", "Sagittal"), "S/A/C": ("Sagittal", "Axial", "Coronal"),
+               "C/S/A": ("Coronal", "Sagittal", "Axial")}
+WALL_OUTLINE_SAMPLES_PER_PX = 2
 WALL_VIEW_AXES = {
     "Sagittal": ((1, -1), (2, 1), 0),
     "Coronal": ((0, -1), (2, 1), 1),
@@ -104,9 +107,9 @@ class WallSlices:
         for view in self.views.values():
             self.actors += [view.frame, view.actor, view.number]
 
-    def place(self, wallZ, floorY):
+    def place(self, wallZ, floorY, order):
         step = WALL_VIEW_SIZE_M + WALL_VIEW_GAP_M
-        for i, plane in enumerate(WALL_PLANES):
+        for i, plane in enumerate(WALL_ORDERS[order]):
             x = (i - (len(WALL_PLANES) - 1) / 2.0) * step
             self.views[plane].place((x, floorY + WALL_VIEW_CENTRE_HEIGHT_M, wallZ + WALL_VIEW_OFFSET_M))
 
@@ -117,7 +120,7 @@ class WallSlices:
             return
         selected = anatomy.plane
         for plane, view in self.views.items():
-            key = (round(anatomy.position[plane], 3), frozenset(anatomy.shownLabels()))
+            key = (round(anatomy.position[plane], 3), frozenset(anatomy.shownLabels()), frozenset(anatomy.shownSurfaces()))
             if view.baseKey != key:
                 view.base = self._slice(anatomy, plane)
                 view.baseKey = key
@@ -167,7 +170,43 @@ class WallSlices:
                 alpha[label] = WALL_STRUCTURE_OPACITY
             a = alpha[labels][:, :, None]
             rgb = rgb * (1.0 - a) + lookup[labels] * a
+        for key in anatomy.shownSurfaces():
+            model = anatomy.surfaceNodes[key]
+            color = [c * 255.0 for c in model.GetDisplayNode().GetColor()]
+            self._drawOutline(rgb, model.GetPolyData(), color, (h, hSign), (v, vSign), n, origin)
         return rgb.astype(np.uint8)
+
+    @staticmethod
+    def _drawOutline(rgb, polyData, color, horizontal, vertical, n, origin):
+        (h, hSign), (v, vSign) = horizontal, vertical
+        normal = [0.0, 0.0, 0.0]
+        normal[n] = 1.0
+        plane = vtk.vtkPlane()
+        plane.SetOrigin(origin)
+        plane.SetNormal(normal)
+        cutter = vtk.vtkCutter()
+        cutter.SetCutFunction(plane)
+        cutter.SetInputData(polyData)
+        cutter.Update()
+        cut = cutter.GetOutput()
+        if cut.GetNumberOfPoints() == 0 or cut.GetNumberOfLines() == 0:
+            return
+        points = vtk_to_numpy(cut.GetPoints().GetData())
+        lines = cut.GetLines()
+        connectivity = vtk_to_numpy(lines.GetConnectivityArray())
+        offsets = vtk_to_numpy(lines.GetOffsetsArray())
+        index = np.arange(len(connectivity) - 1)
+        index = index[np.isin(index + 1, offsets[1:-1], invert=True)]
+        start, end = points[connectivity[index]], points[connectivity[index + 1]]
+        cols = np.stack([(start[:, h] - origin[h]) * hSign, (end[:, h] - origin[h]) * hSign], axis=1)
+        rows = np.stack([(start[:, v] - origin[v]) * vSign, (end[:, v] - origin[v]) * vSign], axis=1)
+        length = np.max(np.abs(np.concatenate([cols[:, 1:] - cols[:, :1], rows[:, 1:] - rows[:, :1]], axis=1)))
+        t = np.linspace(0.0, 1.0, int(math.ceil(length * WALL_OUTLINE_SAMPLES_PER_PX)) + 2)[None, :]
+        c = np.rint(cols[:, :1] + (cols[:, 1:] - cols[:, :1]) * t).astype(int).ravel()
+        r = np.rint(rows[:, :1] + (rows[:, 1:] - rows[:, :1]) * t).astype(int).ravel()
+        height, width = rgb.shape[:2]
+        inside = (c >= 0) & (c < width) & (r >= 0) & (r < height)
+        rgb[r[inside], c[inside]] = color
 
     @staticmethod
     def _resample(volume, axes, width, height, linear):

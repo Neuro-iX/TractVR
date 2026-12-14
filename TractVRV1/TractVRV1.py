@@ -26,9 +26,9 @@ import numpy as np
 from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 
 from TractVRV1Lib.anatomy import AnatomyOverlay
-from TractVRV1Lib.wall_slices import WallSlices
+from TractVRV1Lib.wall_slices import WALL_ORDERS, WallSlices
 from TractVRV1Lib import slice_facing
-from TractVRV1Lib.vr_menu import (MENU_MAIN_ROWS, MENU_MRI_ROWS, MENU_TAB_CHANGES, MENU_TAB_CLOSES, MENU_TAB_FEW,
+from TractVRV1Lib.vr_menu import (MENU_MAIN_ROWS, MENU_TAB_CHANGES, MENU_TAB_CLOSES, MENU_TAB_FEW,
                                   MENU_TAB_OFF, MENU_TAB_OPENS, MENU_TEXT, MENU_TEXT_OFF, VRMenu)
 
 LEFT_CONTROLLER_NODE_NAME = "VirtualReality.LeftController"
@@ -61,7 +61,9 @@ TOOL_DISTANCE_START_MM = 40
 TOOL_DISTANCE_MIN_MM = 10
 TOOL_DISTANCE_MAX_MM = 100
 TOOL_DISTANCE_STEP_MM = 10
-MENU_FEATURE_ROWS = {"Fiber features": FIBER_FEATURES, "Tool features": TOOL_FEATURES}
+MRI_FEATURES = ("Plane", "Wall")
+MRI_PLANE_VALUES = ("Off", "Axial", "Coronal", "Sagittal")
+MENU_FEATURE_ROWS = {"MRI": MRI_FEATURES, "Fiber features": FIBER_FEATURES, "Tool features": TOOL_FEATURES}
 FIBER_FEATURE_PERCENT_STEP = 10
 MENU_CLOSE_FLIGHT_M = 0.25
 TOOL_OPACITY = 0.3
@@ -609,6 +611,8 @@ class VirtualRoom:
         self.props = []
         self.tableProps = []
         self.wall = None
+        self.wallOrder = "A/C/S"
+        self.wallPlace = None
         self.renderer = None
 
     @staticmethod
@@ -628,7 +632,8 @@ class VirtualRoom:
         self.reanchor(physicalToWorld)
         self._addProps(renderer, self.props, self.anchor)
         self.wall = WallSlices()
-        self.wall.place(-ROOM_SIZE_M[2] / 2.0, ROOM_CENTER_Y_M - ROOM_SIZE_M[1] / 2.0)
+        self.wallPlace = (-ROOM_SIZE_M[2] / 2.0, ROOM_CENTER_Y_M - ROOM_SIZE_M[1] / 2.0)
+        self.wall.place(*self.wallPlace, self.wallOrder)
         self._addProps(renderer, self.wall.actors, self.anchor)
         self.shell = _outsideShell()
         self.shell.SetUserMatrix(self.shellPose)
@@ -684,6 +689,11 @@ class VirtualRoom:
         self.tableLocal = None
         self.stage.Identity()
         self.renderer = None
+
+    def setWallOrder(self, order):
+        self.wallOrder = order
+        if self.wall is not None:
+            self.wall.place(*self.wallPlace, order)
 
     def refreshWall(self, anatomy):
         if self.wall is not None:
@@ -1672,6 +1682,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         print(f"[VR][menu] Fiber {name.lower()}: {self._fiberFeatureLabel(name)}")
 
     def _featureLabel(self, name):
+        if name == "Plane":
+            return self.anatomy.plane or "Off"
+        if name == "Wall":
+            return self.room.wallOrder
         if name in FIBER_FEATURES:
             return self._fiberFeatureLabel(name)
         if self.activeTool is None:
@@ -1682,7 +1696,26 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return "green" if self._keepMode else "red"
         return f"{self._toolDistanceMm:g} mm"
 
+    def _stepMriFeature(self, name, step, wrap):
+        if name == "Wall" and self._passthroughMode():
+            return
+        values = list(MRI_PLANE_VALUES) if name == "Plane" else list(WALL_ORDERS)
+        index = values.index(self._featureLabel(name)) + step
+        if not wrap and not 0 <= index < len(values):
+            return
+        value = values[index % len(values)]
+        if name == "Plane":
+            self.anatomy.setPlane(None if value == "Off" else value)
+            print(f"[VR][menu] MRI {value} shown: {self.anatomy.sliceLabel()}")
+        else:
+            self.room.setWallOrder(value)
+            print(f"[VR][menu] Wall order: {value}")
+        self._showAnatomyChange()
+
     def _stepFeature(self, name, step, wrap):
+        if name in MRI_FEATURES:
+            self._stepMriFeature(name, step, wrap)
+            return
         if name in FIBER_FEATURES:
             self._stepFiberFeature(name, step, wrap)
             return
@@ -1813,16 +1846,17 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             mri = "off" if a.plane is None else a.sliceLabel()
             structures = a.structureMode.lower()
         passthrough = self._passthroughMode()
-        self.menu.main.setLabels("Menu", [
-            f"   MRI: {mri}",
-            f"   Passthrough: {'on' if passthrough else 'off'}",
-            f"   Structures shown: {structures}",
-            f"   Surfaces: {surfaces}",
-            "   Save fiber bundle",
-            "   Tool features",
-            "   Fiber features",
-            "   Stopping: off",
-        ])
+        mainLabels = {
+            "MRI": f"   MRI: {mri}",
+            "Structures shown": f"   Structures shown: {structures}",
+            "Surfaces": f"   Surfaces: {surfaces}",
+            "Tool features": "   Tool features",
+            "Fiber features": "   Fiber features",
+            "Passthrough": f"   Passthrough: {'on' if passthrough else 'off'}",
+            "Save fiber bundle": "   Save fiber bundle",
+            "Stopping": "   Stopping: off",
+        }
+        self.menu.main.setLabels("Menu", [mainLabels[row] for row in MENU_MAIN_ROWS])
         mainTabs = {
             "MRI": MENU_TAB_OPENS,
             "Passthrough": MENU_TAB_CHANGES if passthrough else MENU_TAB_OFF,
@@ -1834,9 +1868,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Stopping": MENU_TAB_OFF,
         }
         subTabs = []
-        if self.menu.subName == "MRI":
-            subTabs = [MENU_TAB_CLOSES] * len(MENU_MRI_ROWS)
-        elif self.menu.subName == "Structures shown":
+        if self.menu.subName == "Structures shown":
             shown = a.shownLabels()
             modeColor = {"None": MENU_TAB_OFF, "Some": MENU_TAB_FEW, "All": MENU_TAB_CHANGES}[a.structureMode]
             names = {label: name for label, name, _ in a.structures}
@@ -1868,9 +1900,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         elif self.menu.subName in MENU_FEATURE_ROWS:
             names = MENU_FEATURE_ROWS[self.menu.subName]
             noTool = self.menu.subName == "Tool features" and self.activeTool is None
+            off = [name == "Wall" and passthrough or noTool for name in names]
             self.menu.sub.setLabels(self.menu.subName, [f"   {name}: {self._featureLabel(name)}" for name in names],
-                                    [MENU_TEXT_OFF if noTool else MENU_TEXT] * len(names))
-            subTabs = [None if noTool else MENU_TAB_OPENS] * len(names)
+                                    [MENU_TEXT_OFF if o else MENU_TEXT for o in off])
+            subTabs = [None if o else MENU_TAB_OPENS for o in off]
             if "Colour" in names and not noTool:
                 subTabs[names.index("Colour")] = MENU_TAB_CHANGES if self._keepMode else MENU_TAB_OFF
             if self.menu.detailOpen:
@@ -1887,8 +1920,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             print(f"[VR][menu] Surfaces: {self.anatomy.surfaceStatus}. See the anatomy load lines in the log.")
             return
         highlight = 0
-        if name == "MRI":
-            highlight = MENU_MRI_ROWS.index("Off" if self.anatomy.plane is None else self.anatomy.plane)
         if name == "Structures shown":
             shown = self.anatomy.shownLabels()
             labels = [label for label, _, _ in self.anatomy.structures]
@@ -1915,22 +1946,18 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.menu.detailOpen:
             self._stepFeature(MENU_FEATURE_ROWS[self.menu.subName][self.menu.sub.highlight], -step, wrap)
             return
-        if not self.menu.move(step, wrap):
-            return
-        if self.menu.subName == "MRI":
-            row = MENU_MRI_ROWS[self.menu.sub.highlight]
-            self.anatomy.setPlane(None if row == "Off" else row)
-            self._showAnatomyChange()
-            print(f"[VR][menu] MRI {row} shown: {self.anatomy.sliceLabel()}")
+        self.menu.move(step, wrap)
 
     def _menuStickRight(self):
-        if self.menu.subName == "MRI" or self.menu.detailOpen:
+        if self.menu.detailOpen:
             self._toggleMenu()
             return
         if self.menu.subName in MENU_FEATURE_ROWS:
             name = MENU_FEATURE_ROWS[self.menu.subName][self.menu.sub.highlight]
             if self.menu.subName == "Tool features" and self.activeTool is None:
                 print("[VR][menu] no tool shown. The left grip cycles cube, sphere and no tool.")
+            elif name == "Wall" and self._passthroughMode():
+                print("[VR][menu] Wall: passthrough has no wall. Switch to the virtual room to change the wall order.")
             elif name == "Colour":
                 self._toggleKeepMode()
             else:
@@ -1987,7 +2014,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             key, name = a.surfaces()[row - 1]
             a.toggleSurface(key)
             print(f"[VR][menu] {name} {'on' if key in a.shownSurfaces() else 'off'}")
-        self._updateMenuLabels()
+        self._showAnatomyChange()
 
     def _saveRight(self, row):
         if row == 0 and len(self.saveFolders) > 1:

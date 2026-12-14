@@ -113,8 +113,6 @@ class AnatomyOverlay:
         self.nodes = [self.volume, aseg, self.shiftNode]
         self._measureVolume()
         self._centreOn(bundleNode)
-        for node in (self.volume, aseg):
-            node.SetAndObserveTransformNodeID(self.shiftNode.GetID())
         self.structures = _presentStructures(aseg)
         self.structureNodes = {label: self._structureModel(aseg, label, name, color) for label, name, color in self.structures}
         self.nodes += list(self.structureNodes.values())

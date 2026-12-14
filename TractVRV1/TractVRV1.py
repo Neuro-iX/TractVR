@@ -2208,12 +2208,14 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._reconnectVR()
 
     def _toggleKeepMode(self):
+        if self.activeTool is None:
+            print("[VR][tool] no tool shown, the colour stays. The left grip cycles cube, sphere and no tool.")
+            return
         self._keepMode = not self._keepMode
         mode = "green, keep the tracks it touches" if self._keepMode else "red, delete the tracks it touches"
-        if self.activeTool is not None:
-            self.activeTool.setColor(self._toolColor())
-            self._configureFiberFilter()
-            self._updateFiberDisplay()
+        self.activeTool.setColor(self._toolColor())
+        self._configureFiberFilter()
+        self._updateFiberDisplay()
         print(f"[VR][tool] tool is {mode}.")
         if self.menu.isOpen:
             self._updateMenuLabels()

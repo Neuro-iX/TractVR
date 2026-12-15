@@ -1,6 +1,6 @@
 date: 2026-12-15
 sources: grill of 2026-12-15 with the project owner (Q1 to Q36), headless colouring of FiberBundle1_cut_1328.vtk (1259 fibers) with PythonSlicer, sheets TractVR-colouring-to-build.png, TractVR-colouring-ideas.png and TractVR-colouring-radial-centre.png in the owner's Documents folder
-status: settled, not built
+status: built on feat/fiber-colouring, headset check pending
 
 # Fiber colouring list in Fiber features
 

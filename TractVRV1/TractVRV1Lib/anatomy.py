@@ -310,16 +310,8 @@ class AnatomyOverlay:
         self._applyStructures()
 
     def toggleStructure(self, label):
-        if self.structureMode == "All":
-            self.structureMode = "Some"
-            self.fewLabels = {l for l, _, _ in self.structures if l != label}
-        elif self.structureMode == "None":
-            self.structureMode = "Some"
-            self.fewLabels = {label}
-        elif label in self.fewLabels:
-            self.fewLabels.discard(label)
-        else:
-            self.fewLabels.add(label)
+        self.structureMode, self.fewLabels = _toggled(self.structureMode, self.fewLabels,
+                                                      [l for l, _, _ in self.structures], label)
         self._applyStructures()
 
     def pauseSlicerViews(self, paused):
@@ -394,11 +386,12 @@ def _shown(mode, few, keys):
 
 
 def _toggled(mode, few, keys, key):
-    if mode == "All":
-        return "Some", {k for k in keys if k != key}
-    if mode == "None":
-        return "Some", {key}
-    return mode, (few - {key}) if key in few else (few | {key})
+    shown = _shown(mode, few, keys) ^ {key}
+    if not shown:
+        return "None", few
+    if shown == set(keys):
+        return "All", few
+    return "Some", shown
 
 
 def _thinned(polyData):

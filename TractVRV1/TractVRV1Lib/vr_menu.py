@@ -308,6 +308,7 @@ class VRMenu:
         self.mainRightTabs = dict(mainTabs)
         self.subRightTabs = list(subTabs)
         self._updateTabs()
+        self._layout()
 
     def _updateTabs(self):
         self.main.leftTab.setVisible(not self.subOpen)

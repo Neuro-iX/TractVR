@@ -6,7 +6,9 @@ MENU_MAIN_ROWS = ("MRI", "Structures", "Surfaces", "Tool features", "Fiber featu
 MENU_RIGHT_TEXT_M = 0.024
 MENU_WIDTH_M = 0.19
 MENU_SUB_WIDTHS_M = {"MRI": 0.17, "Structures": 0.24, "Surfaces": 0.17, "Save fiber bundle": 0.27, "Tool features": 0.19, "Fiber features": 0.18}
-MENU_SUB_VISIBLE_ROWS = {"MRI": 2, "Structures": 12, "Surfaces": 5, "Save fiber bundle": 3, "Tool features": 6, "Fiber features": 4}
+MENU_SUB_VISIBLE_ROWS = {"MRI": 2, "Structures": 12, "Surfaces": 5, "Save fiber bundle": 3, "Tool features": 6, "Fiber features": 5}
+MENU_DETAIL_VISIBLE_ROWS = {"Fiber features": 5}
+MENU_FOOTER_SCALE = 0.8
 MENU_DETAIL_Z_M = 0.005
 MENU_FADED_OPACITY = 0.5
 MENU_SUB_GAP_M = 0.006
@@ -187,6 +189,9 @@ class _Panel:
         self.pinned = 0
         self.title = _text((self._left, 0.0, 0.002), MENU_TITLE_TEXT)
         self.rows = [_text((self._left, 0.0, 0.002), MENU_TEXT) for _ in range(visibleRows)]
+        self.footer = _text((self._left, 0.0, 0.002), MENU_TEXT_OFF)
+        self.footer.SetScale(MENU_TEXT_M * MENU_FOOTER_SCALE / MENU_TEXT_FONT_PX)
+        self.footer.SetVisibility(False)
         barEdge = width / 2.0 - MENU_HIGHLIGHT_INSET_M
         self.leftTab = _Tab(-barEdge, 1.0, MENU_ROW_M * 0.9)
         self.rightTab = _Tab(barEdge, -1.0, MENU_ROW_M * 0.9)
@@ -199,7 +204,7 @@ class _Panel:
         for actor in self.arrows:
             actor.SetVisibility(False)
         self.actors = ([self.background, self.band, self.highlightBar, self.divider, self.title, self.rightText]
-                       + self.leftTab.actors + self.rightTab.actors + self.arrows + self.rows)
+                       + self.leftTab.actors + self.rightTab.actors + self.arrows + self.rows + [self.footer])
         for actor in self.actors:
             actor.SetUserMatrix(self.matrix)
 
@@ -213,21 +218,25 @@ class _Panel:
     def _rowY(self, row):
         return self.height / 2.0 - (row + 0.5) * MENU_ROW_M
 
-    def setLabels(self, title, items, colors=None, bandItem=None, pinned=0):
+    def setLabels(self, title, items, colors=None, bandItem=None, pinned=0, footer=None):
         self.pinned = pinned
         self.items = list(items)
         self.colors = list(colors) if colors else [MENU_TEXT] * len(self.items)
         self.bandItem = bandItem
         self.rowCount = len(self.items)
-        self.height = (min(self.rowCount, self.visibleRows) + 1) * MENU_ROW_M
+        shown = min(self.rowCount, self.visibleRows)
+        self.height = (shown + 1 + (1 if footer else 0)) * MENU_ROW_M
         self._backgroundSource.SetYLength(self.height)
         self.title.SetInput(title)
         self.title.SetPosition(self._left, self._rowY(0), 0.002)
+        self.footer.SetVisibility(bool(footer))
+        self.footer.SetInput(footer or "")
+        self.footer.SetPosition(self._left, self._rowY(shown + 1), 0.002)
         self.setHighlight(self.highlight)
 
-    def setArrows(self):
+    def setArrows(self, visible=True):
         for actor in self.arrows:
-            actor.SetVisibility(True)
+            actor.SetVisibility(visible)
 
     def setHighlight(self, row):
         self.highlight = row % self.rowCount if self.rowCount else 0
@@ -271,7 +280,8 @@ class VRMenu:
         self.pose = vtk.vtkMatrix4x4()
         self.main = _Panel(MENU_WIDTH_M, len(MENU_MAIN_ROWS))
         self.subs = {name: _Panel(width, MENU_SUB_VISIBLE_ROWS[name]) for name, width in MENU_SUB_WIDTHS_M.items()}
-        self.details = {name: _Panel(width, 1) for name, width in MENU_SUB_WIDTHS_M.items()}
+        self.details = {name: _Panel(width, MENU_DETAIL_VISIBLE_ROWS.get(name, 1)) for name, width in MENU_SUB_WIDTHS_M.items()}
+        self.detailRightTabs = None
         self.detailOpen = False
         self.renderer = None
         self.mainRightTabs = {}
@@ -304,9 +314,10 @@ class VRMenu:
         self._updateTabs()
         return True
 
-    def setRightTabs(self, mainTabs, subTabs):
+    def setRightTabs(self, mainTabs, subTabs, detailTabs=None):
         self.mainRightTabs = dict(mainTabs)
         self.subRightTabs = list(subTabs)
+        self.detailRightTabs = None if detailTabs is None else list(detailTabs)
         self._updateTabs()
         self._layout()
 
@@ -330,10 +341,16 @@ class VRMenu:
         if color is not None:
             sub.rightTab.setColor(color)
         if self.detailOpen:
-            self.detail.leftTab.setColor(MENU_TAB_BACK)
-            self.detail.leftTab.setVisible(True)
-            self.detail.rightTab.setColor(MENU_TAB_CLOSES)
-            self.detail.rightTab.setVisible(True)
+            detail = self.detail
+            detail.leftTab.setColor(MENU_TAB_BACK)
+            detail.leftTab.setVisible(True)
+            if self.detailRightTabs is None:
+                color = MENU_TAB_CLOSES
+            else:
+                color = self.detailRightTabs[detail.highlight] if detail.highlight < len(self.detailRightTabs) else None
+            detail.rightTab.setVisible(color is not None)
+            if color is not None:
+                detail.rightTab.setColor(color)
 
     def covers(self, eye, point, marginWorld):
         panels = [self.main]
@@ -376,14 +393,17 @@ class VRMenu:
         self._updateTabs()
         self._layout()
 
-    def openDetail(self, title, items):
+    def openDetail(self, title, items, colors=None, highlight=0, rightTabs=None, footer=None):
         if not self.detailOpen and self.renderer is not None:
             for actor in self.detail.actors:
                 self.renderer.AddViewProp(actor)
         self.detailOpen = True
+        self.detailRightTabs = None if rightTabs is None else list(rightTabs)
         self.sub.setOpacity(MENU_FADED_OPACITY)
-        self.detail.setLabels(title, items)
-        self.detail.setHighlight(0)
+        self.detail.setArrows(False)
+        self.detail.first = 0
+        self.detail.setLabels(title, items, colors, footer=footer)
+        self.detail.setHighlight(highlight)
         self._updateTabs()
         self._layout()
 
@@ -394,6 +414,7 @@ class VRMenu:
         if self.detailOpen:
             self.sub.setOpacity(1.0)
         self.detailOpen = False
+        self.detailRightTabs = None
         self._updateTabs()
 
     def closeSub(self):

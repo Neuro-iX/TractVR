@@ -28,6 +28,7 @@ from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 from TractVRV1Lib.anatomy import AnatomyOverlay
 from TractVRV1Lib.wall_slices import WALL_ORDERS, WallSlices
 from TractVRV1Lib import slice_facing
+from TractVRV1Lib import fiber_colouring
 from TractVRV1Lib.vr_menu import (MENU_MAIN_ROWS, MENU_TAB_CHANGES, MENU_TAB_CLOSES, MENU_TAB_FEW,
                                   MENU_TAB_OFF, MENU_TAB_OPENS, MENU_TEXT, MENU_TEXT_OFF, VRMenu)
 
@@ -56,15 +57,19 @@ FIBER_WIDTH_PX = 1.0
 FIBER_FEATURES = ("Thickness", "Opacity", "Darkness")
 FIBER_FEATURE_RANGE = {"Thickness": (1, 10), "Opacity": (1, 10), "Darkness": (0, 9)}
 FIBER_FEATURE_START = {"Thickness": 3, "Opacity": 5, "Darkness": 5}
-TOOL_FEATURES = ("Size", "Colour", "Distance")
+TOOL_FEATURES = ("Size", "Selection type", "Distance")
 TOOL_DISTANCE_START_MM = 40
 TOOL_DISTANCE_MIN_MM = 10
 TOOL_DISTANCE_MAX_MM = 200
 TOOL_DISTANCE_STEP_MM = 10
 MRI_FEATURES = ("Plane", "Wall")
 MRI_PLANE_VALUES = ("Off", "Axial", "Coronal", "Sagittal")
-MENU_FEATURE_ROWS = {"MRI": MRI_FEATURES, "Fiber features": ("Fibers",) + FIBER_FEATURES, "Tool features": ("Tool",) + TOOL_FEATURES + ("Number", "Number size")}
+MENU_FEATURE_ROWS = {"MRI": MRI_FEATURES, "Fiber features": ("Fibers",) + FIBER_FEATURES + ("Colouring by",), "Tool features": ("Tool",) + TOOL_FEATURES + ("Number", "Number size")}
 FIBER_FEATURE_PERCENT_STEP = 10
+COLOUR_NODE_NAME = "TractVR fiber colours"
+COLOUR_TABLE_FIELD = "TractVR colour table"
+COLOUR_SCHEME_FIELD = "TractVR colour scheme"
+COLOUR_HERE_FIELD = "TractVR coloured here"
 MENU_CLOSE_FLIGHT_M = 0.25
 TOOL_OPACITY = 0.3
 CUBE_MOVE_COUNT_MIN_MM = 0.5
@@ -1017,6 +1022,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._menuRepeat = None
         self._fiberFeatures = dict(FIBER_FEATURE_START)
         self._fibersShown = True
+        self._colourScheme = "Direction"
+        self._colourNode = None
+        self._directionDisplay = None
         self._toolNumberShown = False
         self._toolNumberCount = 0
         self._toolNumberSizeMm = TOOL_NUMBER_SIZE_START_MM
@@ -1706,6 +1714,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return self.room.wallOrder
         if name in FIBER_FEATURES:
             return self._fiberFeatureLabel(name)
+        if name == "Colouring by":
+            return self._colourScheme
         if name == "Fibers":
             return "On" if self._fibersShown else "Off"
         if name == "Tool":
@@ -1718,8 +1728,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return f"{self._toolNumberSizeMm} mm"
         if name == "Size":
             return f"{self.activeTool.size:g} mm"
-        if name == "Colour":
-            return "green" if self._keepMode else "red"
+        if name == "Selection type":
+            return "positive" if self._keepMode else "negative"
         return f"{self._toolDistanceMm:g} mm"
 
     def _toggleFibersShown(self):
@@ -1976,6 +1986,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Stopping": MENU_TAB_OFF,
         }
         subTabs = []
+        detailTabs = None
         if self.menu.subName == "Structures":
             shown = a.shownLabels()
             modeColor = {"None": MENU_TAB_OFF, "Some": MENU_TAB_FEW, "All": MENU_TAB_CHANGES}[a.structureMode]
@@ -2009,7 +2020,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             names = MENU_FEATURE_ROWS[self.menu.subName]
             noTool = self.menu.subName == "Tool features" and self.activeTool is None
             off = [name == "Wall" and passthrough or noTool and name != "Tool"
-                   or name in FIBER_FEATURES and not self._fibersShown
+                   or (name in FIBER_FEATURES or name == "Colouring by") and not self._fibersShown
                    or name == "Number size" and not self._toolNumberShown for name in names]
             self.menu.sub.setLabels(self.menu.subName, [f"   {name}: {self._featureLabel(name)}" for name in names],
                                     [MENU_TEXT_OFF if o else MENU_TEXT for o in off])
@@ -2022,13 +2033,17 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 subTabs[0] = MENU_TAB_CHANGES if self._fibersShown else MENU_TAB_OFF
             if "Number" in names and not noTool:
                 subTabs[names.index("Number")] = MENU_TAB_CHANGES if self._toolNumberShown else MENU_TAB_OFF
-            if "Colour" in names and not noTool:
-                subTabs[names.index("Colour")] = MENU_TAB_CHANGES if self._keepMode else MENU_TAB_OFF
+            if "Selection type" in names and not noTool:
+                subTabs[names.index("Selection type")] = MENU_TAB_CHANGES if self._keepMode else MENU_TAB_OFF
             if self.menu.detailOpen:
                 name = names[self.menu.sub.highlight]
-                self.menu.detail.setLabels(name, [f"   {self._featureLabel(name)}"])
-                self.menu.detail.setArrows()
-        self.menu.setRightTabs(mainTabs, subTabs)
+                if name == "Colouring by":
+                    items, colors, detailTabs, footer = self._colourList()
+                    self.menu.detail.setLabels(name, items, colors, footer=footer)
+                else:
+                    self.menu.detail.setLabels(name, [f"   {self._featureLabel(name)}"])
+                    self.menu.detail.setArrows()
+        self.menu.setRightTabs(mainTabs, subTabs, detailTabs)
 
     def _openSubmenu(self, name):
         if name in ("MRI", "Structures", "Surfaces") and not self.anatomy.loaded():
@@ -2061,12 +2076,19 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._toggleMenu()
 
     def _menuStickUpDown(self, step, wrap=True):
+        if self.menu.detailOpen and self._colourListOpen():
+            if self.menu.move(step, wrap):
+                self._updateMenuLabels()
+            return
         if self.menu.detailOpen:
             self._stepFeature(MENU_FEATURE_ROWS[self.menu.subName][self.menu.sub.highlight], -step, wrap)
             return
         self.menu.move(step, wrap)
 
     def _menuStickRight(self):
+        if self.menu.detailOpen and self._colourListOpen():
+            self._colourListRight(self.menu.detail.highlight)
+            return
         if self.menu.detailOpen:
             self._toggleMenu()
             return
@@ -2078,7 +2100,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self._toggleFibersShown()
             elif self.menu.subName == "Tool features" and self.activeTool is None:
                 print("[VR][menu] no tool shown. The Tool row or the left grip cycles cube, sphere and no tool.")
-            elif name in FIBER_FEATURES and not self._fibersShown:
+            elif (name in FIBER_FEATURES or name == "Colouring by") and not self._fibersShown:
                 print("[VR][menu] fibers are off. Switch the Fibers row on to change their look.")
             elif name == "Number":
                 self._toggleToolNumber()
@@ -2088,8 +2110,14 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 print("[VR][menu] Wall: passthrough has no wall. Switch to the virtual room to change the wall order.")
             elif name in MRI_FEATURES:
                 self._stepMriFeature(name, 1, True)
-            elif name == "Colour":
+            elif name == "Selection type":
                 self._toggleKeepMode()
+            elif name == "Colouring by":
+                items, colors, tabs, footer = self._colourList()
+                self.menu.openDetail(name, items, colors, fiber_colouring.SCHEMES.index(self._colourScheme), tabs, footer)
+                self._updateMenuLabels()
+                print(f"[VR][menu] Colouring by list opened, {self._colourScheme} active")
+                return
             else:
                 self.menu.openDetail(name, [f"   {self._featureLabel(name)}"])
                 print(f"[VR][menu] {name} panel opened")
@@ -2111,6 +2139,141 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             QTimer.singleShot(0, self.stopHeadsetSession)
         else:
             self._openSubmenu(row)
+
+    def _colourListOpen(self):
+        return (self.menu.subName == "Fiber features"
+                and MENU_FEATURE_ROWS["Fiber features"][self.menu.sub.highlight] == "Colouring by")
+
+    def _colourList(self):
+        active = self._colourScheme
+        stale = self._colourStale()
+        schemes = fiber_colouring.SCHEMES
+        items = [f"   {scheme}" for scheme in schemes]
+        colors = [MENU_TEXT if scheme == active else MENU_TEXT_OFF for scheme in schemes]
+        tabs = [(MENU_TAB_OFF if stale else None) if scheme == active else MENU_TAB_OFF for scheme in schemes]
+        highlight = self.menu.detail.highlight if self.menu.detailOpen else schemes.index(active)
+        return items, colors, tabs, fiber_colouring.HINTS[schemes[highlight % len(schemes)]]
+
+    def _colourListRight(self, row):
+        scheme = fiber_colouring.SCHEMES[row]
+        if scheme == self._colourScheme and not self._colourStale():
+            print(f"[VR][menu] Colouring by: {scheme} is already active and fits the fibers.")
+            return
+        self.setColourScheme(scheme)
+        self._updateMenuLabels()
+
+    def _currentBundlePolyData(self):
+        if self.fbn is None:
+            return None
+        return self._cutCurrent if self._cutCurrent is not None else self.fbn.GetPolyData()
+
+    def _colourStale(self):
+        if self._colourScheme == "Direction":
+            return False
+        polyData = self._currentBundlePolyData()
+        return polyData is None or polyData.GetFieldData().GetArray(COLOUR_HERE_FIELD) is None
+
+    def _ensureBundle(self):
+        if self.fbn is None:
+            fiberBundle = slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLFiberBundleNode")
+            if fiberBundle is None:
+                return False
+            self._ensureFiberFilter(fiberBundle)
+        return True
+
+    def setColourScheme(self, scheme):
+        if self.fbn is None:
+            self._colourScheme = scheme
+            if not self._ensureBundle():
+                print(f"[VR][colour] {scheme} chosen. It colours the next fiber bundle loaded.")
+            return
+        started = time.perf_counter()
+        polyData = self._cutCurrent
+        if polyData is None:
+            polyData = vtk.vtkPolyData()
+            polyData.DeepCopy(self.fbn.GetPolyData())
+        fields = polyData.GetFieldData()
+        for name in (COLOUR_TABLE_FIELD, COLOUR_SCHEME_FIELD, COLOUR_HERE_FIELD):
+            fields.RemoveArray(name)
+        if scheme != "Direction":
+            _, table = fiber_colouring.colourPolyData(scheme, polyData)
+            tableArray = numpy_to_vtk(np.asarray(table, float), deep=1)
+            tableArray.SetName(COLOUR_TABLE_FIELD)
+            fields.AddArray(tableArray)
+            here = vtk.vtkIntArray()
+            here.SetName(COLOUR_HERE_FIELD)
+            here.InsertNextValue(1)
+            fields.AddArray(here)
+        name = vtk.vtkStringArray()
+        name.SetName(COLOUR_SCHEME_FIELD)
+        name.InsertNextValue(scheme)
+        fields.AddArray(name)
+        self._showBundlePolyData(polyData)
+        self._refreshCut(force=True)
+        elapsed = (time.perf_counter() - started) * 1000.0
+        self.profiler.add("Colouring by", elapsed)
+        print(f"[VR][colour] Colouring by {scheme}: {polyData.GetNumberOfLines()} fibers in {elapsed:.0f} ms")
+
+    def _rememberDirectionDisplay(self):
+        line = self.fbn.GetLineDisplayNode()
+        self._directionDisplay = (line.GetColorMode(), line.GetColorNodeID(), line.GetScalarRangeFlag(),
+                                  line.GetScalarRange(), line.GetActiveScalarName())
+
+    def _showColours(self, polyData):
+        line = self.fbn.GetLineDisplayNode() if self.fbn is not None else None
+        if line is None:
+            return
+        fields = polyData.GetFieldData()
+        schemeArray = fields.GetAbstractArray(COLOUR_SCHEME_FIELD)
+        table = fields.GetArray(COLOUR_TABLE_FIELD)
+        scheme = schemeArray.GetValue(0) if schemeArray is not None else "Direction"
+        hasValues = polyData.GetPointData().GetArray(fiber_colouring.ARRAY_NAME) is not None
+        if scheme != "Direction" and (table is None or not hasValues):
+            scheme = "Direction"
+        self._colourScheme = scheme
+        if scheme == "Direction":
+            if self._directionDisplay is not None:
+                mode, colorNodeID, rangeFlag, scalarRange, activeName = self._directionDisplay
+                line.SetActiveScalarName(activeName)
+                line.SetAndObserveColorNodeID(colorNodeID)
+                line.SetScalarRangeFlag(rangeFlag)
+                line.SetScalarRange(*scalarRange)
+                line.SetColorMode(mode)
+            self._syncFadeColours(None)
+            return
+        rgb = vtk_to_numpy(table)
+        node = self._colourNode
+        if node is None or not slicer.mrmlScene.IsNodePresent(node):
+            node = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLColorTableNode", COLOUR_NODE_NAME)
+            node.SetTypeToUser()
+            node.SetHideFromEditors(True)
+            node.SetSaveWithScene(False)
+            self._colourNode = node
+        node.SetNumberOfColors(len(rgb))
+        for i, (r, g, b) in enumerate(rgb):
+            node.SetColor(i, float(r), float(g), float(b), 1.0)
+        scalarRange = (-0.5, len(rgb) - 0.5)
+        node.GetLookupTable().SetTableRange(*scalarRange)
+        line.SetAndObserveColorNodeID(node.GetID())
+        line.SetActiveScalarName(fiber_colouring.ARRAY_NAME)
+        line.SetScalarRangeFlag(slicer.vtkMRMLDisplayNode.UseManualScalarRange)
+        line.SetScalarRange(*scalarRange)
+        line.SetColorModeToScalarData()
+        self._syncFadeColours(scalarRange)
+
+    def _syncFadeColours(self, scalarRange):
+        if self._fadeNode is None or self._fadeLut is None:
+            return
+        line = self.fbn.GetLineDisplayNode()
+        fadeLine = self._fadeNode.GetLineDisplayNode()
+        fadeLine.SetActiveScalarName(line.GetActiveScalarName())
+        fadeLine.SetColorMode(line.GetColorMode())
+        self._fadeLut.DeepCopy(self._fiberBundleLut())
+        if scalarRange is not None:
+            self._fadeLut.SetTableRange(*scalarRange)
+        self._applyFadeBrightness()
+        for actor in self._fadeActors.values():
+            actor.GetMapper().SetScalarRange(self._fadeLut.GetRange())
 
     def _structuresRight(self, row):
         a = self.anatomy
@@ -2194,9 +2357,14 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._saveName = self._nextSaveName()
         path = os.path.join(folder, self._saveName + SAVE_EXTENSION)
         started = time.perf_counter()
+        written = vtk.vtkPolyData()
+        written.ShallowCopy(node.GetPolyData())
+        written.GetPointData().RemoveArray(fiber_colouring.ARRAY_NAME)
+        for name in (COLOUR_TABLE_FIELD, COLOUR_SCHEME_FIELD, COLOUR_HERE_FIELD):
+            written.GetFieldData().RemoveArray(name)
         writer = vtk.vtkPolyDataWriter()
         writer.SetFileName(path)
-        writer.SetInputData(node.GetPolyData())
+        writer.SetInputData(written)
         writer.SetFileTypeToBinary()
         ok = writer.Write() == 1
         if ok:
@@ -2393,10 +2561,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _toggleKeepMode(self):
         if self.activeTool is None:
-            print("[VR][tool] no tool shown, the colour stays. The Tool row or the left grip cycles cube, sphere and no tool.")
+            print("[VR][tool] no tool shown, the selection type stays. The Tool row or the left grip cycles cube, sphere and no tool.")
             return
         self._keepMode = not self._keepMode
-        mode = "green, keep the tracks it touches" if self._keepMode else "red, delete the tracks it touches"
+        mode = "positive (green), keep the tracks it touches" if self._keepMode else "negative (red), delete the tracks it touches"
         self.activeTool.setColor(self._toolColor())
         self._configureFiberFilter()
         self._updateFiberDisplay()
@@ -2841,6 +3009,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._ensureFadeNode()
         self._configureFiberFilter()
         self.fbn.SetSelectWithMarkups(True)
+        self._rememberDirectionDisplay()
+        if self._colourScheme != "Direction":
+            self.setColourScheme(self._colourScheme)
+        else:
+            self._syncFadeColours(None)
 
     def _ensureFadeNode(self):
         if self._fadeNode is not None and slicer.mrmlScene.IsNodePresent(self._fadeNode):
@@ -3164,6 +3337,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._cutHistory.append(previous)
         polyCopy = vtk.vtkPolyData()
         polyCopy.DeepCopy(outputPD)
+        fields = polyCopy.GetFieldData()
+        for name in (COLOUR_TABLE_FIELD, COLOUR_SCHEME_FIELD, COLOUR_HERE_FIELD):
+            fields.RemoveArray(name)
+            source = previous.GetFieldData().GetAbstractArray(name)
+            if source is not None and name != COLOUR_HERE_FIELD:
+                fields.AddArray(source)
         self._showBundlePolyData(polyCopy)
         self.profiler.add("B: update fiber", (time.perf_counter() - started) * 1000.0)
 
@@ -3178,6 +3357,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._configureFiberFilter()
         self._fiberIndex = None
         self._appliedCut = None
+        self._showColours(polyData)
         self._updateFiberDisplay()
 
     def undoCut(self):

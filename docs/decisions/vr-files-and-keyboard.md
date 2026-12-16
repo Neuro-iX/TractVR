@@ -45,3 +45,20 @@ The user asked for A to type and asked how to explore folders. The 11:17 session
 - One letter per press. Holding A does not repeat (Q4).
 - The pressed key flashes for 0.15 s. There is no controller buzz (Q5).
 - The explorer keeps the left stick: forward/back moves, right opens a folder or picks "Save here" or a shortcut, left goes up. A hint line at its bottom reads "Right: open · Left: up · Save here: choose" (Q6).
+
+## Third grill, 2026-12-16: X closes, left stick click confirms, explorer mode marks
+
+X closes the explorer and the left stick click confirms, and the explorer shows a yellow contour, yellow side tabs and two button icons. This rejects the "Save here" row, closing with left at This PC, and a hint line that lists every control.
+
+The headset session of 11:29 saved 227 fibers as `ft.vtk` with the A-typed name, so the keyboard and save path work.
+
+- X closes the explorer and returns to the Load or Save list. The save folder and the loaded files stay as they were. X in the explorer never shrinks the tool or undoes a cut (Q1).
+- After X, the explorer next opens in the last folder confirmed, not the folder browsed when X was pressed (Q2).
+- Saving: the left stick click confirms the folder you are in, the one named in the title (Q3).
+- Loading a bundle: the click loads the highlighted file and does nothing on a folder row. Loading a subject: the click loads the folder you are in when it holds `mri/T1.mgz`, otherwise the highlighted subject row (Q4).
+- The "Save here" row is gone. The `TRACTVR_SAVE_DIRS` shortcut rows stay (Q5).
+- Left at This PC does nothing. X is the only way out (Q6).
+- A yellow contour borders the whole explorer panel while it is open (Q7).
+- The left tab is yellow on every row (up a folder) and hidden at This PC. The right tab is yellow on folders (open) and green on files, subjects and shortcuts (Q8).
+- The title row ends on the right with two yellow icons, each followed by one grey word. The stick icon is a ring with a filled dot, followed by "choose", or "load" when loading. The X icon is a filled circle with a dark X, followed by "close". A long title is cut with "..." before the icons (Q7, Q10, Q11, Q12).
+- The hint line reads "Right: open · Left: up" (Q9, Q11).

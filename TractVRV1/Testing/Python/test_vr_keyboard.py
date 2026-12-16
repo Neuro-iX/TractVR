@@ -1,0 +1,81 @@
+import os
+import sys
+import types
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.modules.setdefault("slicer", types.ModuleType("slicer"))
+
+from TractVRV1Lib import vr_keyboard as kb
+
+
+class LayoutTest(unittest.TestCase):
+    def test_every_key_is_found_at_its_centre(self):
+        keys, _, _, _ = kb.layout()
+        for label, x, y, _, _ in keys:
+            self.assertEqual(kb.keyAt(keys, x, y), label)
+
+    def test_keys_do_not_overlap_and_fit_the_board(self):
+        keys, width, height, _ = kb.layout()
+        for label, x, y, w, h in keys:
+            self.assertLessEqual(abs(x) + w / 2.0, width / 2.0)
+            self.assertLessEqual(abs(y) + h / 2.0, height / 2.0)
+        self.assertEqual(len({(round(x, 6), round(y, 6)) for _, x, y, _, _ in keys}), len(keys))
+
+    def test_outside_the_keys_hits_nothing(self):
+        keys, width, height, fieldY = kb.layout()
+        self.assertIsNone(kb.keyAt(keys, 0.0, fieldY))
+        self.assertIsNone(kb.keyAt(keys, width, 0.0))
+
+    def test_only_allowed_characters_have_keys(self):
+        keys, _, _, _ = kb.layout()
+        chars = {label for label, *_ in keys if len(label) == 1}
+        self.assertEqual(chars, set("abcdefghijklmnopqrstuvwxyz0123456789-_"))
+
+
+class NameEditorTest(unittest.TestCase):
+    def test_types_with_caps_back_and_clear(self):
+        e = kb.NameEditor("Fiber")
+        e.press("_")
+        e.press(kb.CAPS)
+        e.press("a")
+        e.press(kb.CAPS)
+        e.press("b")
+        self.assertEqual(e.text, "Fiber_Ab")
+        e.press(kb.BACK)
+        self.assertEqual(e.text, "Fiber_A")
+        e.press(kb.CLEAR)
+        self.assertEqual(e.text, "")
+        e.press(kb.BACK)
+        self.assertEqual(e.text, "")
+
+    def test_done_and_cancel_return_their_key(self):
+        e = kb.NameEditor("x")
+        self.assertEqual(e.press(kb.DONE), kb.DONE)
+        self.assertEqual(e.press(kb.CANCEL), kb.CANCEL)
+        self.assertEqual(e.text, "x")
+
+    def test_name_stops_at_the_limit(self):
+        e = kb.NameEditor("a" * kb.NAME_MAX_CHARS)
+        e.press("b")
+        self.assertEqual(len(e.text), kb.NAME_MAX_CHARS)
+
+
+class PointTest(unittest.TestCase):
+    def test_ray_straight_at_a_key_hovers_it(self):
+        board = kb.VRKeyboard()
+        board.place(kb.vtk.vtkMatrix4x4(), 0.0)
+        label, x, y, _, _ = board.keys[0]
+        self.assertEqual(board.point([x, y, 0.3], [0.0, 0.0, -1.0], 1.0), label)
+        board.editor = kb.NameEditor("")
+        board.press()
+        self.assertEqual(board.text(), label)
+
+    def test_ray_pointing_away_hovers_nothing(self):
+        board = kb.VRKeyboard()
+        board.place(kb.vtk.vtkMatrix4x4(), 0.0)
+        self.assertIsNone(board.point([0.0, 0.0, 0.3], [0.0, 0.0, 1.0], 1.0))
+
+
+if __name__ == "__main__":
+    unittest.main()

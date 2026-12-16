@@ -2,12 +2,13 @@ import math
 
 import vtk
 
-MENU_MAIN_ROWS = ("MRI", "Structures", "Surfaces", "Tool features", "Fiber features", "Passthrough", "Save fiber bundle", "Stopping")
+MENU_MAIN_ROWS = ("MRI", "Structures", "Surfaces", "Tool features", "Fiber features", "Passthrough", "Load", "Save fiber bundle", "Stopping")
 MENU_RIGHT_TEXT_M = 0.024
 MENU_WIDTH_M = 0.19
-MENU_SUB_WIDTHS_M = {"MRI": 0.17, "Structures": 0.24, "Surfaces": 0.17, "Save fiber bundle": 0.27, "Tool features": 0.19, "Fiber features": 0.18}
-MENU_SUB_VISIBLE_ROWS = {"MRI": 2, "Structures": 12, "Surfaces": 5, "Save fiber bundle": 3, "Tool features": 6, "Fiber features": 5}
-MENU_DETAIL_VISIBLE_ROWS = {"Fiber features": 5}
+MENU_SUB_WIDTHS_M = {"MRI": 0.17, "Structures": 0.24, "Surfaces": 0.17, "Save fiber bundle": 0.27, "Load": 0.27, "Tool features": 0.19, "Fiber features": 0.18}
+MENU_SUB_VISIBLE_ROWS = {"MRI": 2, "Structures": 12, "Surfaces": 5, "Save fiber bundle": 3, "Load": 2, "Tool features": 6, "Fiber features": 5}
+MENU_DETAIL_VISIBLE_ROWS = {"Fiber features": 5, "Load": 12, "Save fiber bundle": 12}
+MENU_DETAIL_WIDTHS_M = {"Load": 0.34, "Save fiber bundle": 0.34}
 MENU_FOOTER_SCALE = 0.8
 MENU_DETAIL_Z_M = 0.005
 MENU_FADED_OPACITY = 0.5
@@ -280,7 +281,7 @@ class VRMenu:
         self.pose = vtk.vtkMatrix4x4()
         self.main = _Panel(MENU_WIDTH_M, len(MENU_MAIN_ROWS))
         self.subs = {name: _Panel(width, MENU_SUB_VISIBLE_ROWS[name]) for name, width in MENU_SUB_WIDTHS_M.items()}
-        self.details = {name: _Panel(width, MENU_DETAIL_VISIBLE_ROWS.get(name, 1)) for name, width in MENU_SUB_WIDTHS_M.items()}
+        self.details = {name: _Panel(MENU_DETAIL_WIDTHS_M.get(name, width), MENU_DETAIL_VISIBLE_ROWS.get(name, 1)) for name, width in MENU_SUB_WIDTHS_M.items()}
         self.detailRightTabs = None
         self.detailOpen = False
         self.renderer = None
@@ -466,6 +467,7 @@ class VRMenu:
         if not self.detailOpen:
             return
         detail = self.detail
+        offset.SetElement(0, 3, offset.GetElement(0, 3) + (detail.width - sub.width) / 2.0)
         offset.SetElement(2, 3, MENU_DETAIL_Z_M)
         rowY = sub._rowY(sub.highlight - sub.first + sub.pinned + 1) if sub.highlight >= sub.pinned else sub._rowY(sub.highlight + 1)
         offset.SetElement(1, 3, offset.GetElement(1, 3) + rowY - detail._rowY(1))

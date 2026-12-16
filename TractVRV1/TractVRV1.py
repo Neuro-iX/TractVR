@@ -29,10 +29,20 @@ from TractVRV1Lib.anatomy import AnatomyOverlay
 from TractVRV1Lib.wall_slices import WALL_ORDERS, WallSlices
 from TractVRV1Lib import slice_facing
 from TractVRV1Lib import fiber_colouring
+from TractVRV1Lib import file_browser
+from TractVRV1Lib.vr_keyboard import CANCEL as KEYBOARD_CANCEL, DONE as KEYBOARD_DONE, VRKeyboard
 from TractVRV1Lib.vr_menu import (MENU_MAIN_ROWS, MENU_TAB_CHANGES, MENU_TAB_CLOSES, MENU_TAB_FEW,
                                   MENU_TAB_OFF, MENU_TAB_OPENS, MENU_TEXT, MENU_TEXT_OFF, VRMenu)
 
 LEFT_CONTROLLER_NODE_NAME = "VirtualReality.LeftController"
+RIGHT_CONTROLLER_NODE_NAME = "VirtualReality.RightController"
+GESTURE_EVENTS = tuple(getattr(vtk.vtkCommand, f"{phase}{kind}Event")
+                       for kind in ("Pinch", "Rotate", "Pan", "Pinch3D", "Rotate3D", "Pan3D")
+                       for phase in ("Start", "", "End") if hasattr(vtk.vtkCommand, f"{phase}{kind}Event"))
+LOAD_AFTER_LABEL_MS = 150
+LAST_FOLDER_SETTING = "TractVR/LastFolder/"
+EXPLORER_NAME_CHARS = 34
+KEYBOARD_GAP_M = 0.02
 TOOL_MIN_SIZE_MM = 1
 TOOL_MAX_SIZE_MM = 50
 FREEZE_DUMP_AFTER_S = 5.0
@@ -1015,8 +1025,17 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.saveFolders = []
         self._structureOrder = []
         self._saveFolderIndex = 0
+        self._saveFolderChosen = None
+        self._saveBase = None
         self._saveName = None
         self._saveStatus = None
+        self._savedPolyData = None
+        self._browser = None
+        self._loadConfirm = None
+        self._loading = None
+        self._loadStatus = {}
+        self._subjectFolder = None
+        self.keyboard = VRKeyboard()
         self._sliceHeld = 0
         self._menuStickLatched = False
         self._menuRepeat = None
@@ -1347,6 +1366,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     vtk.vtkCommand.PositionProp3DEvent, self._onSuppressPropGrab, highPriority
                 )
                 self._buttonObserversIds.append(self._propGrabSuppressTag)
+                self._blockTwoHandGesture(highPriority)
 
                 # Layer 2: per-control events (Slicer 5.12.3+ only).
                 try:
@@ -1646,6 +1666,14 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         elif savedDefaultBackend is not None:
             settings.setValue(XR_BACKEND_SETTING, savedDefaultBackend)
 
+    def _blockTwoHandGesture(self, priority):
+        for eventId in GESTURE_EVENTS:
+            tag = []
+            tag.append(self.vrInteractor.AddObserver(
+                eventId, lambda caller, event, tag=tag: caller.GetCommand(tag[0]).AbortFlagOn(), priority))
+            self._buttonObserversIds.append(tag[0])
+        print(f"[VR] Two-hand gesture blocked: {len(GESTURE_EVENTS)} events, so A+X never moves the view.")
+
     def _onSuppressPropGrab(self, caller, event):
         caller.GetCommand(self._propGrabSuppressTag).AbortFlagOn()
 
@@ -1891,8 +1919,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onRightTriggerEvent(self, caller, event, calldata):
         caller.GetCommand(self._rightTriggerObserverTag).AbortFlagOn()
+        pressed = self._isButtonPress("rightTrigger", calldata)
+        if self.keyboard.isOpen:
+            if pressed:
+                self._keyboardPress()
+            return
         with self.profiler.timed("Triggers: step MRI slice"):
-            self._holdSlice(1, self._isButtonPress("rightTrigger", calldata))
+            self._holdSlice(1, pressed)
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onMenuButtonEvent(self, caller, event, calldata):
@@ -1901,10 +1934,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def loadAnatomy(self, folder):
         started = time.perf_counter()
-        error = self.anatomy.load(folder, slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLFiberBundleNode"))
+        error = self.anatomy.load(folder, self._saveBundleNode())
         if error:
             print(f"[VR][anatomy] {error}")
             return error
+        self._subjectFolder = folder
         for message in self.anatomy.surfaceMessages:
             print(f"[VR][anatomy] {message}")
         print(f"[VR][anatomy] T1, {len(self.anatomy.structures)} aseg structures and "
@@ -1920,8 +1954,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _toggleMenu(self):
         if self.menu.isOpen:
-            self.menu.close()
-            self._lastRotationTickTime = None
+            self._closeMenu()
             print("[VR][menu] closed")
             return
         if self._vrRenderer is None:
@@ -1938,6 +1971,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._menuOrigin = self._viewerOrigin()
         self.menu.open(self._vrRenderer)
         print("[VR][menu] opened")
+
+    def _closeMenu(self):
+        self.keyboard.close()
+        self._closeBrowser()
+        self.menu.close()
+        self._lastRotationTickTime = None
 
     def _showAnatomyChange(self):
         self._updateMenuLabels()
@@ -1971,6 +2010,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Tool features": "   Tool features",
             "Fiber features": "   Fiber features",
             "Passthrough": f"   Passthrough: {'on' if passthrough else 'off'}",
+            "Load": "   Load",
             "Save fiber bundle": "   Save fiber bundle",
             "Stopping": "   Stopping: off",
         }
@@ -1980,6 +2020,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Passthrough": MENU_TAB_CHANGES if passthrough else MENU_TAB_OFF,
             "Structures": MENU_TAB_OPENS,
             "Surfaces": MENU_TAB_OPENS if self._surfacesAvailable() else None,
+            "Load": MENU_TAB_OPENS,
             "Save fiber bundle": MENU_TAB_OPENS,
             "Tool features": MENU_TAB_OPENS,
             "Fiber features": MENU_TAB_OPENS,
@@ -2011,11 +2052,23 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         elif self.menu.subName == "Save fiber bundle":
             folder = self._saveFolder()
             self.menu.sub.setLabels("Save fiber bundle", [
-                f"   Folder: {os.path.basename(folder.rstrip(chr(92) + '/')) if folder else 'not set'}",
+                f"   Folder: {file_browser._name(folder) if folder else 'not set'}",
                 f"   Name: {self._saveName or 'no fiber bundle'}",
                 f"   {self._saveStatus or 'Save'}",
             ])
-            subTabs = [MENU_TAB_OPENS if len(self.saveFolders) > 1 else None, None, MENU_TAB_CHANGES]
+            subTabs = [MENU_TAB_OPENS, MENU_TAB_OPENS, MENU_TAB_CHANGES]
+        elif self.menu.subName == "Load":
+            bundle = self._saveBundleNode()
+            subject = file_browser._name(self._subjectFolder) if self._subjectFolder else (
+                "loaded" if a.loaded() else "none")
+            self.menu.sub.setLabels("Load", [
+                f"   Fiber bundle: {self._loadStatus.get('bundle') or (bundle.GetName() if bundle else 'none')}",
+                f"   Subject folder: {self._loadStatus.get('subject') or subject}",
+            ])
+            subTabs = [MENU_TAB_OPENS, MENU_TAB_OPENS]
+        if self._browserOpen():
+            title, items, colors, detailTabs, footer = self._browserView()
+            self.menu.detail.setLabels(title, items, colors, footer=footer)
         elif self.menu.subName in MENU_FEATURE_ROWS:
             names = MENU_FEATURE_ROWS[self.menu.subName]
             noTool = self.menu.subName == "Tool features" and self.activeTool is None
@@ -2060,11 +2113,19 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if name == "Save fiber bundle":
             self._saveStatus = None
             self._saveName = self._nextSaveName()
+        if name == "Load":
+            self._loadStatus = {}
         self.menu.openSub(name, highlight)
         self._updateMenuLabels()
         print(f"[VR][menu] {name} submenu opened")
 
     def _menuStickLeft(self):
+        if self.keyboard.isOpen:
+            self._closeKeyboard("cancelled")
+            return
+        if self._browserOpen():
+            self._browserLeft()
+            return
         if self.menu.detailOpen:
             self.menu.closeDetail()
             return
@@ -2076,6 +2137,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._toggleMenu()
 
     def _menuStickUpDown(self, step, wrap=True):
+        if self.keyboard.isOpen:
+            return
+        if self._browserOpen():
+            if self.menu.move(step, wrap) and self._loadConfirm is not None:
+                self._loadConfirm = None
+                self._updateMenuLabels()
+            return
         if self.menu.detailOpen and self._colourListOpen():
             if self.menu.move(step, wrap):
                 self._updateMenuLabels()
@@ -2086,6 +2154,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.menu.move(step, wrap)
 
     def _menuStickRight(self):
+        if self.keyboard.isOpen:
+            return
+        if self._browserOpen():
+            self._browserRight(self.menu.detail.highlight)
+            return
         if self.menu.detailOpen and self._colourListOpen():
             self._colourListRight(self.menu.detail.highlight)
             return
@@ -2131,6 +2204,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         if self.menu.subName == "Save fiber bundle":
             self._saveRight(self.menu.sub.highlight)
+            return
+        if self.menu.subName == "Load":
+            self._openBrowser(("bundle", "subject")[self.menu.sub.highlight])
             return
         row = MENU_MAIN_ROWS[self.menu.main.highlight]
         if row == "Passthrough":
@@ -2310,19 +2386,220 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._showAnatomyChange()
 
     def _saveRight(self, row):
-        if row == 0 and len(self.saveFolders) > 1:
-            self._saveFolderIndex = (self._saveFolderIndex + 1) % len(self.saveFolders)
-            self._saveStatus = None
-            self._saveName = self._nextSaveName()
-            self._updateMenuLabels()
-            print(f"[VR][menu] save folder: {self._saveFolder()}")
+        if row == 0:
+            self._openBrowser("save")
+        elif row == 1:
+            self._openKeyboard()
         elif row == 2:
             QTimer.singleShot(0, self.saveFiberBundleToFile)
 
     def _saveFolder(self):
+        if self._saveFolderChosen:
+            return self._saveFolderChosen
         if not self.saveFolders:
             return None
         return self.saveFolders[self._saveFolderIndex % len(self.saveFolders)]
+
+    def setSaveFolder(self, folder):
+        self._saveFolderChosen = folder
+        self._rememberFolder("save", folder)
+        self._saveStatus = None
+        self._saveName = self._nextSaveName()
+        print(f"[VR][menu] save folder: {folder}")
+
+    def _browserOpen(self):
+        return self._browser is not None and self.menu.detailOpen
+
+    def _closeBrowser(self):
+        self._browser = None
+        self._loadConfirm = None
+        self._loading = None
+
+    def _rememberFolder(self, mode, folder):
+        if folder:
+            qt.QSettings().setValue(LAST_FOLDER_SETTING + mode, folder)
+
+    def _startFolder(self, mode):
+        last = qt.QSettings().value(LAST_FOLDER_SETTING + mode)
+        if last:
+            return str(last)
+        if mode == "save":
+            return self._saveFolder()
+        if mode == "subject" and self._subjectFolder:
+            return os.path.dirname(self._subjectFolder.rstrip("\\/"))
+        node = self._saveBundleNode()
+        storage = node.GetStorageNode() if node is not None else None
+        if storage is not None and storage.GetFileName():
+            return os.path.dirname(storage.GetFileName())
+        return None
+
+    def _openBrowser(self, mode, highlight=None):
+        if self._browser is None or self._browser.mode != mode:
+            started = time.perf_counter()
+            self._browser = file_browser.FileBrowser(
+                mode, file_browser.fixedDrives(), os.path.expanduser("~"), self._startFolder(mode),
+                self.saveFolders if mode == "save" else ())
+            print(f"[VR][files] {mode} explorer opened at '{self._browser.folder or 'This PC'}' in "
+                  f"{(time.perf_counter() - started) * 1000.0:.0f} ms")
+        self._loadConfirm = None
+        if highlight is None:
+            highlight = self._browser.pinnedCount() if mode == "save" and self._browser.folder else 0
+        title, items, colors, tabs, footer = self._browserView()
+        self.menu.openDetail(title, items, colors, highlight, tabs, footer)
+        self._updateMenuLabels()
+
+    def _browserView(self):
+        b = self._browser
+        items, colors, tabs = [], [], []
+        for entry in b.entries:
+            label = entry.label
+            if entry.path == self._loadConfirm:
+                label = "Unsaved cuts, push again to load"
+            elif entry.path == self._loading:
+                label = "Loading subject..."
+            if len(label) > EXPLORER_NAME_CHARS:
+                label = label[:EXPLORER_NAME_CHARS - 3] + "..."
+            items.append(f"   {label}")
+            colors.append(MENU_TEXT)
+            tabs.append(MENU_TAB_OPENS if entry.kind == "folder" else MENU_TAB_CHANGES)
+        if not items:
+            items, colors, tabs = [f"   {b.error or 'Nothing to show here'}"], [MENU_TEXT_OFF], [None]
+        footer = {"bundle": "Right opens or loads, left goes up",
+                  "subject": "Green tab loads the subject",
+                  "save": "Right opens or picks, left goes up"}[b.mode]
+        title = {"bundle": "Fiber bundle", "subject": "Subject folder", "save": "Save in"}[b.mode]
+        return f"{title}: {b.title()}", items, colors, tabs, footer
+
+    def _browserLeft(self):
+        b = self._browser
+        previous = b.folder
+        if not b.up():
+            self.menu.closeDetail()
+            self._closeBrowser()
+            self._updateMenuLabels()
+            return
+        rows = [e.path for e in b.entries]
+        self._openBrowser(b.mode, rows.index(previous) if previous in rows else 0)
+
+    def _browserRight(self, row):
+        b = self._browser
+        if row >= len(b.entries) or self._loading:
+            return
+        entry = b.entries[row]
+        if entry.kind == "folder":
+            b.open(entry.path)
+            self._openBrowser(b.mode)
+            return
+        if entry.kind in ("shortcut", "here"):
+            self.setSaveFolder(entry.path)
+            self.menu.closeDetail()
+            self._closeBrowser()
+            self._updateMenuLabels()
+            return
+        if entry.kind == "subject":
+            self._loading = entry.path
+            self._updateMenuLabels()
+            QTimer.singleShot(LOAD_AFTER_LABEL_MS, lambda: self._loadSubjectFromMenu(entry.path))
+            return
+        if entry.kind == "file":
+            if self.hasUnsavedCuts() and self._loadConfirm != entry.path:
+                self._loadConfirm = entry.path
+                self._updateMenuLabels()
+                print("[VR][load] unsaved cuts. Push right again to load and drop them.")
+                return
+            QTimer.singleShot(0, lambda: self._loadBundleFromMenu(entry.path))
+
+    def _loadSubjectFromMenu(self, folder):
+        error = self.loadAnatomy(folder)
+        self._rememberFolder("subject", os.path.dirname(folder.rstrip("\\/")))
+        self._loadStatus["subject"] = f"failed, {error}" if error else None
+        self._finishLoad()
+
+    def _loadBundleFromMenu(self, path):
+        error = self.loadFiberBundle(path)
+        self._rememberFolder("bundle", os.path.dirname(path))
+        self._loadStatus["bundle"] = f"failed, {error}" if error else None
+        self._finishLoad()
+
+    def _finishLoad(self):
+        if self.menu.detailOpen:
+            self.menu.closeDetail()
+        self._closeBrowser()
+        if self.menu.isOpen:
+            self._updateMenuLabels()
+
+    def hasUnsavedCuts(self):
+        return bool(self._cutHistory) and self._cutCurrent is not self._savedPolyData
+
+    def loadFiberBundle(self, path):
+        started = time.perf_counter()
+        reader = vtk.vtkXMLPolyDataReader() if path.lower().endswith(".vtp") else vtk.vtkPolyDataReader()
+        reader.SetFileName(path)
+        reader.Update()
+        polyData = reader.GetOutput()
+        if polyData is None or polyData.GetNumberOfLines() == 0:
+            print(f"[VR][load] {path} holds no fibers.")
+            return "no fibers in file"
+        name = os.path.splitext(os.path.basename(path))[0]
+        if not self._ensureBundle():
+            node = slicer.util.loadFiberBundle(path)
+            if node is None:
+                return "Slicer could not read it"
+            self._ensureFiberFilter(node)
+        else:
+            scheme = self._colourScheme
+            self._cutHistory = []
+            self.fbn.SetName(name)
+            self._showBundlePolyData(polyData)
+            if scheme != "Direction":
+                self.setColourScheme(scheme)
+            self._refreshCut(force=True)
+        self._savedPolyData = None
+        self._saveName = self._nextSaveName()
+        self._fiberPivotWorld = None
+        print(f"[VR][load] {polyData.GetNumberOfLines()} fibers loaded from {path} in "
+              f"{(time.perf_counter() - started) * 1000.0:.0f} ms. Undo history cleared.")
+        if self._vrRenderer is not None and self._headTransformNode is not None:
+            self._recenterFiberBundleInView()
+        return None
+
+    def _openKeyboard(self):
+        if self._vrRenderer is None:
+            print("[VR][menu] no VR view to show the keyboard in.")
+            return
+        self.keyboard.open(self._vrRenderer, self._saveName or "")
+        self.keyboard.place(self.menu.pose, self.menu.main.height / 2.0 + KEYBOARD_GAP_M + self.keyboard.height / 2.0)
+        print("[VR][keyboard] opened. Point with the right controller, the right trigger types.")
+
+    def _closeKeyboard(self, why):
+        self.keyboard.close()
+        print(f"[VR][keyboard] {why}")
+        if self.menu.isOpen:
+            self._updateMenuLabels()
+
+    def _keyboardPress(self):
+        result = self.keyboard.press()
+        if result == KEYBOARD_DONE:
+            self.setSaveName(self.keyboard.text())
+            self._closeKeyboard(f"name set: {self._saveName}")
+        elif result == KEYBOARD_CANCEL:
+            self._closeKeyboard("cancelled")
+
+    def setSaveName(self, text):
+        text = (text or "").strip()
+        self._saveBase = text or None
+        self._saveStatus = None
+        self._saveName = self._nextSaveName()
+
+    def _keyboardTick(self):
+        node = slicer.mrmlScene.GetFirstNodeByName(RIGHT_CONTROLLER_NODE_NAME)
+        if node is None:
+            return
+        m = vtk.vtkMatrix4x4()
+        node.GetMatrixTransformToWorld(m)
+        forward = [-m.GetElement(r, 2) for r in range(3)]
+        self.keyboard.point([m.GetElement(r, 3) for r in range(3)], forward,
+                            _norm([m.GetElement(r, 0) for r in range(3)]))
 
     def _saveBundleNode(self):
         return self.fbn or slicer.mrmlScene.GetFirstNodeByClass("vtkMRMLFiberBundleNode")
@@ -2331,7 +2608,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         node = self._saveBundleNode()
         if node is None:
             return None
-        base = f"{node.GetName()}_cut_{datetime.now().strftime('%H%M')}"
+        base = self._saveBase or f"{node.GetName()}_cut_{datetime.now().strftime('%H%M')}"
         folder = self._saveFolder()
         name, copy = base, 1
         while folder and os.path.exists(os.path.join(folder, name + SAVE_EXTENSION)):
@@ -2342,7 +2619,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def saveFiberBundleToFile(self):
         folder = self._saveFolder()
         if folder is None:
-            print("[VR][save] no save folder. Set TRACTVR_SAVE_DIRS in .slicerrc.py.")
+            print("[VR][save] no save folder. Pick one with the Folder row, or set TRACTVR_SAVE_DIRS in .slicerrc.py.")
             self._saveStatus = "No folder set"
             self._updateMenuLabels()
             return None
@@ -2368,6 +2645,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         writer.SetFileTypeToBinary()
         ok = writer.Write() == 1
         if ok:
+            self._savedPolyData = self._cutCurrent
             self._saveStatus = f"Saved {self._saveName}{SAVE_EXTENSION}"
             print(f"[VR][save] {node.GetPolyData().GetNumberOfLines()} fibers saved to {path} "
                   f"in {(time.perf_counter() - started) * 1000.0:.0f} ms")
@@ -2431,8 +2709,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if not self.menu.isOpen or now is None or start is None:
             return
         if _norm([a - b for a, b in zip(now[0], start[0])]) >= MENU_CLOSE_FLIGHT_M * now[1]:
-            self.menu.close()
-            self._lastRotationTickTime = None
+            self._closeMenu()
             print("[VR][menu] closed, you flew away from it")
 
     def _sliceTick(self):
@@ -2781,6 +3058,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.menu.isOpen:
             with self.profiler.timed("Menu open: stick and placement"):
                 self._menuTick()
+            if self.keyboard.isOpen:
+                with self.profiler.timed("Keyboard: right controller ray"):
+                    self._keyboardTick()
         else:
             with self.profiler.timed("Left stick: turn bundle"):
                 self._applyTurntableRotation(self._leftStickX, self._leftStickY)
@@ -3376,6 +3656,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
        # >>> NEW: nettoyage des observeurs VR
     def _teardownVRSensors(self):
+        self.keyboard.close()
+        self._closeBrowser()
         self._restoreFlying()
         self._disarmFreezeWatchdog()
         self._detachFrameObservers()

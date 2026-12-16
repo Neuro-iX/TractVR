@@ -71,6 +71,39 @@ class PointTest(unittest.TestCase):
         board.press()
         self.assertEqual(board.text(), label)
 
+    def test_press_flashes_the_key_until_the_flash_time_passes(self):
+        board = kb.VRKeyboard()
+        board.place(kb.vtk.vtkMatrix4x4(), 0.0)
+        board.editor = kb.NameEditor("")
+        label, x, y, _, _ = board.keys[5]
+        board.point([x, y, 0.3], [0.0, 0.0, -1.0], 1.0)
+        now = [100.0]
+        original = kb.time.monotonic
+        kb.time.monotonic = lambda: now[0]
+        try:
+            board.press()
+            self.assertEqual(board.flashed, label)
+            self.assertEqual(tuple(board.keyBoxes[label].GetProperty().GetColor()), tuple(kb.FLASH_COLOR))
+            self.assertFalse(board.hoverBar.GetVisibility())
+            now[0] += kb.FLASH_S / 2.0
+            board.point([x, y, 0.3], [0.0, 0.0, -1.0], 1.0)
+            self.assertEqual(board.flashed, label)
+            now[0] += kb.FLASH_S
+            board.point([x, y, 0.3], [0.0, 0.0, -1.0], 1.0)
+            self.assertIsNone(board.flashed)
+            self.assertEqual(tuple(board.keyBoxes[label].GetProperty().GetColor()), tuple(kb.KEY_COLOR))
+        finally:
+            kb.time.monotonic = original
+
+    def test_press_with_no_key_hovered_types_nothing(self):
+        board = kb.VRKeyboard()
+        board.place(kb.vtk.vtkMatrix4x4(), 0.0)
+        board.editor = kb.NameEditor("ab")
+        board.point([0.0, 0.0, 0.3], [0.0, 0.0, 1.0], 1.0)
+        self.assertIsNone(board.press())
+        self.assertEqual(board.text(), "ab")
+        self.assertIsNone(board.flashed)
+
     def test_ray_pointing_away_hovers_nothing(self):
         board = kb.VRKeyboard()
         board.place(kb.vtk.vtkMatrix4x4(), 0.0)

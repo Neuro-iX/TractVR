@@ -1921,8 +1921,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         caller.GetCommand(self._rightTriggerObserverTag).AbortFlagOn()
         pressed = self._isButtonPress("rightTrigger", calldata)
         if self.keyboard.isOpen:
-            if pressed:
-                self._keyboardPress()
+            if not pressed:
+                self._holdSlice(1, False)
             return
         with self.profiler.timed("Triggers: step MRI slice"):
             self._holdSlice(1, pressed)
@@ -2464,9 +2464,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             tabs.append(MENU_TAB_OPENS if entry.kind == "folder" else MENU_TAB_CHANGES)
         if not items:
             items, colors, tabs = [f"   {b.error or 'Nothing to show here'}"], [MENU_TEXT_OFF], [None]
-        footer = {"bundle": "Right opens or loads, left goes up",
-                  "subject": "Green tab loads the subject",
-                  "save": "Right opens or picks, left goes up"}[b.mode]
+        footer = {"bundle": "Right: open or load \u00b7 Left: up",
+                  "subject": "Right: open \u00b7 Left: up \u00b7 Green tab: load",
+                  "save": "Right: open \u00b7 Left: up \u00b7 Save here: choose"}[b.mode]
         title = {"bundle": "Fiber bundle", "subject": "Subject folder", "save": "Save in"}[b.mode]
         return f"{title}: {b.title()}", items, colors, tabs, footer
 
@@ -2569,7 +2569,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         self.keyboard.open(self._vrRenderer, self._saveName or "")
         self.keyboard.place(self.menu.pose, self.menu.main.height / 2.0 + KEYBOARD_GAP_M + self.keyboard.height / 2.0)
-        print("[VR][keyboard] opened. Point with the right controller, the right trigger types.")
+        print("[VR][keyboard] opened. Point with the right controller, A types.")
 
     def _closeKeyboard(self, why):
         self.keyboard.close()
@@ -2834,7 +2834,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         wasDown = self._aButtonDown
         self._aButtonDown = self._isButtonPress("a", calldata)
         if self._aButtonDown and not wasDown:
-            self._aChord = False
+            self._aChord = self.keyboard.isOpen
+            if self._aChord:
+                self._keyboardPress()
 
     def _toggleKeepMode(self):
         if self.activeTool is None:

@@ -1,3 +1,5 @@
+import time
+
 import vtk
 
 from TractVRV1Lib.vr_menu import (MENU_BACKGROUND, MENU_HIGHLIGHT, MENU_TAB_CHANGES, MENU_TAB_OFF, MENU_TEXT,
@@ -13,6 +15,8 @@ RAY_COLOR = (0.9, 0.9, 1.0)
 RAY_LENGTH_M = 0.8
 RAY_WIDTH_PX = 3.0
 NAME_MAX_CHARS = 60
+FLASH_S = 0.15
+FLASH_COLOR = MENU_TAB_CHANGES
 BACK, CAPS, CLEAR, CANCEL, DONE = "Back", "Caps", "Clear", "Cancel", "Done"
 ROWS = (
     tuple((c, 1.0) for c in "1234567890-"),
@@ -81,10 +85,13 @@ class VRKeyboard:
         self.hoverBar, self._hoverSource = _box(KEY_M, KEY_M, 0.001, (0.0, 0.0, 0.0012), MENU_HIGHLIGHT)
         self.hoverBar.SetVisibility(False)
         self.keyActors = {}
-        self.capActors = []
+        self.keyBoxes = {}
+        self.flashed = None
+        self._flashUntil = 0.0
         actors = [self.background, self.hoverBar]
         for label, cx, cy, w, h in self.keys:
             box, _ = _box(w, h, 0.002, (cx, cy, 0.0), KEY_COLOR)
+            self.keyBoxes[label] = box
             text = _keyText(label, cx, cy, SPECIAL_COLORS.get(label, MENU_TEXT), KEY_TEXT_M)
             self.keyActors[label] = text
             actors += [box, text]
@@ -131,6 +138,7 @@ class VRKeyboard:
         self.renderer = None
         self.hovered = None
         self.hoverBar.SetVisibility(False)
+        self._endFlash()
 
     def place(self, pose, centreY):
         offset = vtk.vtkMatrix4x4()
@@ -153,6 +161,8 @@ class VRKeyboard:
                 hit = keyAt(self.keys, hx, hy)
                 length = s * sum(c * c for c in direction) ** 0.5
         self._setHover(hit)
+        if self.flashed is not None and time.monotonic() >= self._flashUntil:
+            self._endFlash()
         norm = sum(c * c for c in direction) ** 0.5 or 1.0
         end = [origin[i] + direction[i] / norm * length for i in range(3)]
         self._rayPoints.SetPoint(0, origin)
@@ -167,14 +177,24 @@ class VRKeyboard:
             return None
         result = self.editor.press(self.hovered)
         self._showText()
+        self._endFlash()
+        self.flashed = self.hovered
+        self._flashUntil = time.monotonic() + FLASH_S
+        self.keyBoxes[self.flashed].GetProperty().SetColor(*FLASH_COLOR)
+        self.hoverBar.SetVisibility(False)
         return result
 
     def text(self):
         return self.editor.text if self.editor is not None else ""
 
+    def _endFlash(self):
+        if self.flashed is not None:
+            self.keyBoxes[self.flashed].GetProperty().SetColor(*KEY_COLOR)
+        self.flashed = None
+
     def _setHover(self, label):
         self.hovered = label
-        if label is None:
+        if label is None or label == self.flashed:
             self.hoverBar.SetVisibility(False)
             return
         for key, cx, cy, w, h in self.keys:

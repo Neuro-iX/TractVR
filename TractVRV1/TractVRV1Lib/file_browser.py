@@ -82,10 +82,7 @@ class FileBrowser:
     def _pinned(self):
         if self.mode != "save":
             return []
-        rows = [Entry(f"Folder: {_name(s)}", s, "shortcut") for s in self.shortcuts]
-        if self.folder != ROOT:
-            rows.append(Entry(f"Save here: {_name(self.folder)}", self.folder, "here"))
-        return rows
+        return [Entry(f"Folder: {_name(s)}", s, "shortcut") for s in self.shortcuts]
 
     def _list(self, folder):
         if folder == ROOT:

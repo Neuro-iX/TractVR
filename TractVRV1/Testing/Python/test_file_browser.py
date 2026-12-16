@@ -64,17 +64,16 @@ class FileBrowserTest(unittest.TestCase):
         self.assertFalse(file_browser.isAllowed("\\\\encrier\\Groupes", self.drives))
         self.assertFalse(file_browser.isAllowed("//wsl.localhost/Ubuntu", self.drives))
 
-    def test_save_mode_pins_shortcuts_then_save_here(self):
+    def test_save_mode_pins_shortcuts_and_lists_only_folders(self):
         b = file_browser.FileBrowser("save", self.drives, None, self.root, [os.path.join(self.root, "alpha")])
-        self.assertEqual([e.kind for e in b.entries[:2]], ["shortcut", "here"])
-        self.assertEqual(b.pinnedCount(), 2)
-        self.assertEqual(b.entries[1].path, self.root)
-        self.assertNotIn("file", [e.kind for e in b.entries])
+        self.assertEqual([e.kind for e in b.entries], ["shortcut", "folder", "folder", "folder"])
+        self.assertEqual(b.pinnedCount(), 1)
+        self.assertEqual(b.entries[0].path, os.path.join(self.root, "alpha"))
 
-    def test_save_mode_at_this_pc_has_no_save_here(self):
+    def test_save_mode_keeps_shortcuts_at_this_pc(self):
         b = file_browser.FileBrowser("save", self.drives, None, None, ["C:\\keep"])
-        self.assertEqual([e.kind for e in b.entries[:1]], ["shortcut"])
-        self.assertNotIn("here", [e.kind for e in b.entries])
+        self.assertEqual(b.entries[0].kind, "shortcut")
+        self.assertEqual(b.pinnedCount(), 1)
 
     def test_missing_folder_reports_error_and_empty_list(self):
         b = file_browser.FileBrowser("bundle", self.drives, None, self.root)

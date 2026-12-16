@@ -43,6 +43,17 @@ MENU_ARROW_HEIGHT_M = 0.006
 MENU_ARROW_GAP_M = 0.0015
 MENU_ARROW_FROM_TAB_M = 0.012
 MENU_ARROW_Z_M = 0.002
+EXPLORER_COLOR = MENU_TITLE_TEXT
+EXPLORER_CONTOUR_PX = 3.0
+EXPLORER_CONTOUR_Z_M = 0.0019
+EXPLORER_ICON_RADIUS_M = 0.0055
+EXPLORER_ICON_DOT_M = 0.002
+EXPLORER_ICON_LINE_PX = 2.0
+EXPLORER_ICON_Z_M = 0.002
+EXPLORER_WORD_GAP_M = 0.003
+EXPLORER_CLOSE_WORD_M = 0.03
+EXPLORER_PICK_WORD_M = 0.034
+EXPLORER_GROUP_GAP_M = 0.008
 
 
 def _box(width, height, depth, center, color):
@@ -130,6 +141,83 @@ def _flatActor(polyData, color):
     return actor
 
 
+def _disc(radius, center, z, color, filled):
+    source = vtk.vtkRegularPolygonSource()
+    source.SetNumberOfSides(32)
+    source.SetRadius(radius)
+    source.SetCenter(center[0], center[1], z)
+    source.SetGeneratePolygon(filled)
+    source.SetGeneratePolyline(not filled)
+    source.Update()
+    actor = _flatActor(source.GetOutput(), color)
+    actor.GetProperty().SetLineWidth(EXPLORER_ICON_LINE_PX)
+    return actor
+
+
+def _cross(center, half, z, color):
+    cx, cy = center
+    points = vtk.vtkPoints()
+    for x, y in ((cx - half, cy - half), (cx + half, cy + half), (cx - half, cy + half), (cx + half, cy - half)):
+        points.InsertNextPoint(x, y, z)
+    lines = vtk.vtkCellArray()
+    lines.InsertNextCell(2, [0, 1])
+    lines.InsertNextCell(2, [2, 3])
+    polyData = vtk.vtkPolyData()
+    polyData.SetPoints(points)
+    polyData.SetLines(lines)
+    actor = _flatActor(polyData, color)
+    actor.GetProperty().SetLineWidth(EXPLORER_ICON_LINE_PX)
+    return actor
+
+
+class _ExplorerMarks:
+    def __init__(self, width):
+        self._contourPoints = vtk.vtkPoints()
+        self._contourPoints.SetNumberOfPoints(4)
+        ring = vtk.vtkCellArray()
+        ring.InsertNextCell(5, [0, 1, 2, 3, 0])
+        self._contourData = vtk.vtkPolyData()
+        self._contourData.SetPoints(self._contourPoints)
+        self._contourData.SetLines(ring)
+        self.contour = _flatActor(self._contourData, EXPLORER_COLOR)
+        self.contour.GetProperty().SetLineWidth(EXPLORER_CONTOUR_PX)
+        right = width / 2.0 - MENU_HIGHLIGHT_INSET_M
+        closeX = right - EXPLORER_CLOSE_WORD_M - EXPLORER_WORD_GAP_M - EXPLORER_ICON_RADIUS_M
+        stickX = (closeX - EXPLORER_ICON_RADIUS_M - EXPLORER_GROUP_GAP_M - EXPLORER_PICK_WORD_M
+                  - EXPLORER_WORD_GAP_M - EXPLORER_ICON_RADIUS_M)
+        self.left = stickX - EXPLORER_ICON_RADIUS_M
+        self.icons = [
+            _disc(EXPLORER_ICON_RADIUS_M, (stickX, 0.0), EXPLORER_ICON_Z_M, EXPLORER_COLOR, False),
+            _disc(EXPLORER_ICON_DOT_M, (stickX, 0.0), EXPLORER_ICON_Z_M, EXPLORER_COLOR, True),
+            _disc(EXPLORER_ICON_RADIUS_M, (closeX, 0.0), EXPLORER_ICON_Z_M, EXPLORER_COLOR, True),
+            _cross((closeX, 0.0), EXPLORER_ICON_RADIUS_M * 0.45, EXPLORER_ICON_Z_M + 0.0002, MENU_BACKGROUND),
+        ]
+        wordX = EXPLORER_ICON_RADIUS_M + EXPLORER_WORD_GAP_M
+        self.pickWord = _text((stickX + wordX, 0.0, 0.002), MENU_TEXT_OFF)
+        self.closeWord = _text((closeX + wordX, 0.0, 0.002), MENU_TEXT_OFF)
+        self.closeWord.SetInput("close")
+        for word in (self.pickWord, self.closeWord):
+            word.SetScale(MENU_TEXT_M * MENU_FOOTER_SCALE / MENU_TEXT_FONT_PX)
+        self.actors = [self.contour] + self.icons + [self.pickWord, self.closeWord]
+        self.setVisible(False)
+
+    def setVisible(self, visible):
+        for actor in self.actors:
+            actor.SetVisibility(visible)
+
+    def visible(self):
+        return bool(self.contour.GetVisibility())
+
+    def fit(self, width, height, titleY):
+        for i, (x, y) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
+            self._contourPoints.SetPoint(i, x * width / 2.0, y * height / 2.0, EXPLORER_CONTOUR_Z_M)
+        self._contourPoints.Modified()
+        self._contourData.Modified()
+        for actor in self.actors[1:]:
+            position = list(actor.GetPosition())
+            actor.SetPosition(position[0], titleY, position[2])
+
+
 def _arrow(centerX, direction):
     halfWidth = MENU_ARROW_WIDTH_M / 2.0
     base = direction * MENU_ARROW_GAP_M
@@ -204,8 +292,10 @@ class _Panel:
         self.arrows = [self.upArrow, self.downArrow]
         for actor in self.arrows:
             actor.SetVisibility(False)
+        self.explorer = _ExplorerMarks(width)
         self.actors = ([self.background, self.band, self.highlightBar, self.divider, self.title, self.rightText]
-                       + self.leftTab.actors + self.rightTab.actors + self.arrows + self.rows + [self.footer])
+                       + self.leftTab.actors + self.rightTab.actors + self.arrows + self.rows + [self.footer]
+                       + self.explorer.actors)
         for actor in self.actors:
             actor.SetUserMatrix(self.matrix)
 
@@ -233,6 +323,7 @@ class _Panel:
         self.footer.SetVisibility(bool(footer))
         self.footer.SetInput(footer or "")
         self.footer.SetPosition(self._left, self._rowY(shown + 1), 0.002)
+        self.explorer.fit(self.width, self.height, self._rowY(0))
         self.setHighlight(self.highlight)
 
     def setArrows(self, visible=True):
@@ -283,6 +374,7 @@ class VRMenu:
         self.subs = {name: _Panel(width, MENU_SUB_VISIBLE_ROWS[name]) for name, width in MENU_SUB_WIDTHS_M.items()}
         self.details = {name: _Panel(MENU_DETAIL_WIDTHS_M.get(name, width), MENU_DETAIL_VISIBLE_ROWS.get(name, 1)) for name, width in MENU_SUB_WIDTHS_M.items()}
         self.detailRightTabs = None
+        self.detailLeftTab = MENU_TAB_BACK
         self.detailOpen = False
         self.renderer = None
         self.mainRightTabs = {}
@@ -343,8 +435,9 @@ class VRMenu:
             sub.rightTab.setColor(color)
         if self.detailOpen:
             detail = self.detail
-            detail.leftTab.setColor(MENU_TAB_BACK)
-            detail.leftTab.setVisible(True)
+            detail.leftTab.setVisible(self.detailLeftTab is not None)
+            if self.detailLeftTab is not None:
+                detail.leftTab.setColor(self.detailLeftTab)
             if self.detailRightTabs is None:
                 color = MENU_TAB_CLOSES
             else:
@@ -394,12 +487,16 @@ class VRMenu:
         self._updateTabs()
         self._layout()
 
-    def openDetail(self, title, items, colors=None, highlight=0, rightTabs=None, footer=None):
+    def openDetail(self, title, items, colors=None, highlight=0, rightTabs=None, footer=None, explorerWord=None,
+                   leftTab=MENU_TAB_BACK):
         if not self.detailOpen and self.renderer is not None:
             for actor in self.detail.actors:
                 self.renderer.AddViewProp(actor)
         self.detailOpen = True
         self.detailRightTabs = None if rightTabs is None else list(rightTabs)
+        self.detailLeftTab = leftTab
+        self.detail.explorer.setVisible(explorerWord is not None)
+        self.detail.explorer.pickWord.SetInput(explorerWord or "")
         self.sub.setOpacity(MENU_FADED_OPACITY)
         self.detail.setArrows(False)
         self.detail.first = 0
@@ -414,8 +511,10 @@ class VRMenu:
                 self.renderer.RemoveViewProp(actor)
         if self.detailOpen:
             self.sub.setOpacity(1.0)
+            self.detail.explorer.setVisible(False)
         self.detailOpen = False
         self.detailRightTabs = None
+        self.detailLeftTab = MENU_TAB_BACK
         self._updateTabs()
 
     def closeSub(self):

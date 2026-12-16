@@ -42,6 +42,9 @@ GESTURE_EVENTS = tuple(getattr(vtk.vtkCommand, f"{phase}{kind}Event")
 LOAD_AFTER_LABEL_MS = 150
 LAST_FOLDER_SETTING = "TractVR/LastFolder/"
 EXPLORER_NAME_CHARS = 34
+EXPLORER_TITLE_CHARS = 34
+EXPLORER_TITLES = {"bundle": "Bundle", "subject": "Subject", "save": "Save in"}
+EXPLORER_PICK_WORDS = {"bundle": "load", "subject": "load", "save": "choose"}
 KEYBOARD_GAP_M = 0.02
 TOOL_MIN_SIZE_MM = 1
 TOOL_MAX_SIZE_MM = 50
@@ -1688,6 +1691,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onShrinkToolEvent(self, caller, event, calldata):
         pressed = self._isButtonPress("x", calldata)
+        if self.menu.isOpen and self._browserOpen():
+            if pressed:
+                self._closeExplorer("explorer closed with X, nothing changed")
+            return
         if pressed and self._aButtonDown:
             if not self._aChord:
                 self._aChord = True
@@ -2445,7 +2452,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if highlight is None:
             highlight = self._browser.pinnedCount() if mode == "save" and self._browser.folder else 0
         title, items, colors, tabs, footer = self._browserView()
-        self.menu.openDetail(title, items, colors, highlight, tabs, footer)
+        atRoot = self._browser.folder == file_browser.ROOT
+        self.menu.openDetail(title, items, colors, highlight, tabs, footer,
+                             explorerWord=EXPLORER_PICK_WORDS[mode], leftTab=None if atRoot else MENU_TAB_OPENS)
         self._updateMenuLabels()
 
     def _browserView(self):
@@ -2464,19 +2473,18 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             tabs.append(MENU_TAB_OPENS if entry.kind == "folder" else MENU_TAB_CHANGES)
         if not items:
             items, colors, tabs = [f"   {b.error or 'Nothing to show here'}"], [MENU_TEXT_OFF], [None]
-        footer = {"bundle": "Right: open or load \u00b7 Left: up",
-                  "subject": "Right: open \u00b7 Left: up \u00b7 Green tab: load",
-                  "save": "Right: open \u00b7 Left: up \u00b7 Save here: choose"}[b.mode]
-        title = {"bundle": "Fiber bundle", "subject": "Subject folder", "save": "Save in"}[b.mode]
-        return f"{title}: {b.title()}", items, colors, tabs, footer
+        footer = "Right: open \u00b7 Left: up"
+        title = f"{EXPLORER_TITLES[b.mode]}: {b.title()}"
+        if self._loading == b.folder:
+            title = "Loading subject..."
+        if len(title) > EXPLORER_TITLE_CHARS:
+            title = title[:EXPLORER_TITLE_CHARS - 3] + "..."
+        return title, items, colors, tabs, footer
 
     def _browserLeft(self):
         b = self._browser
         previous = b.folder
         if not b.up():
-            self.menu.closeDetail()
-            self._closeBrowser()
-            self._updateMenuLabels()
             return
         rows = [e.path for e in b.entries]
         self._openBrowser(b.mode, rows.index(previous) if previous in rows else 0)
@@ -2490,12 +2498,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             b.open(entry.path)
             self._openBrowser(b.mode)
             return
-        if entry.kind in ("shortcut", "here"):
+        if entry.kind == "shortcut":
             self.setSaveFolder(entry.path)
-            self.menu.closeDetail()
-            self._closeBrowser()
-            self._updateMenuLabels()
+            self._closeExplorer()
             return
+        self._pickEntry(entry)
+
+    def _pickEntry(self, entry):
         if entry.kind == "subject":
             self._loading = entry.path
             self._updateMenuLabels()
@@ -2508,6 +2517,32 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 print("[VR][load] unsaved cuts. Push right again to load and drop them.")
                 return
             QTimer.singleShot(0, lambda: self._loadBundleFromMenu(entry.path))
+
+    def _browserConfirm(self):
+        b = self._browser
+        if self._loading:
+            return
+        row = self.menu.detail.highlight
+        entry = b.entries[row] if row < len(b.entries) else None
+        if b.mode == "save":
+            if b.folder == file_browser.ROOT:
+                print("[VR][files] This PC holds no files. Open a drive or folder, then click to save there.")
+                return
+            self.setSaveFolder(b.folder)
+            self._closeExplorer()
+            return
+        if b.mode == "subject" and b.folder != file_browser.ROOT and file_browser.isSubject(b.folder):
+            self._pickEntry(file_browser.Entry(b.title(), b.folder, "subject"))
+            return
+        if entry is not None and entry.kind in ("file", "subject"):
+            self._pickEntry(entry)
+
+    def _closeExplorer(self, why=None):
+        self.menu.closeDetail()
+        self._closeBrowser()
+        self._updateMenuLabels()
+        if why:
+            print(f"[VR][files] {why}")
 
     def _loadSubjectFromMenu(self, folder):
         error = self.loadAnatomy(folder)
@@ -2882,6 +2917,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _onStickClick(self, side, calldata):
         if not self._isButtonPress(side + "Stick", calldata):
+            return
+        if side == "left" and self.menu.isOpen and self._browserOpen():
+            self._browserConfirm()
             return
         if side == "right":
             with self.profiler.timed("Right stick click: recentre bundle"):

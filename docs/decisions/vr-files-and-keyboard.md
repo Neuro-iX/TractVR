@@ -48,6 +48,8 @@ The user asked for A to type and asked how to explore folders. The 11:17 session
 
 ## Third grill, 2026-12-16: X closes, left stick click confirms, explorer mode marks
 
+Built on feat/vr-files. The title is cut at 34 characters, the room a render showed before the icons.
+
 X closes the explorer and the left stick click confirms, and the explorer shows a yellow contour, yellow side tabs and two button icons. This rejects the "Save here" row, closing with left at This PC, and a hint line that lists every control.
 
 The headset session of 11:29 saved 227 fibers as `ft.vtk` with the A-typed name, so the keyboard and save path work.

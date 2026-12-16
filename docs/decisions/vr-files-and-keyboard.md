@@ -30,5 +30,18 @@ The menu gets a Load row and a file explorer driven by the left stick, and Save 
 - The save list has Folder, Name and Save (Q14).
 - Folder opens the explorer. The `TRACTVR_SAVE_DIRS` folders stay as shortcuts at its top, then "Save here" for the current folder (Q5). There is no New folder entry (Q14).
 - Name opens a QWERTY keyboard filled with the generated name. Keys are letters, digits, `_`, `-`, Backspace, Clear and Done. Accents and the characters Windows forbids are left out (Q7).
-- You point at keys with a ray from the right controller and type with the right trigger. The trigger stops moving the slice while the keyboard is open (Q6).
+- You point at keys with a ray from the right controller and type with the right A button. This replaces typing with the right trigger, settled in the second grill below.
 - A typed name that exists gets `_2`, as today, and the Save row shows the final name. A save never overwrites a file (Q8).
+
+## Second grill, 2026-12-16, after the first headset test
+
+The right A button types the key the ray points at, and the right trigger does nothing while the keyboard is open. This rejects typing with the trigger, typing with both, and a repeating key. The explorer keeps the left stick and gains a hint line, which rejects picking explorer rows with the ray.
+
+The user asked for A to type and asked how to explore folders. The 11:17 session log shows the explorer worked: two folders were chosen. The keyboard was opened twice, cancelled once, and no name was set.
+
+- A types the pointed key when the button goes down (Q1).
+- The right trigger neither types nor moves the slice while the keyboard is open (Q2).
+- A presses on the keyboard never arm the A then X undo, so a name cannot undo a cut (Q3).
+- One letter per press. Holding A does not repeat (Q4).
+- The pressed key flashes for 0.15 s. There is no controller buzz (Q5).
+- The explorer keeps the left stick: forward/back moves, right opens a folder or picks "Save here" or a shortcut, left goes up. A hint line at its bottom reads "Right: open · Left: up · Save here: choose" (Q6).

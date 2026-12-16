@@ -1,6 +1,6 @@
 date: 2026-12-16
 sources: grill of 2026-12-16, answers Q1 to Q14
-status: settled, not built
+status: built on feat/vr-files, headset check pending
 
 # Load and save through a VR file explorer and keyboard
 

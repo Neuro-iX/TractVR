@@ -16,6 +16,8 @@ Three options run offline, so they need no account, key or network:
 
 The first check is a script that installs one library in Slicer 5.12.3 and prints what it hears through the Quest microphone.
 
+Vosk was chosen on 2026-12-17, with English commands first. docs/decisions/voice-commands.md records the design. French commands are a later step: vosk-model-small-fr-0.22 is 41 MB and takes a command list the same way.
+
 ## Hand tracking in passthrough
 
 In passthrough the user sees their real hands, so the controllers become the odd part. With hand tracking the user could put the controllers down and work on the bundle with bare hands:

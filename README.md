@@ -90,7 +90,7 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 | Right **B** | Update Fiber: remove the see-through fibers for good. With no tool shown, B does nothing. A green tool that touches no fiber refuses B, so one mistaken press cannot delete the whole bundle. A last single fiber can still be deleted. |
 | Right grip (side button) | Switch the selection type between negative (red tool) and positive (green tool). A negative tool makes the fibers it touches see-through. A positive tool makes every fiber it does not touch see-through. The selection type stays until the next press and is shared by the cube and the sphere. It also works while the menu is open. With no tool shown, it does not change. See-through fibers start 50% darker at 50% opacity. The Fiber features list changes both. |
 | Right **A** held, then left **X** | Undo the last fiber cut, from B, Update Fiber or Save. The fibers come back and the tool flashes yellow. Each undo needs a fresh press of A, so a second X during the same hold does nothing. You can undo every cut since the bundle loaded, one at a time. There is no redo, and the next cut starts from the restored bundle. A file already saved stays as it is. With nothing left to undo, nothing happens. X never shrinks the tool while A is held, and X held before A does not undo. It works with the menu open. The Undo button in the module does the same. |
-| Right **A** alone | Nothing, however long you hold it. It no longer reconnects the headset. TractVR reconnects on its own after 5 s without headset images, and keeps the session counters. **Start VR** also reconnects, but it restarts the session counters. |
+| Right **A** alone | With **Voice commands** ticked, hold A and say a command. See Voice commands below. Otherwise nothing, however long you hold it. It no longer reconnects the headset. TractVR reconnects on its own after 5 s without headset images, and keeps the session counters. **Start VR** also reconnects, but it restarts the session counters. |
 | Right stick | Fly where you look: forward/back along your gaze, left/right level with the floor. In the room, without passthrough, you stay at the same height and forward follows your gaze flattened onto the floor. |
 | Right stick click | Bring the fiber bundle to the centre of your view, at the same distance. In the room it moves you, as flying does, and the room stays. It moves you level only, so your height stays the same. |
 | Left stick click | With an MRI plane shown and the menu closed: turn the bundle about its centre so the slice stands vertical and faces you. The side closer to you stays toward you. Coronal and sagittal end superior up. Axial keeps up whichever of anterior and posterior was closer to up. Click again to see the other side. |
@@ -120,13 +120,38 @@ Slicer starts normally when the file is missing or the bundle path does not exis
 
 While the menu is open, the left stick drives the menu only and the bundle does not turn. The triggers, the grip and X and Y keep working.
 
+### Voice commands
+Tick **Voice commands (hold right A)** in the module panel to give spoken commands in the headset. The box starts unticked. The first tick installs Vosk and sounddevice into Slicer's Python and downloads a 40 MB English model into `%LOCALAPPDATA%/TractVR/vosk`, which takes about 20 s. Later ticks take about 2 s. TractVR listens on the Quest headset microphone when Windows lists one, and otherwise on the Windows default microphone. The line under the box names the microphone, or says why voice commands could not start and unticks the box.
+
+Hold right A and speak. A red dot shows low in your view while TractVR listens. Each recognized command runs at once and shows its name next to the dot for 1.5 s. Speech that matches no command shows `?`. You can say several commands in one hold, such as "sphere bigger bigger". Voice commands work with the menu open, and the menu rows follow. They are off while the name keyboard shows, because A types there. A held, then left X, still undoes. Recognition runs offline, on the PC.
+
+| Say | Does |
+| --- | --- |
+| cube, sphere, no tool | Show that tool or hide the tool, like the left grip |
+| bigger, smaller | Grow or shrink the tool one step, like Y and X |
+| positive, negative | Set the selection type to green or red, like the right grip |
+| update fiber | Update Fiber, like B |
+| undo | Undo the last cut, like A then X |
+| save bundle | Save the bundle, like the Save row |
+| fibers on, fibers off | Show or hide the fibers |
+| number on, number off | Show or hide the tool number |
+| colour direction, colour radial, colour length, colour distinct, colour clusters | Colour the bundle with that scheme |
+| axial, coronal, sagittal, slice off | Show that MRI plane, or hide the slice |
+| slice up, slice down | Move the slice 5 mm |
+| face slice | Turn the slice to face you, like a left stick click |
+| centre | Bring the bundle to the centre of your view, like a right stick click |
+| menu | Open or close the menu |
+| passthrough on, passthrough off | Switch passthrough on or off |
+
+[docs/decisions/voice-commands.md](docs/decisions/voice-commands.md) records the design.
+
 ### Anatomy
 Click **Load anatomy** and pick a FreeSurfer subject folder. TractVR loads `mri/T1.mgz` and builds a surface for every label of `mri/aseg.mgz`, at 50% opacity in FreeSurfer colours. That takes about 7 s for 43 labels. The left and right hippocampus and amygdala show at first, and the Structures list of the VR menu picks the others. The slice and the structures move and turn with the fiber bundle. The cube and the sphere never cut them. This is a prototype: TractVR centres the anatomy on the bundle instead of registering it, so the overlay is only anatomically right once the bundle and the MRI come from the same subject in the same space. [docs/decisions/anatomy-menu.md](docs/decisions/anatomy-menu.md) records the design.
 
 With SlicerFreeSurfer installed, the same load reads `surf/lh.pial`, `rh.pial`, `lh.orig` and `rh.orig`, thinned to 25% of their triangles. That adds about 10 s. Pial surfaces are cortex red and orig surfaces white, at 50% opacity, hidden at first. The PC slice views outline the shown surfaces on the T1. While the left stick turns the bundle, those views pause and the outlines hide, then catch up when the stick returns to rest. [docs/decisions/freesurfer-surfaces.md](docs/decisions/freesurfer-surfaces.md) records the design.
 
 ### Session log
-Clicking **End** appends one row to `Resources/Logs/tractvrV1_log.csv`. The row holds the task duration, the number of updates, undos and cube moves (sphere moves are not counted), the remaining fiber count, the controller button counts, and the distance and rotation of the headset.
+Clicking **End** appends one row to `Resources/Logs/tractvrV1_log.csv`. The row holds the task duration, the number of updates, undos and cube moves (sphere moves are not counted), the remaining fiber count, the controller button counts, the distance and rotation of the headset, and the voice commands recognized and the speech that matched none.
 
 [docs/controls-and-performance.md](docs/controls-and-performance.md) lists each control with its computation time per frame.
 

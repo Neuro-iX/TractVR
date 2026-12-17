@@ -1,6 +1,6 @@
 date: 2026-12-17
 sources: grill of 2026-12-17, answers Q1 to Q14; Vosk 0.3.45 and sounddevice 0.5.6 Windows wheels; microphone list from Slicer's Python
-status: settled, not built
+status: built 2026-12-17, headset check pending
 
 # Voice commands with Vosk
 
@@ -48,3 +48,7 @@ Each command does what its button or menu row does.
 - Recognition runs on a background thread and puts commands on a queue. The main thread reads the queue in its existing timer and runs each command there, so no Slicer call leaves the main thread.
 - The microphone opens at 16 kHz mono, and Vosk's recognizer is limited to the command phrases plus [unk].
 - A failed install, a failed download or a missing microphone unticks the checkbox and says why in the module panel.
+
+## Built
+
+The small English model has no word "passthrough", so the grammar asks Vosk for "pass through". It spells "colour" and "centre" the American way for the same reason. Windows' David voice spoke each command into a 16 kHz file, and Vosk in Slicer recognized all 30 commands, a three-command chain and an unrelated sentence as `?`. A silent hold shows nothing. The session log columns are "Voice commands" and "Voice unknown". Older log files gain both columns, left empty on their old rows.

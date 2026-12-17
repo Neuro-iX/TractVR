@@ -135,7 +135,11 @@ Hold right A and speak. A red dot shows low in your view while TractVR listens. 
 | update fiber | Update Fiber, like B |
 | undo | Undo the last cut, like A then X |
 | save bundle | Save the bundle, like the Save row |
+| load bundle, load subject | Open the menu on Load and its file explorer for a bundle or a FreeSurfer subject |
 | fibers on, fibers off | Show or hide the fibers |
+| thicker, thinner | Step the fiber thickness, like the Thickness row |
+| darker, lighter | Step the faded fiber darkness, like the Darkness row |
+| more opaque, less opaque | Step the faded fiber opacity, like the Opacity row |
 | number on, number off | Show or hide the tool number |
 | bigger number, smaller number | Grow or shrink the tool number 1 mm, like the Number size row. Needs the number shown. |
 | colour direction, colour radial, colour length, colour distinct, colour clusters | Colour the bundle with that scheme. The scheme name alone, such as "clusters", works too. |
@@ -143,9 +147,14 @@ Hold right A and speak. A red dot shows low in your view while TractVR listens. 
 | slice up, slice down | Move the slice 5 mm |
 | face slice | Turn the slice to face you, like a left stick click |
 | other side | Turn the bundle half a turn about the vertical, like a second left stick click on a facing slice |
+| structures all, structures none, structures some | Set the Structures row to All, None or Some. Some shows the last chosen set. |
+| surfaces all, surfaces none, surfaces some | Set the Surfaces row the same way |
+| show, hide, then a name | Show or hide that structure or surface on both sides, such as "show hippocampus". Put left or right before the name for one side, such as "hide left amygdala". The names are hippocampus, amygdala, thalamus, caudate, putamen, pallidum, accumbens, cerebellum, ventricle, brainstem, pial and white. White is the orig surface. Brainstem takes no side. |
 | centre | Bring the bundle to the centre of your view, like a right stick click |
 | menu | Open or close the menu |
 | passthrough on, passthrough off | Switch passthrough on or off |
+| again | Repeat the last command, such as "slice up again again". It skips update fiber, save bundle, stop session and confirm. |
+| stop session, then confirm | Close the headset session like the Stopping row. Confirm must follow within 5 s, with no other command between. |
 | commands | Open the menu on the Voice commands list, which recaps every command |
 | voice off | Switch voice commands off, like unticking the box |
 

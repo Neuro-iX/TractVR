@@ -10,7 +10,7 @@ TractVR recognizes a fixed list of English commands offline with Vosk while the 
 
 - Commands are English only (Q1). French is an idea for later.
 - The user holds right A to talk (Q2). A held alone did nothing before. A red dot shows while A is held. Voice is off while the name keyboard is open, because A types a key there. The file explorer does not use A, so voice stays on there.
-- Voice reaches display and editing: tool, slice, fibers, colouring, menu, passthrough, Update Fiber, Undo and Save (Q3). Stopping stays out, because a misheard word would end the headset session.
+- Voice reaches display and editing: tool, slice, fibers, colouring, menu, passthrough, Update Fiber, Undo and Save (Q3). Stopping stayed out at first, because a misheard word would end the headset session. It came in later behind a spoken confirm.
 - The recognized command shows beside the red dot for 1.5 s, and "?" shows when the speech matched no command (Q4). Both sit low in the view, centred (Q11).
 - TractVR uses the first input whose name holds "Headset Microphone" or "Oculus", else Windows' default, and logs which one (Q5). On this PC Windows' default is the laptop microphone array, and the Quest shows as "Headset Microphone (Oculus Virt…".
 - On first use TractVR pip-installs vosk and sounddevice and downloads vosk-model-small-en-us-0.15 (40 MB) into a cache folder under %LOCALAPPDATA%, never into the repo (Q6).
@@ -69,3 +69,15 @@ The main menu has a Voice commands row second to last, above Stopping. It opens 
 ## More commands, 2026-12-17
 
 The user added commands, tool further, tool closer, bigger number, smaller number, other side and voice off. "other side" always turns half a turn, so it differs from "face slice" even when the slice does not face the viewer yet. There is no "voice on", because voice must be on to hear it. The small model knows every new word.
+
+## Anatomy, fiber look, load, again and stop, 2026-12-17
+
+The user picked six ideas from a brainstorm: structures by name, surfaces by name, fiber look, load, again and stop session.
+
+- Show and hide take a name, with left or right before it for one side. A name alone covers both sides. Cerebellum covers its cortex and white matter. Brainstem takes no side.
+- The small model lacks putamen, caudate, pial and orig. Speech synthesis in two voices gave "pew tame in" for putamen, "caught eight" and "cod eight" for caudate, and "pie all" and "pile" for pial. The grammar lists those spellings, and the parser maps them back. Orig is said as white, because it is the white matter surface.
+- Structures and surfaces all, none and some set the mode directly. Some shows the last chosen set, like the menu row.
+- Again repeats the last command. It skips update fiber and save bundle, because repeating an edit or a write by mistake costs more than saying it again.
+- Stop session waits 5 s for confirm. Any other command cancels it, and again never repeats it. A misheard word now needs a second misheard word inside 5 s to end the session.
+- Load bundle and load subject open the Load list and its explorer, because picking a file still needs the stick.
+- The recap says a repeated first word once, such as "Load: load bundle, subject", so each row fits the panel.

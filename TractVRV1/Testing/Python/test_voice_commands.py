@@ -41,6 +41,16 @@ class ParseTest(unittest.TestCase):
         self.assertIn("color clusters", grammar)
 
 
+class RecapTest(unittest.TestCase):
+    def test_recap_names_every_command(self):
+        words = " ".join(voice_commands.recapRows())
+        for command in voice_commands.COMMANDS:
+            self.assertIn(command.removeprefix("colour "), words)
+
+    def test_colour_rows_show_the_short_names(self):
+        self.assertIn("Colour: distinct, clusters", voice_commands.recapRows())
+
+
 class PickMicrophoneTest(unittest.TestCase):
     def test_headset_microphone_wins_over_default(self):
         devices = [_device("Microphone Array (Realtek)"), _device("Headset Microphone (Oculus Virt")]

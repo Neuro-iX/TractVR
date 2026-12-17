@@ -56,3 +56,7 @@ The small English model has no word "passthrough", so the grammar asks Vosk for 
 ## Headset check, 2026-12-17
 
 Vosk on the Quest microphone ran 21 commands in one session: tool shape, size, selection type, undo, MRI plane and slice. Three tries at "colour clusters" gave `?` twice and "clusters" alone once. So each colouring scheme name now works alone as well.
+
+## Menu row, 2026-12-17
+
+The main menu has a Voice commands row second to last, above Stopping. It opens a list whose pinned first row switches voice on or off through the panel checkbox, so the two never disagree. The rows below recap the commands by group, from one grouped list in voice_commands.py that also builds the grammar.

@@ -32,6 +32,7 @@ from TractVRV1Lib import slice_facing
 from TractVRV1Lib import fiber_colouring
 from TractVRV1Lib import file_browser
 from TractVRV1Lib import voice
+from TractVRV1Lib import voice_commands
 from TractVRV1Lib.vr_keyboard import CANCEL as KEYBOARD_CANCEL, DONE as KEYBOARD_DONE, VRKeyboard
 from TractVRV1Lib.vr_menu import (MENU_MAIN_ROWS, MENU_TAB_CHANGES, MENU_TAB_CLOSES, MENU_TAB_FEW,
                                   MENU_TAB_OFF, MENU_TAB_OPENS, MENU_TEXT, MENU_TEXT_OFF, VRMenu)
@@ -2047,6 +2048,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Passthrough": f"   Passthrough: {'on' if passthrough else 'off'}",
             "Load": "   Load",
             "Save fiber bundle": "   Save fiber bundle",
+            "Voice commands": f"   Voice commands: {'on' if self.voice is not None else 'off'}",
             "Stopping": "   Stopping: off",
         }
         self.menu.main.setLabels("Menu", [mainLabels[row] for row in MENU_MAIN_ROWS])
@@ -2059,6 +2061,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Save fiber bundle": MENU_TAB_OPENS,
             "Tool features": MENU_TAB_OPENS,
             "Fiber features": MENU_TAB_OPENS,
+            "Voice commands": MENU_TAB_OPENS,
             "Stopping": MENU_TAB_OFF,
         }
         subTabs = []
@@ -2101,6 +2104,16 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 f"   Subject folder: {self._loadStatus.get('subject') or subject}",
             ])
             subTabs = [MENU_TAB_OPENS, MENU_TAB_OPENS]
+        elif self.menu.subName == "Voice commands":
+            on = self.voice is not None
+            recap = voice_commands.recapRows()
+            self.menu.sub.setLabels(
+                "Voice commands",
+                [f"   Voice: {'on' if on else 'off'}"] + [f"   {row}" for row in recap],
+                [MENU_TEXT] + [MENU_TEXT if on else MENU_TEXT_OFF] * len(recap),
+                bandItem=0, pinned=1,
+                footer="Hold right A and say a command." if on else "Switch Voice on, then hold right A.")
+            subTabs = [MENU_TAB_CHANGES if on else MENU_TAB_OFF] + [None] * len(recap)
         if self._browserOpen():
             title, items, colors, detailTabs, footer = self._browserView()
             self.menu.detail.setLabels(title, items, colors, footer=footer)
@@ -2242,6 +2255,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         if self.menu.subName == "Load":
             self._openBrowser(("bundle", "subject")[self.menu.sub.highlight])
+            return
+        if self.menu.subName == "Voice commands":
+            if self.menu.sub.highlight == 0:
+                QTimer.singleShot(0, lambda: self._toggleVoice("Menu"))
             return
         row = MENU_MAIN_ROWS[self.menu.main.highlight]
         if row == "Passthrough":
@@ -2926,6 +2943,16 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.voice = listener
         print(f"[VR][voice] on, microphone: {listener.microphone}")
         return None
+
+    def _toggleVoice(self, source):
+        if self.ui is None:
+            print(f"[VR][voice] {source}: voice commands need the TractVR module panel.")
+            return
+        checkBox = self.ui.voiceCheckBox
+        print(f"[VR][voice] {source}: switching voice commands {'off' if checkBox.checked else 'on'}.")
+        checkBox.checked = not checkBox.checked
+        if self.menu.isOpen:
+            self._updateMenuLabels()
 
     def _setVoiceRecording(self, recording):
         recording = bool(recording and self.voice is not None)

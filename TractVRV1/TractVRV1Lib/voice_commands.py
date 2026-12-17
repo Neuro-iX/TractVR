@@ -1,16 +1,19 @@
-COMMANDS = (
-    "cube", "sphere", "no tool",
-    "bigger", "smaller",
-    "positive", "negative",
-    "update fiber", "undo", "save bundle",
-    "fibers on", "fibers off",
-    "number on", "number off",
-    "colour direction", "colour radial", "colour length", "colour distinct", "colour clusters",
-    "axial", "coronal", "sagittal", "slice off",
-    "slice up", "slice down",
-    "face slice", "centre", "menu",
-    "passthrough on", "passthrough off",
+COMMAND_GROUPS = (
+    ("Tool", ("cube", "sphere", "no tool")),
+    ("Size", ("bigger", "smaller")),
+    ("Selection", ("positive", "negative")),
+    ("Cut", ("update fiber", "undo")),
+    ("Save", ("save bundle",)),
+    ("Fibers", ("fibers on", "fibers off")),
+    ("Number", ("number on", "number off")),
+    ("Colour", ("colour direction", "colour radial", "colour length")),
+    ("Colour", ("colour distinct", "colour clusters")),
+    ("MRI", ("axial", "coronal", "sagittal", "slice off")),
+    ("Slice", ("slice up", "slice down", "face slice")),
+    ("View", ("centre", "menu")),
+    ("Passthrough", ("passthrough on", "passthrough off")),
 )
+COMMANDS = tuple(command for _, commands in COMMAND_GROUPS for command in commands)
 VOSK_SPELLING = {"colour": "color", "centre": "center", "passthrough": "pass through"}
 SHORT_FORMS = {command.split()[1]: command for command in COMMANDS if command.startswith("colour ")}
 UNKNOWN = "[unk]"
@@ -56,3 +59,8 @@ def pickMicrophone(devices, defaultIndex):
     if 0 <= defaultIndex < len(devices) and devices[defaultIndex]["max_input_channels"] > 0:
         return defaultIndex, devices[defaultIndex]["name"]
     return None, None
+
+
+def recapRows():
+    return [f"{group}: {', '.join(command.removeprefix('colour ') for command in commands)}"
+            for group, commands in COMMAND_GROUPS]

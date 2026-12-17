@@ -2,11 +2,11 @@ import math
 
 import vtk
 
-MENU_MAIN_ROWS = ("MRI", "Structures", "Surfaces", "Tool features", "Fiber features", "Passthrough", "Load", "Save fiber bundle", "Stopping")
+MENU_MAIN_ROWS = ("MRI", "Structures", "Surfaces", "Tool features", "Fiber features", "Passthrough", "Load", "Save fiber bundle", "Voice commands", "Stopping")
 MENU_RIGHT_TEXT_M = 0.024
 MENU_WIDTH_M = 0.19
-MENU_SUB_WIDTHS_M = {"MRI": 0.17, "Structures": 0.24, "Surfaces": 0.17, "Save fiber bundle": 0.27, "Load": 0.27, "Tool features": 0.19, "Fiber features": 0.18}
-MENU_SUB_VISIBLE_ROWS = {"MRI": 2, "Structures": 12, "Surfaces": 5, "Save fiber bundle": 3, "Load": 2, "Tool features": 6, "Fiber features": 5}
+MENU_SUB_WIDTHS_M = {"MRI": 0.17, "Structures": 0.24, "Surfaces": 0.17, "Save fiber bundle": 0.27, "Load": 0.27, "Tool features": 0.19, "Fiber features": 0.18, "Voice commands": 0.34}
+MENU_SUB_VISIBLE_ROWS = {"MRI": 2, "Structures": 12, "Surfaces": 5, "Save fiber bundle": 3, "Load": 2, "Tool features": 6, "Fiber features": 5, "Voice commands": 10}
 MENU_DETAIL_VISIBLE_ROWS = {"Fiber features": 5, "Load": 12, "Save fiber bundle": 12}
 MENU_DETAIL_WIDTHS_M = {"Load": 0.34, "Save fiber bundle": 0.34}
 MENU_FOOTER_SCALE = 0.8

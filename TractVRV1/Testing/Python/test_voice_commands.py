@@ -29,6 +29,10 @@ class ParseTest(unittest.TestCase):
     def test_british_spelling_maps_to_vosk_words(self):
         self.assertEqual(voice_commands.parse("color radial center"), (["colour radial", "centre"], 0))
 
+    def test_two_word_size_commands_win_over_one_word(self):
+        self.assertEqual(voice_commands.parse("bigger number smaller tool closer"),
+                         (["bigger number", "smaller", "tool closer"], 0))
+
     def test_scheme_name_alone_picks_the_colouring(self):
         self.assertEqual(voice_commands.parse("clusters"), (["colour clusters"], 0))
         self.assertEqual(voice_commands.parse("color length radial"), (["colour length", "colour radial"], 0))

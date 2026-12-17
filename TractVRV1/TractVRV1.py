@@ -3002,6 +3002,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "no tool": self._deactivateTool,
             "bigger": lambda: self._resizeActiveTool(TOOL_SIZE_STEP_MM),
             "smaller": lambda: self._resizeActiveTool(-TOOL_SIZE_STEP_MM),
+            "tool further": lambda: self._voiceToolStep("Distance", 1),
+            "tool closer": lambda: self._voiceToolStep("Distance", -1),
+            "bigger number": lambda: self._voiceToolStep("Number size", 1),
+            "smaller number": lambda: self._voiceToolStep("Number size", -1),
             "positive": lambda: self._keepMode or self._toggleKeepMode(),
             "negative": lambda: self._keepMode and self._toggleKeepMode(),
             "update fiber": self._voiceUpdateFiber,
@@ -3018,14 +3022,37 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "slice up": lambda: self._voiceSlice(1),
             "slice down": lambda: self._voiceSlice(-1),
             "face slice": self._faceSliceToViewer,
+            "other side": lambda: self._faceSliceToViewer(otherSide=True),
             "centre": self._recenterFiberBundleInView,
             "menu": self._toggleMenu,
             "passthrough on": lambda: self._passthroughMode() or self._togglePassthrough("Voice"),
             "passthrough off": lambda: self._passthroughMode() and self._togglePassthrough("Voice"),
+            "commands": self._voiceShowCommands,
+            "voice off": lambda: QTimer.singleShot(0, lambda: self.voice is not None and self._toggleVoice("Voice")),
         }
         for scheme in fiber_colouring.SCHEMES:
             actions["colour " + scheme.lower()] = lambda scheme=scheme: self._voiceColour(scheme)
         return actions
+
+    def _voiceToolStep(self, name, step):
+        if self.activeTool is None:
+            print(f"[VR][voice] {name.lower()}: create the cube or the sphere first.")
+            return
+        if name == "Number size" and not self._toolNumberShown:
+            print("[VR][voice] number size: say 'number on' first.")
+            return
+        self._stepFeature(name, step, False)
+
+    def _voiceShowCommands(self):
+        if not self.menu.isOpen:
+            self._toggleMenu()
+        if not self.menu.isOpen:
+            return
+        if self.menu.subName == "Voice commands":
+            return
+        self.menu.closeSub()
+        self.menu.main.setHighlight(MENU_MAIN_ROWS.index("Voice commands"))
+        self._openSubmenu("Voice commands")
 
     def _voiceUpdateFiber(self):
         if self.efr is not None:
@@ -3106,7 +3133,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         elif side == "left":
             self._faceSliceToViewer()
 
-    def _faceSliceToViewer(self):
+    def _faceSliceToViewer(self, otherSide=False):
         if self.menu.isOpen or self.anatomy.plane is None or self.anatomy.shiftNode is None:
             print("[VR] Left stick click: show an MRI plane and close the menu to face the slice.")
             return
@@ -3122,7 +3149,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         dataToWorld = vtk.vtkMatrix4x4()
         self.anatomy.shiftNode.GetMatrixTransformToWorld(dataToWorld)
         axes = tuple(tuple(dataToWorld.GetElement(r, c) for c in range(3)) for r in range(3))
-        rotation = slice_facing.facingRotation(self.anatomy.plane, axes, pivot, headPos, renderWindow.GetPhysicalViewUp())
+        if otherSide:
+            rotation = slice_facing.halfTurn(renderWindow.GetPhysicalViewUp())
+        else:
+            rotation = slice_facing.facingRotation(self.anatomy.plane, axes, pivot, headPos, renderWindow.GetPhysicalViewUp())
         if rotation is None:
             print("[VR] Left stick click: the slice direction is undefined.")
             return

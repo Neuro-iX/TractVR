@@ -91,6 +91,13 @@ class FacingTest(unittest.TestCase):
         self.assertVector(column(second, 1), [-x for x in column(first, 1)])
         self.assertVector(column(second, 2), UP)
 
+    def test_other_side_turns_half_about_up_at_any_length(self):
+        turn = sf.halfTurn(tuple(2 * u for u in UP))
+        self.assertVector(sf.apply(turn, UP), UP)
+        side = (1.0, 0.0, 0.0) if abs(UP[0]) < 0.5 else (0.0, 1.0, 0.0)
+        self.assertVector(sf.apply(turn, side), [-x for x in side])
+        self.assertIsNone(sf.halfTurn((0.0, 0.0, 0.0)))
+
     def test_rotation_is_proper(self):
         rot = sf.facingRotation("Sagittal", rotation((0.2, 0.9, 0.4), 77), (0, 0, 0), (1.0, -1.0, 0.3), UP)
         det = sum(rot[0][i] * (rot[1][(i + 1) % 3] * rot[2][(i + 2) % 3] - rot[1][(i + 2) % 3] * rot[2][(i + 1) % 3]) for i in range(3))

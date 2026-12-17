@@ -29,19 +29,24 @@ Each command does what its button or menu row does.
 |---|---|
 | cube, sphere, no tool | Set the tool shape |
 | bigger, smaller | Grow or shrink the tool one step, like Y and X |
+| tool further, tool closer | Step the tool distance 10 mm |
 | positive, negative | Set the selection type |
 | update fiber | Cut, like B, with the green-tool guard |
 | undo | Undo the last cut |
 | save bundle | Save to the current Folder and Name, like the Save row |
 | fibers on, fibers off | Show or hide the bundle |
 | number on, number off | Show or hide the fiber count |
+| bigger number, smaller number | Step the number size 1 mm, only while the number shows |
 | colour direction, colour radial, colour length, colour distinct, colour clusters | Pick the colouring scheme. The scheme name alone works too. |
 | axial, coronal, sagittal, slice off | Set the MRI plane |
 | slice up, slice down | Move the slice 5 mm |
 | face slice | Turn the bundle to face the slice, like a left stick click |
+| other side | Half turn about the vertical, like a second left stick click |
 | centre | Bring the bundle to the centre of view, like a right stick click |
 | menu | Open or close the menu |
 | passthrough on, passthrough off | Switch passthrough |
+| commands | Open the menu on the Voice commands list |
+| voice off | Switch voice commands off |
 
 ## Working assumptions, not grilled
 
@@ -60,3 +65,7 @@ Vosk on the Quest microphone ran 21 commands in one session: tool shape, size, s
 ## Menu row, 2026-12-17
 
 The main menu has a Voice commands row second to last, above Stopping. It opens a list whose pinned first row switches voice on or off through the panel checkbox, so the two never disagree. The rows below recap the commands by group, from one grouped list in voice_commands.py that also builds the grammar.
+
+## More commands, 2026-12-17
+
+The user added commands, tool further, tool closer, bigger number, smaller number, other side and voice off. "other side" always turns half a turn, so it differs from "face slice" even when the slice does not face the viewer yet. There is no "voice on", because voice must be on to hear it. The small model knows every new word.

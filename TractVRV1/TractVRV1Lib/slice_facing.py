@@ -51,6 +51,11 @@ def _halfTurn(axis):
             (2 * z * x, 2 * z * y, 2 * z * z - 1))
 
 
+def halfTurn(up):
+    up = _normalize(up)
+    return None if up is None else _halfTurn(up)
+
+
 def facingRotation(plane, dataToWorld, centre, head, up):
     up = _normalize(up)
     u, v, n = PLANE_AXES[plane]

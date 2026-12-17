@@ -1,17 +1,21 @@
 COMMAND_GROUPS = (
     ("Tool", ("cube", "sphere", "no tool")),
     ("Size", ("bigger", "smaller")),
+    ("Distance", ("tool further", "tool closer")),
     ("Selection", ("positive", "negative")),
     ("Cut", ("update fiber", "undo")),
     ("Save", ("save bundle",)),
     ("Fibers", ("fibers on", "fibers off")),
     ("Number", ("number on", "number off")),
+    ("Number size", ("bigger number", "smaller number")),
     ("Colour", ("colour direction", "colour radial", "colour length")),
     ("Colour", ("colour distinct", "colour clusters")),
     ("MRI", ("axial", "coronal", "sagittal", "slice off")),
-    ("Slice", ("slice up", "slice down", "face slice")),
+    ("Slice", ("slice up", "slice down")),
+    ("Facing", ("face slice", "other side")),
     ("View", ("centre", "menu")),
     ("Passthrough", ("passthrough on", "passthrough off")),
+    ("Voice", ("commands", "voice off")),
 )
 COMMANDS = tuple(command for _, commands in COMMAND_GROUPS for command in commands)
 VOSK_SPELLING = {"colour": "color", "centre": "center", "passthrough": "pass through"}

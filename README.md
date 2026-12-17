@@ -130,19 +130,24 @@ Hold right A and speak. A red dot shows low in your view while TractVR listens. 
 | --- | --- |
 | cube, sphere, no tool | Show that tool or hide the tool, like the left grip |
 | bigger, smaller | Grow or shrink the tool one step, like Y and X |
+| tool further, tool closer | Move the tool 10 mm away from or toward the left controller, like the Distance row |
 | positive, negative | Set the selection type to green or red, like the right grip |
 | update fiber | Update Fiber, like B |
 | undo | Undo the last cut, like A then X |
 | save bundle | Save the bundle, like the Save row |
 | fibers on, fibers off | Show or hide the fibers |
 | number on, number off | Show or hide the tool number |
+| bigger number, smaller number | Grow or shrink the tool number 1 mm, like the Number size row. Needs the number shown. |
 | colour direction, colour radial, colour length, colour distinct, colour clusters | Colour the bundle with that scheme. The scheme name alone, such as "clusters", works too. |
 | axial, coronal, sagittal, slice off | Show that MRI plane, or hide the slice |
 | slice up, slice down | Move the slice 5 mm |
 | face slice | Turn the slice to face you, like a left stick click |
+| other side | Turn the bundle half a turn about the vertical, like a second left stick click on a facing slice |
 | centre | Bring the bundle to the centre of your view, like a right stick click |
 | menu | Open or close the menu |
 | passthrough on, passthrough off | Switch passthrough on or off |
+| commands | Open the menu on the Voice commands list, which recaps every command |
+| voice off | Switch voice commands off, like unticking the box |
 
 [docs/decisions/voice-commands.md](docs/decisions/voice-commands.md) records the design.
 

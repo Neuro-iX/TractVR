@@ -29,7 +29,7 @@ Each command does what its button or menu row does.
 |---|---|
 | cube, sphere, no tool | Set the tool shape |
 | bigger, smaller | Grow or shrink the tool one step, like Y and X |
-| tool further, tool closer | Step the tool distance 10 mm |
+| further, closer | Step the tool distance 10 mm |
 | positive, negative | Set the selection type |
 | update fiber | Cut, like B, with the green-tool guard |
 | undo | Undo the last cut |
@@ -81,3 +81,7 @@ The user picked six ideas from a brainstorm: structures by name, surfaces by nam
 - Stop session waits 5 s for confirm. Any other command cancels it, and again never repeats it. A misheard word now needs a second misheard word inside 5 s to end the session.
 - Load bundle and load subject open the Load list and its explorer, because picking a file still needs the stick.
 - The recap says a repeated first word once, such as "Load: load bundle, subject", so each row fits the panel.
+
+## Shorter distance words, 2026-12-17
+
+The user asked for "further" in place of "tool further". "closer" replaced "tool closer" so the pair stays alike. Neither word clashes with another command, and the small model knows both.

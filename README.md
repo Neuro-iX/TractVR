@@ -130,7 +130,7 @@ Hold right A and speak. A red dot shows low in your view while TractVR listens. 
 | --- | --- |
 | cube, sphere, no tool | Show that tool or hide the tool, like the left grip |
 | bigger, smaller | Grow or shrink the tool one step, like Y and X |
-| tool further, tool closer | Move the tool 10 mm away from or toward the left controller, like the Distance row |
+| further, closer | Move the tool 10 mm away from or toward the left controller, like the Distance row |
 | positive, negative | Set the selection type to green or red, like the right grip |
 | update fiber | Update Fiber, like B |
 | undo | Undo the last cut, like A then X |

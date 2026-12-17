@@ -3,7 +3,7 @@ import itertools
 COMMAND_GROUPS = (
     ("Tool", ("cube", "sphere", "no tool")),
     ("Size", ("bigger", "smaller")),
-    ("Distance", ("tool further", "tool closer")),
+    ("Distance", ("further", "closer")),
     ("Selection", ("positive", "negative")),
     ("Cut", ("update fiber", "undo")),
     ("Save", ("save bundle",)),

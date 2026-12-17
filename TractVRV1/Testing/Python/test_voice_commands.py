@@ -29,11 +29,16 @@ class ParseTest(unittest.TestCase):
     def test_british_spelling_maps_to_vosk_words(self):
         self.assertEqual(voice_commands.parse("color radial center"), (["colour radial", "centre"], 0))
 
-    def test_grammar_lists_each_command_once_and_unknown(self):
+    def test_scheme_name_alone_picks_the_colouring(self):
+        self.assertEqual(voice_commands.parse("clusters"), (["colour clusters"], 0))
+        self.assertEqual(voice_commands.parse("color length radial"), (["colour length", "colour radial"], 0))
+
+    def test_grammar_lists_each_phrase_once_and_unknown(self):
         grammar = voice_commands.grammar()
         self.assertEqual(len(grammar), len(set(grammar)))
         self.assertEqual(grammar[-1], "[unk]")
-        self.assertEqual(len(grammar), len(voice_commands.COMMANDS) + 1)
+        self.assertIn("clusters", grammar)
+        self.assertIn("color clusters", grammar)
 
 
 class PickMicrophoneTest(unittest.TestCase):

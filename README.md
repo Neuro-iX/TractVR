@@ -135,7 +135,7 @@ Hold right A and speak. A red dot shows low in your view while TractVR listens. 
 | save bundle | Save the bundle, like the Save row |
 | fibers on, fibers off | Show or hide the fibers |
 | number on, number off | Show or hide the tool number |
-| colour direction, colour radial, colour length, colour distinct, colour clusters | Colour the bundle with that scheme |
+| colour direction, colour radial, colour length, colour distinct, colour clusters | Colour the bundle with that scheme. The scheme name alone, such as "clusters", works too. |
 | axial, coronal, sagittal, slice off | Show that MRI plane, or hide the slice |
 | slice up, slice down | Move the slice 5 mm |
 | face slice | Turn the slice to face you, like a left stick click |

@@ -35,7 +35,7 @@ Each command does what its button or menu row does.
 | save bundle | Save to the current Folder and Name, like the Save row |
 | fibers on, fibers off | Show or hide the bundle |
 | number on, number off | Show or hide the fiber count |
-| colour direction, colour radial, colour length, colour distinct, colour clusters | Pick the colouring scheme |
+| colour direction, colour radial, colour length, colour distinct, colour clusters | Pick the colouring scheme. The scheme name alone works too. |
 | axial, coronal, sagittal, slice off | Set the MRI plane |
 | slice up, slice down | Move the slice 5 mm |
 | face slice | Turn the bundle to face the slice, like a left stick click |
@@ -52,3 +52,7 @@ Each command does what its button or menu row does.
 ## Built
 
 The small English model has no word "passthrough", so the grammar asks Vosk for "pass through". It spells "colour" and "centre" the American way for the same reason. Windows' David voice spoke each command into a 16 kHz file, and Vosk in Slicer recognized all 30 commands, a three-command chain and an unrelated sentence as `?`. A silent hold shows nothing. The session log columns are "Voice commands" and "Voice unknown". Older log files gain both columns, left empty on their old rows.
+
+## Headset check, 2026-12-17
+
+Vosk on the Quest microphone ran 21 commands in one session: tool shape, size, selection type, undo, MRI plane and slice. Three tries at "colour clusters" gave `?` twice and "clusters" alone once. So each colouring scheme name now works alone as well.

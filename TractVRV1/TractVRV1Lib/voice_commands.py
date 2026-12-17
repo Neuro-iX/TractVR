@@ -12,6 +12,7 @@ COMMANDS = (
     "passthrough on", "passthrough off",
 )
 VOSK_SPELLING = {"colour": "color", "centre": "center", "passthrough": "pass through"}
+SHORT_FORMS = {command.split()[1]: command for command in COMMANDS if command.startswith("colour ")}
 UNKNOWN = "[unk]"
 MICROPHONE_NAMES = ("headset microphone", "oculus")
 
@@ -21,10 +22,11 @@ def voskPhrase(command):
 
 
 def grammar():
-    return [voskPhrase(command) for command in COMMANDS] + [UNKNOWN]
+    return [voskPhrase(command) for command in COMMANDS] + list(SHORT_FORMS) + [UNKNOWN]
 
 
 _BY_WORDS = {tuple(voskPhrase(command).split()): command for command in COMMANDS}
+_BY_WORDS.update({(word,): command for word, command in SHORT_FORMS.items()})
 _LONGEST = max(len(words) for words in _BY_WORDS)
 
 

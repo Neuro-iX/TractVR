@@ -19,6 +19,7 @@ import contextlib
 import faulthandler
 import subprocess
 import threading
+import queue
 import tempfile
 import math
 import qt
@@ -30,6 +31,7 @@ from TractVRV1Lib.wall_slices import WALL_ORDERS, WallSlices
 from TractVRV1Lib import slice_facing
 from TractVRV1Lib import fiber_colouring
 from TractVRV1Lib import file_browser
+from TractVRV1Lib import voice
 from TractVRV1Lib.vr_keyboard import CANCEL as KEYBOARD_CANCEL, DONE as KEYBOARD_DONE, VRKeyboard
 from TractVRV1Lib.vr_menu import (MENU_MAIN_ROWS, MENU_TAB_CHANGES, MENU_TAB_CLOSES, MENU_TAB_FEW,
                                   MENU_TAB_OFF, MENU_TAB_OPENS, MENU_TEXT, MENU_TEXT_OFF, VRMenu)
@@ -113,6 +115,8 @@ FILE_MODEL_SCAN_S = 10.0
 OUTSIDE_SHELL_RADIUS_M = 12.0
 OUTSIDE_SHELL_COLOR = (0.04, 0.04, 0.05)
 SLICE_STEP_MM = 1.0
+VOICE_SLICE_STEP_MM = 5.0
+VOICE_LOG_COLUMNS = ("Voice commands", "Voice unknown")
 SAVE_EXTENSION = ".vtk"
 SLICE_REPEAT_DELAY_S = 0.35
 SLICE_REPEAT_EVERY_S = 0.06
@@ -808,6 +812,7 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         # Buttons
         self.ui.startVR.clicked.connect(self.logic.onStartVR)
         self.ui.passthroughCheckBox.toggled.connect(self.logic.onPassthroughToggled)
+        self.ui.voiceCheckBox.toggled.connect(self.onVoiceToggled)
         self.ui.cubeButton.clicked.connect(self.logic.onCubeCreate)
         self.ui.sphereButton.clicked.connect(self.logic.onSphereCreate)
         self.ui.sizeCube.valueChanged.connect(self.logic.onToolSizeChanged)
@@ -820,6 +825,23 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
 
         # Make sure parameter node is initialized (needed for module reload)
         self.initializeParameterNode()
+
+    def onVoiceToggled(self, checked):
+        if not checked:
+            self.logic.setVoiceEnabled(False)
+            self.ui.voiceStatus.text = ""
+            return
+        self.ui.voiceStatus.text = "Starting voice commands…"
+        slicer.app.processEvents()
+        with slicer.util.WaitCursor():
+            error = self.logic.setVoiceEnabled(True)
+        if error:
+            self.ui.voiceStatus.text = f"Voice commands off: {error}"
+            self.ui.voiceCheckBox.blockSignals(True)
+            self.ui.voiceCheckBox.checked = False
+            self.ui.voiceCheckBox.blockSignals(False)
+        else:
+            self.ui.voiceStatus.text = f"Listening on {self.logic.voice.microphone} while right A is held."
 
     def onLoadAnatomy(self):
         folder = qt.QFileDialog.getExistingDirectory(None, "FreeSurfer subject folder")
@@ -1039,6 +1061,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._loadStatus = {}
         self._subjectFolder = None
         self.keyboard = VRKeyboard()
+        self.voice = None
+        self._voiceHud = voice.VoiceHud()
+        self.voiceCommandCount = 0
+        self.voiceUnknownCount = 0
         self._sliceHeld = 0
         self._menuStickLatched = False
         self._menuRepeat = None
@@ -1309,6 +1335,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self.buttonPressCount = 0
                 self.buttonReleaseCount = 0
                 self.interactionCount = 0
+                self.voiceCommandCount = 0
+                self.voiceUnknownCount = 0
                 self._pressedState.clear()
                 self.hmdDistance_mm = 0.0
                 self.hmdRotation_deg = 0.0
@@ -2602,6 +2630,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self._vrRenderer is None:
             print("[VR][menu] no VR view to show the keyboard in.")
             return
+        self._setVoiceRecording(False)
         self.keyboard.open(self._vrRenderer, self._saveName or "")
         self.keyboard.place(self.menu.pose, self.menu.main.height / 2.0 + KEYBOARD_GAP_M + self.keyboard.height / 2.0)
         print("[VR][keyboard] opened. Point with the right controller, A types.")
@@ -2872,6 +2901,129 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._aChord = self.keyboard.isOpen
             if self._aChord:
                 self._keyboardPress()
+        self._setVoiceRecording(self._aButtonDown and not self.keyboard.isOpen)
+
+    def setVoiceEnabled(self, enabled):
+        if not enabled:
+            self._setVoiceRecording(False)
+            if self.voice is not None:
+                self.voice.stop()
+                self.voice = None
+                print("[VR][voice] off")
+            return None
+        if self.voice is not None:
+            return None
+        try:
+            missing = voice.missingPackages()
+            if missing:
+                print(f"[VR][voice] installing {', '.join(missing)}")
+                slicer.util.pip_install(" ".join(missing))
+            listener = voice.VoiceListener()
+            listener.start()
+        except Exception as error:
+            print(f"[VR][voice] could not start: {error}")
+            return str(error) or type(error).__name__
+        self.voice = listener
+        print(f"[VR][voice] on, microphone: {listener.microphone}")
+        return None
+
+    def _setVoiceRecording(self, recording):
+        recording = bool(recording and self.voice is not None)
+        if self.voice is not None:
+            self.voice.setRecording(recording)
+        self._voiceHud.setRecording(recording)
+
+    def _voiceTick(self):
+        if self.voice is None and not self._voiceHud.visible:
+            return
+        with self.profiler.timed("Voice: commands and indicator"):
+            if self._vrRenderer is not None:
+                self._voiceHud.attach(self._vrRenderer)
+            while self.voice is not None:
+                try:
+                    command, heard = self.voice.commands.get_nowait()
+                except queue.Empty:
+                    break
+                self.runVoiceCommand(command, heard)
+            head = None
+            worldPerMeter = 1.0
+            if self._headTransformNode is not None and self._frameRenderWindow is not None:
+                head = vtk.vtkMatrix4x4()
+                self._headTransformNode.GetMatrixTransformToParent(head)
+                physicalToWorld = vtk.vtkMatrix4x4()
+                self._frameRenderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
+                worldPerMeter = _norm([physicalToWorld.GetElement(r, 0) for r in range(3)])
+            self._voiceHud.tick(head, worldPerMeter)
+
+    def runVoiceCommand(self, command, heard=""):
+        if command is None:
+            self.voiceUnknownCount += 1
+            self._voiceHud.showText(voice.HUD_UNKNOWN_TEXT)
+            print(f"[VR][voice] no command in '{heard}'")
+            return
+        self.voiceCommandCount += 1
+        self._voiceHud.showText(command)
+        print(f"[VR][voice] {command} (heard '{heard}')")
+        self._voiceActions()[command]()
+        if self.menu.isOpen:
+            self._updateMenuLabels()
+
+    def _voiceActions(self):
+        actions = {
+            "cube": lambda: self._createTool("cube"),
+            "sphere": lambda: self._createTool("sphere"),
+            "no tool": self._deactivateTool,
+            "bigger": lambda: self._resizeActiveTool(TOOL_SIZE_STEP_MM),
+            "smaller": lambda: self._resizeActiveTool(-TOOL_SIZE_STEP_MM),
+            "positive": lambda: self._keepMode or self._toggleKeepMode(),
+            "negative": lambda: self._keepMode and self._toggleKeepMode(),
+            "update fiber": self._voiceUpdateFiber,
+            "undo": self.undoCut,
+            "save bundle": lambda: QTimer.singleShot(0, self.saveFiberBundleToFile),
+            "fibers on": lambda: self._fibersShown or self._toggleFibersShown(),
+            "fibers off": lambda: self._fibersShown and self._toggleFibersShown(),
+            "number on": lambda: self._toolNumberShown or self._toggleToolNumber(),
+            "number off": lambda: self._toolNumberShown and self._toggleToolNumber(),
+            "axial": lambda: self._voicePlane("Axial"),
+            "coronal": lambda: self._voicePlane("Coronal"),
+            "sagittal": lambda: self._voicePlane("Sagittal"),
+            "slice off": lambda: self._voicePlane(None),
+            "slice up": lambda: self._voiceSlice(1),
+            "slice down": lambda: self._voiceSlice(-1),
+            "face slice": self._faceSliceToViewer,
+            "centre": self._recenterFiberBundleInView,
+            "menu": self._toggleMenu,
+            "passthrough on": lambda: self._passthroughMode() or self._togglePassthrough("Voice"),
+            "passthrough off": lambda: self._passthroughMode() and self._togglePassthrough("Voice"),
+        }
+        for scheme in fiber_colouring.SCHEMES:
+            actions["colour " + scheme.lower()] = lambda scheme=scheme: self._voiceColour(scheme)
+        return actions
+
+    def _voiceUpdateFiber(self):
+        if self.efr is not None:
+            self.onSaveFiber()
+        else:
+            print("[VR][voice] update fiber: no cutting tool exists yet.")
+
+    def _voiceColour(self, scheme):
+        if scheme == self._colourScheme and not self._colourStale():
+            print(f"[VR][voice] Colouring by {scheme} is already active.")
+            return
+        self.setColourScheme(scheme)
+
+    def _voicePlane(self, plane):
+        if not self.anatomy.loaded():
+            print("[VR][voice] load a subject before choosing an MRI plane.")
+            return
+        self.anatomy.setPlane(plane)
+        print(f"[VR][voice] MRI {plane or 'Off'}: {self.anatomy.sliceLabel()}")
+        self._showAnatomyChange()
+
+    def _voiceSlice(self, direction):
+        if self.anatomy.moveSlice(direction * VOICE_SLICE_STEP_MM):
+            self._showAnatomyChange()
+            print(f"[VR][anatomy] {self.anatomy.sliceLabel()}")
 
     def _toggleKeepMode(self):
         if self.activeTool is None:
@@ -3109,6 +3261,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             with self.profiler.timed("PC slice views: pause while turning" if rotating else "PC slice views: catch up after turning"):
                 self.anatomy.pauseSlicerViews(rotating)
         self._sliceTick()
+        self._voiceTick()
         with self.profiler.timed("Right stick: fly where you look"):
             self._flyTick()
         with self.profiler.timed("Tool follows left controller"):
@@ -3696,6 +3849,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
        # >>> NEW: nettoyage des observeurs VR
     def _teardownVRSensors(self):
+        self._setVoiceRecording(False)
+        self._voiceHud.detach()
         self.keyboard.close()
         self._closeBrowser()
         self._restoreFlying()
@@ -3774,7 +3929,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self.buttonReleaseCount,
                 self.interactionCount,
                 self.hmdDistance_mm,
-                self.hmdRotation_deg)
+                self.hmdRotation_deg,
+                self.voiceCommandCount,
+                self.voiceUnknownCount)
         else:
             print("Le chronomètre n'était pas actif.")
 
@@ -3800,9 +3957,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     #         print(f"[DEBUG] Chemin de fichier : {logFile}")
 
     def saveResultsToFile(self, duration, updateClicks, undoClicks, moveCount, numFibers,
-                          vrPress, vrRelease, vrInteractions, hmdDistMM, hmdRotDeg):
+                          vrPress, vrRelease, vrInteractions, hmdDistMM, hmdRotDeg, voiceCommands=0, voiceUnknown=0):
         logFile = self.getLogFilePath()
         self._addUndoColumn(logFile)
+        self._addVoiceColumns(logFile)
         fileExists = os.path.isfile(logFile)
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -3820,7 +3978,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     "VR Release",
                     "VR Interactions",
                     "HMD distance (mm)",
-                    "HMD rotation (deg)"
+                    "HMD rotation (deg)",
+                    *VOICE_LOG_COLUMNS
                 ])
             writer.writerow([
                 timestamp,
@@ -3833,9 +3992,26 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 vrRelease,
                 vrInteractions,
                 f"{hmdDistMM:.1f}",
-                f"{hmdRotDeg:.1f}"
+                f"{hmdRotDeg:.1f}",
+                voiceCommands,
+                voiceUnknown
             ])
             print(f"[DEBUG] Chemin de fichier : {logFile}")
+
+    @staticmethod
+    def _addVoiceColumns(logFile):
+        if not os.path.isfile(logFile):
+            return
+        with open(logFile, newline="") as f:
+            rows = list(csv.reader(f))
+        if not rows or VOICE_LOG_COLUMNS[0] in rows[0]:
+            return
+        width = len(rows[0])
+        rows[0].extend(VOICE_LOG_COLUMNS)
+        for row in rows[1:]:
+            row.extend([""] * (width - len(row) + len(VOICE_LOG_COLUMNS)))
+        with open(logFile, mode="w", newline="") as f:
+            csv.writer(f).writerows(rows)
 
     @staticmethod
     def _addUndoColumn(logFile):

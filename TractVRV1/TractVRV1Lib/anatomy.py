@@ -314,6 +314,15 @@ class AnatomyOverlay:
                                                       [l for l, _, _ in self.structures], label)
         self._applyStructures()
 
+    def setStructureMode(self, mode):
+        self.structureMode = mode
+        self._applyStructures()
+
+    def showStructures(self, labels, show):
+        self.structureMode, self.fewLabels = _shownChanged(self.structureMode, self.fewLabels,
+                                                           [l for l, _, _ in self.structures], set(labels), show)
+        self._applyStructures()
+
     def pauseSlicerViews(self, paused):
         self.slicerViewsPaused = paused
         if self.shiftNode is None:
@@ -336,6 +345,15 @@ class AnatomyOverlay:
     def toggleSurface(self, key):
         self.surfaceMode, self.fewSurfaces = _toggled(self.surfaceMode, self.fewSurfaces,
                                                       [k for k, _ in self.surfaces()], key)
+        self._applySurfaces()
+
+    def setSurfaceMode(self, mode):
+        self.surfaceMode = mode
+        self._applySurfaces()
+
+    def showSurfaces(self, keys, show):
+        self.surfaceMode, self.fewSurfaces = _shownChanged(self.surfaceMode, self.fewSurfaces,
+                                                           [k for k, _ in self.surfaces()], set(keys), show)
         self._applySurfaces()
 
     def _applySurfaces(self):
@@ -386,7 +404,15 @@ def _shown(mode, few, keys):
 
 
 def _toggled(mode, few, keys, key):
-    shown = _shown(mode, few, keys) ^ {key}
+    return _modeFor(_shown(mode, few, keys) ^ {key}, few, keys)
+
+
+def _shownChanged(mode, few, keys, wanted, show):
+    shown = _shown(mode, few, keys)
+    return _modeFor(shown | wanted if show else shown - wanted, few, keys)
+
+
+def _modeFor(shown, few, keys):
     if not shown:
         return "None", few
     if shown == set(keys):

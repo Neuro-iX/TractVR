@@ -13,9 +13,18 @@ def _device(name, inputs=1):
 
 
 class ParseTest(unittest.TestCase):
-    def test_every_command_parses_from_its_vosk_phrase(self):
+    def test_every_command_parses_from_each_vosk_phrase(self):
         for command in voice_commands.COMMANDS:
-            self.assertEqual(voice_commands.parse(voice_commands.voskPhrase(command)), ([command], 0))
+            for phrase in voice_commands.voskPhrases(command):
+                self.assertEqual(voice_commands.parse(phrase), ([command], 0))
+
+    def test_names_missing_from_the_model_parse_from_their_sound_alikes(self):
+        self.assertEqual(voice_commands.parse("show left pew tame in"), (["show left putamen"], 0))
+        self.assertEqual(voice_commands.parse("hide caught eight hide cod eight"), (["hide caudate", "hide caudate"], 0))
+        self.assertEqual(voice_commands.parse("show pie all show right pile"), (["show pial", "show right pial"], 0))
+
+    def test_side_word_alone_is_not_a_command(self):
+        self.assertEqual(voice_commands.parse("show left"), ([], 2))
 
     def test_chained_commands_keep_their_order(self):
         self.assertEqual(voice_commands.parse("sphere bigger bigger"), (["sphere", "bigger", "bigger"], 0))
@@ -45,11 +54,85 @@ class ParseTest(unittest.TestCase):
         self.assertIn("color clusters", grammar)
 
 
+class NamedTargetTest(unittest.TestCase):
+    def test_name_without_side_covers_both_sides(self):
+        self.assertEqual(voice_commands.namedTarget("show hippocampus"),
+                         ("structures", True, {"Left-Hippocampus", "Right-Hippocampus"}))
+
+    def test_side_picks_one_structure(self):
+        self.assertEqual(voice_commands.namedTarget("hide left amygdala"), ("structures", False, {"Left-Amygdala"}))
+
+    def test_cerebellum_covers_cortex_and_white_matter(self):
+        self.assertEqual(voice_commands.namedTarget("show right cerebellum"),
+                         ("structures", True, {"Right-Cerebellum-Cortex", "Right-Cerebellum-White-Matter"}))
+
+    def test_brainstem_has_no_side(self):
+        self.assertEqual(voice_commands.namedTarget("show brainstem"), ("structures", True, {"Brain-Stem"}))
+        self.assertNotIn("show left brainstem", voice_commands.COMMANDS)
+
+    def test_white_names_the_orig_surface(self):
+        self.assertEqual(voice_commands.namedTarget("hide left white"), ("surfaces", False, {"lh.orig"}))
+        self.assertEqual(voice_commands.namedTarget("show pial"), ("surfaces", True, {"lh.pial", "rh.pial"}))
+
+    def test_fixed_command_has_no_target(self):
+        self.assertIsNone(voice_commands.namedTarget("structures all"))
+
+
+class SequencerTest(unittest.TestCase):
+    def setUp(self):
+        self.sequencer = voice_commands.Sequencer()
+
+    def test_again_repeats_the_last_command(self):
+        self.sequencer.resolve("slice up", 0.0)
+        self.assertEqual(self.sequencer.resolve("again", 1.0), ("slice up", None))
+        self.assertEqual(self.sequencer.resolve("again", 2.0), ("slice up", None))
+
+    def test_again_with_nothing_before_runs_nothing(self):
+        self.assertEqual(self.sequencer.resolve("again", 0.0), (None, "nothing to repeat"))
+
+    def test_again_skips_update_fiber_and_save(self):
+        self.sequencer.resolve("bigger", 0.0)
+        self.sequencer.resolve("update fiber", 1.0)
+        self.sequencer.resolve("save bundle", 2.0)
+        self.assertEqual(self.sequencer.resolve("again", 3.0), ("bigger", None))
+
+    def test_confirm_inside_the_window_stops(self):
+        self.assertEqual(self.sequencer.resolve("stop session", 10.0), ("stop session", "say 'confirm' to stop"))
+        self.assertEqual(self.sequencer.resolve("confirm", 10.0 + voice_commands.CONFIRM_SECONDS), ("confirm", None))
+
+    def test_confirm_after_the_window_does_nothing(self):
+        self.sequencer.resolve("stop session", 10.0)
+        self.assertEqual(self.sequencer.resolve("confirm", 10.1 + voice_commands.CONFIRM_SECONDS),
+                         (None, "nothing to confirm"))
+
+    def test_other_command_cancels_the_stop(self):
+        self.sequencer.resolve("stop session", 10.0)
+        self.sequencer.resolve("bigger", 11.0)
+        self.assertEqual(self.sequencer.resolve("confirm", 12.0), (None, "nothing to confirm"))
+
+    def test_confirm_runs_once(self):
+        self.sequencer.resolve("stop session", 10.0)
+        self.sequencer.resolve("confirm", 11.0)
+        self.assertEqual(self.sequencer.resolve("confirm", 12.0), (None, "nothing to confirm"))
+
+    def test_again_never_repeats_stop_or_confirm(self):
+        self.sequencer.resolve("stop session", 10.0)
+        self.assertEqual(self.sequencer.resolve("again", 11.0), (None, "nothing to repeat"))
+
+
 class RecapTest(unittest.TestCase):
-    def test_recap_names_every_command(self):
-        words = " ".join(voice_commands.recapRows())
+    def test_recap_names_every_word_of_every_command(self):
+        words = " ".join(voice_commands.recapRows()).lower().replace(",", " ").replace(":", " ").split()
         for command in voice_commands.COMMANDS:
-            self.assertIn(command.removeprefix("colour "), words)
+            for word in command.split():
+                self.assertIn(word, words, command)
+
+    def test_rows_fit_the_panel(self):
+        for row in voice_commands.recapRows():
+            self.assertLessEqual(len(row), voice_commands.RECAP_ROW_CHARS, row)
+
+    def test_repeated_first_word_is_said_once(self):
+        self.assertIn("Load: load bundle, subject", voice_commands.recapRows())
 
     def test_colour_rows_show_the_short_names(self):
         self.assertIn("Colour: distinct, clusters", voice_commands.recapRows())

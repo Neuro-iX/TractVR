@@ -1,3 +1,5 @@
+import itertools
+
 COMMAND_GROUPS = (
     ("Tool", ("cube", "sphere", "no tool")),
     ("Size", ("bigger", "smaller")),
@@ -5,7 +7,11 @@ COMMAND_GROUPS = (
     ("Selection", ("positive", "negative")),
     ("Cut", ("update fiber", "undo")),
     ("Save", ("save bundle",)),
+    ("Load", ("load bundle", "load subject")),
     ("Fibers", ("fibers on", "fibers off")),
+    ("Thickness", ("thicker", "thinner")),
+    ("Darkness", ("darker", "lighter")),
+    ("Opacity", ("more opaque", "less opaque")),
     ("Number", ("number on", "number off")),
     ("Number size", ("bigger number", "smaller number")),
     ("Colour", ("colour direction", "colour radial", "colour length")),
@@ -13,26 +19,76 @@ COMMAND_GROUPS = (
     ("MRI", ("axial", "coronal", "sagittal", "slice off")),
     ("Slice", ("slice up", "slice down")),
     ("Facing", ("face slice", "other side")),
+    ("Structures", ("structures all", "structures none", "structures some")),
+    ("Surfaces", ("surfaces all", "surfaces none", "surfaces some")),
     ("View", ("centre", "menu")),
     ("Passthrough", ("passthrough on", "passthrough off")),
+    ("Repeat", ("again",)),
+    ("Stop", ("stop session", "confirm")),
     ("Voice", ("commands", "voice off")),
 )
-COMMANDS = tuple(command for _, commands in COMMAND_GROUPS for command in commands)
-VOSK_SPELLING = {"colour": "color", "centre": "center", "passthrough": "pass through"}
+STRUCTURE_NAMES = {
+    "hippocampus": ("Hippocampus",),
+    "amygdala": ("Amygdala",),
+    "thalamus": ("Thalamus",),
+    "caudate": ("Caudate",),
+    "putamen": ("Putamen",),
+    "pallidum": ("Pallidum",),
+    "accumbens": ("Accumbens-area",),
+    "cerebellum": ("Cerebellum-Cortex", "Cerebellum-White-Matter"),
+    "ventricle": ("Lateral-Ventricle",),
+    "brainstem": ("Brain-Stem",),
+}
+UNPAIRED_STRUCTURES = ("brainstem",)
+SURFACE_NAMES = {"pial": "pial", "white": "orig"}
+SIDES = {"left": ("Left", "lh"), "right": ("Right", "rh")}
+SHOW_WORDS = ("show", "hide")
+
+
+def _namedCommands():
+    commands = []
+    for verb in SHOW_WORDS:
+        for name in (*STRUCTURE_NAMES, *SURFACE_NAMES):
+            commands.append(f"{verb} {name}")
+            if name not in UNPAIRED_STRUCTURES:
+                commands.extend(f"{verb} {side} {name}" for side in SIDES)
+    return tuple(commands)
+
+
+FIXED_COMMANDS = tuple(command for _, commands in COMMAND_GROUPS for command in commands)
+NAMED_COMMANDS = _namedCommands()
+COMMANDS = FIXED_COMMANDS + NAMED_COMMANDS
+VOSK_SPELLING = {
+    "colour": ("color",),
+    "centre": ("center",),
+    "passthrough": ("pass through",),
+    "putamen": ("pew tame in",),
+    "caudate": ("caught eight", "cod eight"),
+    "pial": ("pie all", "pile"),
+}
 SHORT_FORMS = {command.split()[1]: command for command in COMMANDS if command.startswith("colour ")}
+NO_REPEAT = ("again", "update fiber", "save bundle", "stop session", "confirm")
+CONFIRM_SECONDS = 5.0
+RECAP_ROW_CHARS = 42
+RECAP_NAMES_PER_ROW = 3
 UNKNOWN = "[unk]"
 MICROPHONE_NAMES = ("headset microphone", "oculus")
 
 
+def voskPhrases(command):
+    return [" ".join(words) for words in itertools.product(
+        *(VOSK_SPELLING.get(word, (word,)) for word in command.split()))]
+
+
 def voskPhrase(command):
-    return " ".join(VOSK_SPELLING.get(word, word) for word in command.split())
+    return voskPhrases(command)[0]
 
 
 def grammar():
-    return [voskPhrase(command) for command in COMMANDS] + list(SHORT_FORMS) + [UNKNOWN]
+    return [phrase for command in COMMANDS for phrase in voskPhrases(command)] + list(SHORT_FORMS) + [UNKNOWN]
 
 
-_BY_WORDS = {tuple(voskPhrase(command).split()): command for command in COMMANDS}
+_BY_WORDS = {tuple(phrase.split()): command for command in COMMANDS for phrase in voskPhrases(command)}
 _BY_WORDS.update({(word,): command for word, command in SHORT_FORMS.items()})
 _LONGEST = max(len(words) for words in _BY_WORDS)
 
@@ -55,6 +111,44 @@ def parse(text):
     return found, unknown
 
 
+def namedTarget(command):
+    if command not in NAMED_COMMANDS:
+        return None
+    words = command.split()
+    show = words[0] == "show"
+    name = words[-1]
+    sides = [SIDES[words[1]]] if len(words) == 3 else list(SIDES.values())
+    if name in SURFACE_NAMES:
+        return "surfaces", show, {f"{hemi}.{SURFACE_NAMES[name]}" for _, hemi in sides}
+    if name in UNPAIRED_STRUCTURES:
+        return "structures", show, set(STRUCTURE_NAMES[name])
+    return "structures", show, {f"{side}-{part}" for side, _ in sides for part in STRUCTURE_NAMES[name]}
+
+
+class Sequencer:
+    def __init__(self):
+        self.last = None
+        self.stopAskedAt = None
+
+    def resolve(self, command, now):
+        if command == "again":
+            if self.last is None:
+                return None, "nothing to repeat"
+            command = self.last
+        if command == "confirm":
+            asked, self.stopAskedAt = self.stopAskedAt, None
+            if asked is None or now - asked > CONFIRM_SECONDS:
+                return None, "nothing to confirm"
+            return command, None
+        if command == "stop session":
+            self.stopAskedAt = now
+            return command, "say 'confirm' to stop"
+        self.stopAskedAt = None
+        if command not in NO_REPEAT:
+            self.last = command
+        return command, None
+
+
 def pickMicrophone(devices, defaultIndex):
     for index, device in enumerate(devices):
         name = device["name"].lower()
@@ -65,6 +159,17 @@ def pickMicrophone(devices, defaultIndex):
     return None, None
 
 
+def _recapCommands(commands):
+    shown = [command.removeprefix("colour ") for command in commands]
+    first = shown[0].split()[0]
+    return [shown[0]] + [command.removeprefix(first + " ") if len(command.split()) > 1 else command
+                         for command in shown[1:]]
+
+
 def recapRows():
-    return [f"{group}: {', '.join(command.removeprefix('colour ') for command in commands)}"
-            for group, commands in COMMAND_GROUPS]
+    rows = [f"{group}: {', '.join(_recapCommands(commands))}" for group, commands in COMMAND_GROUPS]
+    names = [*STRUCTURE_NAMES, *SURFACE_NAMES]
+    rows.append("Show, hide: optional left, right + name")
+    rows.extend("Names: " + ", ".join(names[i:i + RECAP_NAMES_PER_ROW])
+                for i in range(0, len(names), RECAP_NAMES_PER_ROW))
+    return rows

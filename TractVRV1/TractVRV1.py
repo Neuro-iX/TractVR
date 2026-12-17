@@ -26,7 +26,7 @@ import qt
 import numpy as np
 from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 
-from TractVRV1Lib.anatomy import AnatomyOverlay
+from TractVRV1Lib.anatomy import AnatomyOverlay, STRUCTURE_MODES
 from TractVRV1Lib.wall_slices import WALL_ORDERS, WallSlices
 from TractVRV1Lib import slice_facing
 from TractVRV1Lib import fiber_colouring
@@ -1066,6 +1066,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._voiceHud = voice.VoiceHud()
         self.voiceCommandCount = 0
         self.voiceUnknownCount = 0
+        self._voiceSequence = voice_commands.Sequencer()
         self._sliceHeld = 0
         self._menuStickLatched = False
         self._menuRepeat = None
@@ -2989,9 +2990,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             print(f"[VR][voice] no command in '{heard}'")
             return
         self.voiceCommandCount += 1
-        self._voiceHud.showText(command)
-        print(f"[VR][voice] {command} (heard '{heard}')")
-        self._voiceActions()[command]()
+        run, note = self._voiceSequence.resolve(command, time.monotonic())
+        self._voiceHud.showText(note or (command if run == command else f"{command}: {run}"))
+        print(f"[VR][voice] {command} (heard '{heard}')" + (f": {note}" if note else "")
+              + (f", runs {run}" if run is not None and run != command else ""))
+        if run is not None:
+            self._voiceActions()[run]()
         if self.menu.isOpen:
             self._updateMenuLabels()
 
@@ -3027,12 +3031,88 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "menu": self._toggleMenu,
             "passthrough on": lambda: self._passthroughMode() or self._togglePassthrough("Voice"),
             "passthrough off": lambda: self._passthroughMode() and self._togglePassthrough("Voice"),
-            "commands": self._voiceShowCommands,
+            "thicker": lambda: self._voiceFiberStep("Thickness", 1),
+            "thinner": lambda: self._voiceFiberStep("Thickness", -1),
+            "darker": lambda: self._voiceFiberStep("Darkness", 1),
+            "lighter": lambda: self._voiceFiberStep("Darkness", -1),
+            "more opaque": lambda: self._voiceFiberStep("Opacity", 1),
+            "less opaque": lambda: self._voiceFiberStep("Opacity", -1),
+            "load bundle": lambda: self._voiceLoad("bundle"),
+            "load subject": lambda: self._voiceLoad("subject"),
+            "stop session": lambda: print("[VR][voice] say 'confirm' within "
+                                          f"{voice_commands.CONFIRM_SECONDS:.0f} s to stop the headset session."),
+            "confirm": lambda: QTimer.singleShot(0, self.stopHeadsetSession),
+            "commands": lambda: self._voiceOpenSub("Voice commands"),
             "voice off": lambda: QTimer.singleShot(0, lambda: self.voice is not None and self._toggleVoice("Voice")),
         }
         for scheme in fiber_colouring.SCHEMES:
             actions["colour " + scheme.lower()] = lambda scheme=scheme: self._voiceColour(scheme)
+        for kind in ("structures", "surfaces"):
+            for mode in STRUCTURE_MODES:
+                actions[f"{kind} {mode.lower()}"] = lambda kind=kind, mode=mode: self._voiceAnatomyMode(kind, mode)
+        for command in voice_commands.NAMED_COMMANDS:
+            actions[command] = lambda command=command: self._voiceShowNamed(command)
         return actions
+
+    def _voiceFiberStep(self, name, step):
+        before = self._fiberFeatures[name]
+        self._stepFiberFeature(name, step, False)
+        if self._fiberFeatures[name] == before:
+            print(f"[VR][voice] fiber {name.lower()} is already at {self._fiberFeatureLabel(name)}.")
+
+    def _voiceLoad(self, mode):
+        self._voiceOpenSub("Load")
+        if self.menu.subName == "Load":
+            self.menu.sub.setHighlight(("bundle", "subject").index(mode))
+            self._openBrowser(mode)
+
+    def _voiceAnatomyReady(self, kind):
+        if not self.anatomy.loaded():
+            print(f"[VR][voice] {kind}: load a subject first.")
+            return False
+        if kind == "surfaces" and not self._surfacesAvailable():
+            print(f"[VR][voice] surfaces: {self.anatomy.surfaceStatus}.")
+            return False
+        return True
+
+    def _voiceAnatomyMode(self, kind, mode):
+        if not self._voiceAnatomyReady(kind):
+            return
+        if kind == "structures":
+            self.anatomy.setStructureMode(mode)
+        else:
+            self.anatomy.setSurfaceMode(mode)
+        self._voiceAnatomyChanged(kind)
+
+    def _voiceShowNamed(self, command):
+        kind, show, names = voice_commands.namedTarget(command)
+        if not self._voiceAnatomyReady(kind):
+            return
+        a = self.anatomy
+        if kind == "structures":
+            keys = {label for label, name, _ in a.structures if name in names}
+        else:
+            keys = {key for key, _ in a.surfaces() if key in names}
+        if not keys:
+            print(f"[VR][voice] {command}: this subject has no {' or '.join(sorted(names))}.")
+            return
+        if kind == "structures":
+            a.showStructures(keys, show)
+        else:
+            a.showSurfaces(keys, show)
+        self._voiceAnatomyChanged(kind)
+
+    def _voiceAnatomyChanged(self, kind):
+        a = self.anatomy
+        if kind == "structures":
+            shown = a.shownLabels()
+            if self.menu.subName == "Structures":
+                labels = [label for label, _, _ in a.structures]
+                self._structureOrder = [l for l in labels if l in shown] + [l for l in labels if l not in shown]
+            print(f"[VR][voice] Structures: {a.structureMode}, {len(shown)} shown")
+        else:
+            print(f"[VR][voice] Surfaces: {a.surfaceMode}, {len(a.shownSurfaces())} shown")
+        self._showAnatomyChange()
 
     def _voiceToolStep(self, name, step):
         if self.activeTool is None:
@@ -3043,16 +3123,17 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         self._stepFeature(name, step, False)
 
-    def _voiceShowCommands(self):
+    def _voiceOpenSub(self, name):
         if not self.menu.isOpen:
             self._toggleMenu()
         if not self.menu.isOpen:
             return
-        if self.menu.subName == "Voice commands":
+        if self.menu.subName == name:
             return
+        self._closeBrowser()
         self.menu.closeSub()
-        self.menu.main.setHighlight(MENU_MAIN_ROWS.index("Voice commands"))
-        self._openSubmenu("Voice commands")
+        self.menu.main.setHighlight(MENU_MAIN_ROWS.index(name))
+        self._openSubmenu(name)
 
     def _voiceUpdateFiber(self):
         if self.efr is not None:

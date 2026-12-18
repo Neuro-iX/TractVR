@@ -147,6 +147,9 @@ Hold right A and speak. A red dot shows low in your view while TractVR listens. 
 | slice up, slice down | Move the slice 5 mm |
 | face slice | Turn the slice to face you, like a left stick click |
 | other side | Turn the bundle half a turn about the vertical, like a second left stick click on a facing slice |
+| rotation | Spin the bundle on its own about the vertical through its centre, counterclockwise seen from above, like the left stick held right. It starts at 15°/s and keeps the last speed you set until Slicer closes. The left stick still turns the bundle during the spin. Face slice and other side stop it. |
+| quicker rotation, slower rotation | Multiply or divide the spin speed by 1.5, between 5°/s and 90°/s, and start the spin if it is still. The label shows the new speed, such as "quicker rotation 22 deg/s". |
+| stop rotation | Stop the spin. Stopping the headset session, switching voice off and loading a bundle stop it too. |
 | structures all, structures none, structures some | Set the Structures row to All, None or Some. Some shows the last chosen set. |
 | surfaces all, surfaces none, surfaces some | Set the Surfaces row the same way |
 | show, hide, then a name | Show or hide that structure or surface on both sides, such as "show hippocampus". Put left or right before the name for one side, such as "hide left amygdala". The names are hippocampus, amygdala, thalamus, caudate, putamen, pallidum, accumbens, cerebellum, ventricle, brainstem, pial and white. White is the orig surface. Brainstem takes no side. |

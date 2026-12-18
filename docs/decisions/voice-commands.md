@@ -85,3 +85,20 @@ The user picked six ideas from a brainstorm: structures by name, surfaces by nam
 ## Shorter distance words, 2026-12-17
 
 The user asked for "further" in place of "tool further". "closer" replaced "tool closer" so the pair stays alike. Neither word clashes with another command, and the small model knows both.
+
+## Rotation, 2026-12-18
+
+"rotation" keeps the bundle spinning on its own about the vertical through its centre, until "stop rotation". This rejects a fixed step per command and a spin about a chosen axis, because the stop and speed commands only make sense for a continuous spin (grill of 2026-12-18, Q1).
+
+- The words are rotation, quicker rotation, slower rotation and stop rotation, with no short forms (Q2). "faster" alone sounds too close to "further", and a bare "slower" could fire from passing speech. The small model knows all of them.
+- The spin starts at 15°/s. Quicker multiplies the speed by 1.5 and slower divides it by 1.5, between 5°/s and 90°/s (Q5). A fixed 5°/s step would barely show at 60°/s.
+- The spin turns counterclockwise seen from above, like the left stick pushed right. No command reverses it (Q6).
+- Quicker and slower start the spin when the bundle is still (Q7). A silent speed change would look like a failed command.
+- The left stick adds to the spin. Face slice and other side stop it, or the facing would turn away at once. Centre and an open menu leave it running (Q8).
+- During a spin the cut keeps refreshing every 100 ms, so the tool number stays live. The PC slice views stay paused as they are while the stick turns (Q9). This rejects freezing the tool number for the whole spin.
+- The label beside the red dot shows the command and the new speed, such as "quicker rotation 22°/s" (Q10).
+- The spin stops when the headset session stops, when voice goes off and when a new bundle loads. The speed lasts until Slicer closes (Q11). Voice off stops it because "stop rotation" could no longer be heard.
+- The voice recap gains a Rotation row. No menu row or log column is added (Q12).
+- The slide deck gains a Voice commands slide. Its code map, helper list, A button and per-frame tick slides are updated for voice. Other slides stay as they are (Q3).
+
+Built on 2026-12-18. The headset label writes "deg/s", because its vector font has no degree sign. A headless Slicer run turned a real bundle 22.2° in 1 s at 22.5°/s, with its centre fixed and 7 cut refreshes. Windows' David and Zira voices spoke the four commands, a chain of three and "stop rotation stop session", and Vosk recognized all twelve. The headset check is pending.

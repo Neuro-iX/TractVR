@@ -19,6 +19,7 @@ COMMAND_GROUPS = (
     ("MRI", ("axial", "coronal", "sagittal", "slice off")),
     ("Slice", ("slice up", "slice down")),
     ("Facing", ("face slice", "other side")),
+    ("Rotation", ("rotation", "quicker rotation", "slower rotation", "stop rotation")),
     ("Structures", ("structures all", "structures none", "structures some")),
     ("Surfaces", ("surfaces all", "surfaces none", "surfaces some")),
     ("View", ("centre", "menu")),
@@ -69,6 +70,10 @@ VOSK_SPELLING = {
 SHORT_FORMS = {command.split()[1]: command for command in COMMANDS if command.startswith("colour ")}
 NO_REPEAT = ("again", "update fiber", "save bundle", "stop session", "confirm")
 CONFIRM_SECONDS = 5.0
+ROTATION_START_DEG_PER_S = 15.0
+ROTATION_STEP = 1.5
+ROTATION_MIN_DEG_PER_S = 5.0
+ROTATION_MAX_DEG_PER_S = 90.0
 RECAP_ROW_CHARS = 42
 RECAP_NAMES_PER_ROW = 3
 UNKNOWN = "[unk]"
@@ -149,6 +154,14 @@ class Sequencer:
         return command, None
 
 
+def rotationSpeed(command, speed):
+    if command == "quicker rotation":
+        return min(speed * ROTATION_STEP, ROTATION_MAX_DEG_PER_S)
+    if command == "slower rotation":
+        return max(speed / ROTATION_STEP, ROTATION_MIN_DEG_PER_S)
+    return speed
+
+
 def pickMicrophone(devices, defaultIndex):
     for index, device in enumerate(devices):
         name = device["name"].lower()
@@ -162,8 +175,8 @@ def pickMicrophone(devices, defaultIndex):
 def _recapCommands(commands):
     shown = [command.removeprefix("colour ") for command in commands]
     first = shown[0].split()[0]
-    return [shown[0]] + [command.removeprefix(first + " ") if len(command.split()) > 1 else command
-                         for command in shown[1:]]
+    return [shown[0]] + [command.removeprefix(first + " ").removesuffix(" " + first)
+                         if len(command.split()) > 1 else command for command in shown[1:]]
 
 
 def recapRows():

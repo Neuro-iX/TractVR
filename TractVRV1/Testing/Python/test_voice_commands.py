@@ -46,6 +46,13 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(voice_commands.parse("clusters"), (["colour clusters"], 0))
         self.assertEqual(voice_commands.parse("color length radial"), (["colour length", "colour radial"], 0))
 
+    def test_rotation_commands_parse_in_a_chain(self):
+        self.assertEqual(voice_commands.parse("rotation quicker rotation slower rotation stop rotation"),
+                         (["rotation", "quicker rotation", "slower rotation", "stop rotation"], 0))
+
+    def test_stop_rotation_and_stop_session_stay_apart(self):
+        self.assertEqual(voice_commands.parse("stop rotation stop session"), (["stop rotation", "stop session"], 0))
+
     def test_grammar_lists_each_phrase_once_and_unknown(self):
         grammar = voice_commands.grammar()
         self.assertEqual(len(grammar), len(set(grammar)))
@@ -120,6 +127,22 @@ class SequencerTest(unittest.TestCase):
         self.assertEqual(self.sequencer.resolve("again", 11.0), (None, "nothing to repeat"))
 
 
+class RotationSpeedTest(unittest.TestCase):
+    def test_quicker_and_slower_step_by_one_and_a_half(self):
+        start = voice_commands.ROTATION_START_DEG_PER_S
+        self.assertEqual(start, 15.0)
+        self.assertAlmostEqual(voice_commands.rotationSpeed("quicker rotation", start), 22.5)
+        self.assertAlmostEqual(voice_commands.rotationSpeed("slower rotation", start), 10.0)
+
+    def test_speed_stays_between_the_limits(self):
+        self.assertEqual(voice_commands.rotationSpeed("quicker rotation", 80.0), 90.0)
+        self.assertEqual(voice_commands.rotationSpeed("slower rotation", 6.0), 5.0)
+
+    def test_start_and_stop_keep_the_speed(self):
+        self.assertEqual(voice_commands.rotationSpeed("rotation", 33.75), 33.75)
+        self.assertEqual(voice_commands.rotationSpeed("stop rotation", 33.75), 33.75)
+
+
 class RecapTest(unittest.TestCase):
     def test_recap_names_every_word_of_every_command(self):
         words = " ".join(voice_commands.recapRows()).lower().replace(",", " ").replace(":", " ").split()
@@ -133,6 +156,9 @@ class RecapTest(unittest.TestCase):
 
     def test_repeated_first_word_is_said_once(self):
         self.assertIn("Load: load bundle, subject", voice_commands.recapRows())
+
+    def test_repeated_last_word_is_said_once(self):
+        self.assertIn("Rotation: rotation, quicker, slower, stop", voice_commands.recapRows())
 
     def test_colour_rows_show_the_short_names(self):
         self.assertIn("Colour: distinct, clusters", voice_commands.recapRows())

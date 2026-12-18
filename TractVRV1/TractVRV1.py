@@ -1007,6 +1007,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._fiberPivotWorld = None
         self._lastRotationTickTime = None
         self._rotationTimer = None  # 5.12.0 fallback: QTimer continuous tick
+        self._spinning = False
+        self._spinSpeed = voice_commands.ROTATION_START_DEG_PER_S
+        self._spinTickAt = None
         self._propGrabSuppressTag = None
         self._leftControllerNode = None
         self._leftButtonDown = {}
@@ -2638,6 +2641,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._savedPolyData = None
         self._saveName = self._nextSaveName()
         self._fiberPivotWorld = None
+        self._stopSpin("new bundle loaded")
         print(f"[VR][load] {polyData.GetNumberOfLines()} fibers loaded from {path} in "
               f"{(time.perf_counter() - started) * 1000.0:.0f} ms. Undo history cleared.")
         if self._vrRenderer is not None and self._headTransformNode is not None:
@@ -2924,6 +2928,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def setVoiceEnabled(self, enabled):
         if not enabled:
             self._setVoiceRecording(False)
+            self._stopSpin("voice off")
             if self.voice is not None:
                 self.voice.stop()
                 self.voice = None
@@ -3028,6 +3033,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "face slice": self._faceSliceToViewer,
             "other side": lambda: self._faceSliceToViewer(otherSide=True),
             "centre": self._recenterFiberBundleInView,
+            "rotation": lambda: self._voiceRotation("rotation"),
+            "quicker rotation": lambda: self._voiceRotation("quicker rotation"),
+            "slower rotation": lambda: self._voiceRotation("slower rotation"),
+            "stop rotation": lambda: self._stopSpin("voice"),
             "menu": self._toggleMenu,
             "passthrough on": lambda: self._passthroughMode() or self._togglePassthrough("Voice"),
             "passthrough off": lambda: self._passthroughMode() and self._togglePassthrough("Voice"),
@@ -3053,6 +3062,41 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         for command in voice_commands.NAMED_COMMANDS:
             actions[command] = lambda command=command: self._voiceShowNamed(command)
         return actions
+
+    def _voiceRotation(self, command):
+        self._spinSpeed = voice_commands.rotationSpeed(command, self._spinSpeed)
+        if self._getFiberPivotWorld() is None:
+            print(f"[VR][voice] {command}: load a fiber bundle first.")
+            return
+        if not self._spinning:
+            self._spinTickAt = None
+        self._spinning = True
+        self._voiceHud.showText(f"{command} {self._spinSpeed:.0f} deg/s")
+        print(f"[VR][voice] {command}: the bundle spins at {self._spinSpeed:.1f} deg/s.")
+
+    def _stopSpin(self, reason):
+        if not self._spinning:
+            return
+        self._spinning = False
+        self._spinTickAt = None
+        print(f"[VR] Bundle rotation stopped: {reason}.")
+
+    def _spinTick(self):
+        now = time.monotonic()
+        last, self._spinTickAt = self._spinTickAt, now
+        if not self._spinning or last is None:
+            return
+        renderWindow = self._frameRenderWindow
+        pivot = self._getFiberPivotWorld()
+        if renderWindow is None or pivot is None:
+            return
+        up = _normalize(renderWindow.GetPhysicalViewUp())
+        turn = vtk.vtkTransform()
+        turn.PostMultiply()
+        turn.Translate(-pivot[0], -pivot[1], -pivot[2])
+        turn.RotateWXYZ(self._spinSpeed * min(now - last, 0.1), up[0], up[1], up[2])
+        turn.Translate(pivot[0], pivot[1], pivot[2])
+        self._rotateBundle(turn.GetMatrix())
 
     def _voiceFiberStep(self, name, step):
         before = self._fiberFeatures[name]
@@ -3237,6 +3281,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if rotation is None:
             print("[VR] Left stick click: the slice direction is undefined.")
             return
+        self._stopSpin("facing the slice")
         with self.profiler.timed("Left stick click: face slice"):
             turn = vtk.vtkMatrix4x4()
             for r in range(3):
@@ -3380,7 +3425,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     # and the decorator silently suppresses the callback when the type doesn't match VTK_OBJECT.
     def _onLeftControllerMoveEvent(self, caller=None, event=None):
         self._lastLeftPoseAt = time.monotonic()
-        self.profiler.frame(f"{self._sceneLabel()}, {'stick turning bundle' if self._isRotating() else 'stick at rest'}")
+        motion = "stick turning bundle" if self._isRotating() else "bundle spinning" if self._spinning else "stick at rest"
+        self.profiler.frame(f"{self._sceneLabel()}, {motion}")
         if self._lastLeftPoseAt >= self._fileModelScanAt:
             self._fileModelScanAt = self._lastLeftPoseAt + FILE_MODEL_SCAN_S
             with self.profiler.timed("File model scan"):
@@ -3394,7 +3440,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         else:
             with self.profiler.timed("Left stick: turn bundle"):
                 self._applyTurntableRotation(self._leftStickX, self._leftStickY)
-        rotating = self._isRotating()
+        with self.profiler.timed("Voice rotation: spin bundle"):
+            self._spinTick()
+        rotating = self._isRotating() or self._spinning
         if self.anatomy.loaded() and rotating != self.anatomy.slicerViewsPaused:
             with self.profiler.timed("PC slice views: pause while turning" if rotating else "PC slice views: catch up after turning"):
                 self.anatomy.pauseSlicerViews(rotating)
@@ -3877,7 +3925,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             vtk.vtkMatrix4x4.Multiply4x4(fromWorld, rotated, rotated)
         node.SetMatrixTransformToParent(rotated)
         self._syncFadeMatrix()
-        self._cutTimer.start()
+        if not self._cutTimer.isActive():
+            self._cutTimer.start()
 
     def _updateFiberDisplay(self):
         for node in (self.fbn, self._fadeNode):
@@ -4002,6 +4051,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._modifierHeld = False
         self._fiberPivotWorld = None
         self._lastRotationTickTime = None
+        self._stopSpin("headset session stopped")
         self._updateFiberObserverTag = None
         self._menuSuppressObserverTag = None
         self._bButtonDown = False

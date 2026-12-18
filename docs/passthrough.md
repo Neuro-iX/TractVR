@@ -36,7 +36,7 @@ A reset clears the Link settings below, so do section 2 again after one.
 ## 2. Meta Quest Link app on the PC
 1. Sign in with the same Meta account.
 2. Under **Devices**, add the Quest 3 with **Link (cable)**. Use a USB 3 port.
-3. **Settings > General**: turn on **Unknown sources**. SteamVR needs it. Turn on **Allow apps to access passthrough** if it is listed.
+3. **Settings > General**: turn on **Unknown sources**. Slicer is not a Meta store app, so it needs it. Turn on **Allow apps to access passthrough** if it is listed.
 4. **Settings > Beta** or **Settings > Developer**: turn on **Developer Runtime Features**, then **Passthrough over Meta Quest Link**. These tabs appear only for a developer account, after the PC restart in section 1.
 5. **Settings > General**: set Meta Quest Link as the active OpenXR runtime.
 
@@ -48,8 +48,6 @@ The cable alone does not start Link.
 1. Put the headset on and open **Quick Settings**.
 2. Choose **Quest Link**, then **Launch**. If the option is missing, turn it on under **Settings > System > Quest Link**.
 3. The headset shows the Link space instead of the Quest home.
-
-For a normal session, start SteamVR only after this step. Otherwise SteamVR finds no headset.
 
 ## 4. Start Slicer
 Start 3D Slicer 5.12.3 from the Start menu entry **3D Slicer 5.12.3**, which runs `Slicer.exe`.
@@ -91,7 +89,8 @@ Slicer writes one log per session in `%LOCALAPPDATA%\Temp\Slicer\`, named `Slice
 | Black background with the passthrough box ticked | `Passthrough requested but no passthrough mechanism is available` and `XR_FB_passthrough ... is not in the runtime's extension list` | Meta's runtime does not offer passthrough. Finish sections 1 and 2, then restart the PC. |
 | Black background, console says another backend | `Passthrough enabled (headset running on OpenVR)` | Set **XR backend** to **OpenXR** in the **Virtual Reality** module and click **Start VR** again. |
 | Camera view only when stepping back | No Slicer message | That is the Quest boundary view, not passthrough. See the first row. |
-| SteamVR does nothing in the headset | SteamVR log `Steam\logs\vrserver.txt` says `Driver oculus has no suitable devices` | Link is not active. Turn on **Unknown sources** and launch Quest Link from the headset (section 3). |
+| VR does not start, or SteamVR asks to continue a game | The log's `Runtime Name:` line names SteamVR | SteamVR took over the OpenXR runtime. Set Meta Horizon Link as the active OpenXR runtime in the Link app (section 2), then restart Slicer. |
+| Nothing shows in the headset | | Link is not active. Turn on **Unknown sources** and launch Quest Link from the headset (section 3). |
 | Slicer starts on OpenXR without the box ticked | `Initializing "OpenXR" XR backend` at startup | Set **XR backend** back to **OpenVR** in the **Virtual Reality** module. |
 | Red cube moves but B removes no fibers | Error in `onCubeCreate` | The cube was created before the fiber bundle loaded. Restart Slicer and load the fiber bundle first. The current version refuses to create the cube without a fiber bundle. |
 | Slicer fails with "CTKCore.dll not found" | | The taskbar icon starts `SlicerApp-real.exe`. See section 4. |

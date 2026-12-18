@@ -110,5 +110,28 @@ class PointTest(unittest.TestCase):
         self.assertIsNone(board.point([0.0, 0.0, 0.3], [0.0, 0.0, 1.0], 1.0))
 
 
+class TypedKeyTest(unittest.TestCase):
+    def setUp(self):
+        import vtk
+        self.board = kb.VRKeyboard()
+        self.board.open(vtk.vtkRenderer(), "ab")
+
+    def tearDown(self):
+        self.board.close()
+
+    def test_typed_keys_edit_the_name_and_flash_their_key(self):
+        self.assertIsNone(self.board.press("Q"))
+        self.assertEqual(self.board.flashed, "q")
+        self.board.press("_")
+        self.board.press(kb.BACK)
+        self.assertEqual(self.board.text(), "abQ")
+        self.assertEqual(self.board.press(kb.DONE), kb.DONE)
+
+    def test_typed_key_ignores_the_ray_hover(self):
+        self.board.hovered = "z"
+        self.board.press("y")
+        self.assertEqual(self.board.text(), "aby")
+
+
 if __name__ == "__main__":
     unittest.main()

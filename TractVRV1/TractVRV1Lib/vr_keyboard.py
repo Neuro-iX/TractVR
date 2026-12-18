@@ -172,15 +172,17 @@ class VRKeyboard:
         self.ray.SetVisibility(True)
         return hit
 
-    def press(self):
-        if self.editor is None or self.hovered is None:
+    def press(self, key=None):
+        key = key or self.hovered
+        if self.editor is None or key is None:
             return None
-        result = self.editor.press(self.hovered)
+        result = self.editor.press(key)
         self._showText()
         self._endFlash()
-        self.flashed = self.hovered
+        self.flashed = key if key in self.keyBoxes else key.lower() if key.lower() in self.keyBoxes else None
         self._flashUntil = time.monotonic() + FLASH_S
-        self.keyBoxes[self.flashed].GetProperty().SetColor(*FLASH_COLOR)
+        if self.flashed is not None:
+            self.keyBoxes[self.flashed].GetProperty().SetColor(*FLASH_COLOR)
         self.hoverBar.SetVisibility(False)
         return result
 

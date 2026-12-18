@@ -85,7 +85,8 @@ class InputHook:
             self._process = None
             return False
         self._typing = False
-        threading.Thread(target=self._read, args=(self._process,), daemon=True).start()
+        self.events = queue.Queue()
+        threading.Thread(target=self._read, args=(self._process, self.events), daemon=True).start()
         return True
 
     def stop(self):
@@ -103,9 +104,10 @@ class InputHook:
         except OSError:
             pass
 
-    def _read(self, process):
+    @staticmethod
+    def _read(process, events):
         for line in process.stdout:
-            self.events.put(line.rstrip("\n"))
+            events.put(line.rstrip("\n"))
 
 
 def _run():

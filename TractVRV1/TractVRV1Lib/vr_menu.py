@@ -2,7 +2,7 @@ import math
 
 import vtk
 
-MENU_MAIN_ROWS = ("MRI", "Structures", "Surfaces", "Tool features", "Fiber features", "Passthrough", "Load", "Save fiber bundle", "Voice commands", "Stopping")
+MENU_MAIN_ROWS = ("MRI", "Structures", "Surfaces", "Tool features", "Fiber features", "Passthrough", "Mouse and keyboard", "Load", "Save fiber bundle", "Voice commands", "Stopping")
 MENU_RIGHT_TEXT_M = 0.024
 MENU_WIDTH_M = 0.19
 MENU_SUB_WIDTHS_M = {"MRI": 0.17, "Structures": 0.24, "Surfaces": 0.17, "Save fiber bundle": 0.27, "Load": 0.27, "Tool features": 0.19, "Fiber features": 0.18, "Voice commands": 0.34}
@@ -418,11 +418,11 @@ class VRMenu:
         self.main.leftTab.setVisible(not self.subOpen)
         right = self.mainRightTabs.get(MENU_MAIN_ROWS[self.main.highlight], MENU_TAB_OFF)
         isText = isinstance(right, str)
-        self.main.rightTab.setVisible(not self.subOpen and not isText)
+        self.main.rightTab.setVisible(not self.subOpen and not isText and right is not None)
         self.main.rightText.SetVisibility(not self.subOpen and isText)
         if isText:
             self.main.rightText.SetInput(right)
-        else:
+        elif right is not None:
             self.main.rightTab.setColor(right)
         sub = self.sub
         if sub is None:

@@ -15,6 +15,19 @@ def _openSaveDetail(menu, **kwargs):
     menu.openDetail("Save in: Documents", ["a", "b", "c"], **kwargs)
 
 
+class MainTabTest(unittest.TestCase):
+    def test_row_without_a_tab_hides_it(self):
+        menu = vr_menu.VRMenu()
+        menu.open(vr_menu.vtk.vtkRenderer())
+        menu.main.setLabels("Menu", list(vr_menu.MENU_MAIN_ROWS))
+        menu.setRightTabs({"Mouse and keyboard": None}, [])
+        menu.main.setHighlight(vr_menu.MENU_MAIN_ROWS.index("Mouse and keyboard"))
+        menu.move(0, False)
+        self.assertFalse(menu.main.rightTab.visible())
+        menu.move(1, False)
+        self.assertTrue(menu.main.rightTab.visible())
+
+
 class ExplorerMarksTest(unittest.TestCase):
     def test_explorer_detail_shows_contour_icons_and_word(self):
         menu = vr_menu.VRMenu()

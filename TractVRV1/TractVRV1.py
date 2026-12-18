@@ -33,6 +33,7 @@ from TractVRV1Lib import fiber_colouring
 from TractVRV1Lib import file_browser
 from TractVRV1Lib import voice
 from TractVRV1Lib import voice_commands
+from TractVRV1Lib import input_hook
 from TractVRV1Lib.vr_keyboard import CANCEL as KEYBOARD_CANCEL, DONE as KEYBOARD_DONE, VRKeyboard
 from TractVRV1Lib.vr_menu import (MENU_MAIN_ROWS, MENU_TAB_CHANGES, MENU_TAB_CLOSES, MENU_TAB_FEW,
                                   MENU_TAB_OFF, MENU_TAB_OPENS, MENU_TEXT, MENU_TEXT_OFF, VRMenu)
@@ -118,6 +119,7 @@ OUTSIDE_SHELL_COLOR = (0.04, 0.04, 0.05)
 SLICE_STEP_MM = 1.0
 VOICE_SLICE_STEP_MM = 5.0
 VOICE_LOG_COLUMNS = ("Voice commands", "Voice unknown")
+MOUSE_KEYBOARD_LOG_COLUMN = "Mouse and keyboard"
 SAVE_EXTENSION = ".vtk"
 SLICE_REPEAT_DELAY_S = 0.35
 SLICE_REPEAT_EVERY_S = 0.06
@@ -1070,6 +1072,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.voiceCommandCount = 0
         self.voiceUnknownCount = 0
         self._voiceSequence = voice_commands.Sequencer()
+        self.inputHook = input_hook.InputHook()
+        self._mouseKeyboardOn = False
+        self.mouseKeyboardCount = 0
         self._sliceHeld = 0
         self._menuStickLatched = False
         self._menuRepeat = None
@@ -1342,6 +1347,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self.interactionCount = 0
                 self.voiceCommandCount = 0
                 self.voiceUnknownCount = 0
+                self.mouseKeyboardCount = 0
                 self._pressedState.clear()
                 self.hmdDistance_mm = 0.0
                 self.hmdRotation_deg = 0.0
@@ -2050,15 +2056,20 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Tool features": "   Tool features",
             "Fiber features": "   Fiber features",
             "Passthrough": f"   Passthrough: {'on' if passthrough else 'off'}",
+            "Mouse and keyboard": f"   Mouse and keyboard: {'on' if self._mouseKeyboardOn else 'off'}"
+                                  + ("" if passthrough else ", passthrough only"),
             "Load": "   Load",
             "Save fiber bundle": "   Save fiber bundle",
             "Voice commands": f"   Voice commands: {'on' if self.voice is not None else 'off'}",
             "Stopping": "   Stopping: off",
         }
-        self.menu.main.setLabels("Menu", [mainLabels[row] for row in MENU_MAIN_ROWS])
+        self.menu.main.setLabels("Menu", [mainLabels[row] for row in MENU_MAIN_ROWS],
+                                 [MENU_TEXT if passthrough or row != "Mouse and keyboard" else MENU_TEXT_OFF
+                                  for row in MENU_MAIN_ROWS])
         mainTabs = {
             "MRI": MENU_TAB_OPENS,
             "Passthrough": MENU_TAB_CHANGES if passthrough else MENU_TAB_OFF,
+            "Mouse and keyboard": (MENU_TAB_CHANGES if self._mouseKeyboardOn else MENU_TAB_OFF) if passthrough else None,
             "Structures": MENU_TAB_OPENS,
             "Surfaces": MENU_TAB_OPENS if self._surfacesAvailable() else None,
             "Load": MENU_TAB_OPENS,
@@ -2267,6 +2278,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         row = MENU_MAIN_ROWS[self.menu.main.highlight]
         if row == "Passthrough":
             QTimer.singleShot(0, lambda: self._togglePassthrough("Menu"))
+        elif row == "Mouse and keyboard":
+            self._toggleMouseKeyboard()
         elif row == "Stopping":
             QTimer.singleShot(0, self.stopHeadsetSession)
         else:
@@ -2663,8 +2676,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.menu.isOpen:
             self._updateMenuLabels()
 
-    def _keyboardPress(self):
-        result = self.keyboard.press()
+    def _keyboardPress(self, key=None):
+        result = self.keyboard.press(key)
         if result == KEYBOARD_DONE:
             self.setSaveName(self.keyboard.text())
             self._closeKeyboard(f"name set: {self._saveName}")
@@ -2741,6 +2754,56 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._saveName = self._nextSaveName()
         self._updateMenuLabels()
         return path if ok else None
+
+    def _toggleMouseKeyboard(self):
+        if not self._passthroughMode():
+            print("[VR][mouse] Mouse and keyboard work in passthrough only. Switch Passthrough on first.")
+            return
+        self._mouseKeyboardOn = not self._mouseKeyboardOn
+        print(f"[VR][mouse] mouse and keyboard {'on' if self._mouseKeyboardOn else 'off'}")
+        self._mouseKeyboardTick()
+        self._updateMenuLabels()
+
+    def _mouseKeyboardTick(self):
+        hook = self.inputHook
+        wanted = self._mouseKeyboardOn and self._passthroughMode()
+        if wanted and not hook.running:
+            if hook.start():
+                print("[VR][mouse] hook on: wheel moves, left click opens or picks, right click goes back")
+        elif not wanted and hook.running:
+            hook.stop()
+            print("[VR][mouse] hook off, the PC mouse and keyboard are free")
+        if not hook.running:
+            return
+        hook.setTyping(self.keyboard.isOpen)
+        while True:
+            try:
+                event = hook.events.get_nowait()
+            except queue.Empty:
+                break
+            self._runMouseKeyboardEvent(event)
+
+    def _runMouseKeyboardEvent(self, event):
+        if event.startswith(input_hook.KEY_PREFIX):
+            if self.keyboard.isOpen:
+                self.mouseKeyboardCount += 1
+                self._keyboardPress(event[len(input_hook.KEY_PREFIX):])
+            return
+        if event not in (input_hook.LEFT_CLICK, input_hook.RIGHT_CLICK, input_hook.WHEEL_UP, input_hook.WHEEL_DOWN):
+            if event != "ready":
+                print(f"[VR][mouse] {event}")
+            return
+        self.mouseKeyboardCount += 1
+        if not self.menu.isOpen:
+            if event in (input_hook.LEFT_CLICK, input_hook.RIGHT_CLICK):
+                self._toggleMenu()
+            return
+        if event == input_hook.LEFT_CLICK:
+            self._menuStickRight()
+        elif event == input_hook.RIGHT_CLICK:
+            self._menuStickLeft()
+        else:
+            self._menuStickUpDown(-1 if event == input_hook.WHEEL_UP else 1, wrap=False)
 
     def _menuTick(self):
         x, y = self._leftStickX, self._leftStickY
@@ -3431,6 +3494,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._fileModelScanAt = self._lastLeftPoseAt + FILE_MODEL_SCAN_S
             with self.profiler.timed("File model scan"):
                 self._logFileModels()
+        if self._mouseKeyboardOn or self.inputHook.running:
+            with self.profiler.timed("Mouse and keyboard: hook events"):
+                self._mouseKeyboardTick()
         if self.menu.isOpen:
             with self.profiler.timed("Menu open: stick and placement"):
                 self._menuTick()
@@ -4036,6 +4102,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
        # >>> NEW: nettoyage des observeurs VR
     def _teardownVRSensors(self):
+        if self.inputHook.running:
+            self.inputHook.stop()
+            print("[VR][mouse] hook off, the headset session stopped")
         self._setVoiceRecording(False)
         self._voiceHud.detach()
         self.keyboard.close()
@@ -4119,7 +4188,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self.hmdDistance_mm,
                 self.hmdRotation_deg,
                 self.voiceCommandCount,
-                self.voiceUnknownCount)
+                self.voiceUnknownCount,
+                self.mouseKeyboardCount)
         else:
             print("Le chronomètre n'était pas actif.")
 
@@ -4145,10 +4215,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     #         print(f"[DEBUG] Chemin de fichier : {logFile}")
 
     def saveResultsToFile(self, duration, updateClicks, undoClicks, moveCount, numFibers,
-                          vrPress, vrRelease, vrInteractions, hmdDistMM, hmdRotDeg, voiceCommands=0, voiceUnknown=0):
+                          vrPress, vrRelease, vrInteractions, hmdDistMM, hmdRotDeg, voiceCommands=0, voiceUnknown=0,
+                          mouseKeyboard=0):
         logFile = self.getLogFilePath()
         self._addUndoColumn(logFile)
-        self._addVoiceColumns(logFile)
+        self._addLogColumns(logFile, VOICE_LOG_COLUMNS + (MOUSE_KEYBOARD_LOG_COLUMN,))
         fileExists = os.path.isfile(logFile)
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -4167,7 +4238,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     "VR Interactions",
                     "HMD distance (mm)",
                     "HMD rotation (deg)",
-                    *VOICE_LOG_COLUMNS
+                    *VOICE_LOG_COLUMNS,
+                    MOUSE_KEYBOARD_LOG_COLUMN
                 ])
             writer.writerow([
                 timestamp,
@@ -4182,22 +4254,24 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 f"{hmdDistMM:.1f}",
                 f"{hmdRotDeg:.1f}",
                 voiceCommands,
-                voiceUnknown
+                voiceUnknown,
+                mouseKeyboard
             ])
             print(f"[DEBUG] Chemin de fichier : {logFile}")
 
     @staticmethod
-    def _addVoiceColumns(logFile):
+    def _addLogColumns(logFile, columns):
         if not os.path.isfile(logFile):
             return
         with open(logFile, newline="") as f:
             rows = list(csv.reader(f))
-        if not rows or VOICE_LOG_COLUMNS[0] in rows[0]:
+        missing = [column for column in columns if rows and column not in rows[0]]
+        if not missing:
             return
+        rows[0].extend(missing)
         width = len(rows[0])
-        rows[0].extend(VOICE_LOG_COLUMNS)
         for row in rows[1:]:
-            row.extend([""] * (width - len(row) + len(VOICE_LOG_COLUMNS)))
+            row.extend([""] * (width - len(row)))
         with open(logFile, mode="w", newline="") as f:
             csv.writer(f).writerows(rows)
 

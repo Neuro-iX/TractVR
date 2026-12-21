@@ -1340,6 +1340,15 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             vr = slicer.modules.virtualreality
             self._applyPassthrough(vr)
             vr.logic().SetVirtualRealityConnected(True)
+            startError = self._vrStartError(vr)
+            if startError:
+                vr.logic().SetVirtualRealityConnected(False)
+                message = (f"VR could not start ({startError}). Put the headset on, launch Quest Link, "
+                           "then click Restart Slicer and Start VR again.")
+                print(f"[VR] {message}")
+                if resetSession:
+                    slicer.util.errorDisplay(message)
+                return
             vr.logic().SetVirtualRealityActive(True)
             vr.widgetRepresentation().setControllerTransformsUpdate(True)
             vr.widgetRepresentation().setHMDTransformUpdate(True)
@@ -2907,6 +2916,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         up = _normalize(renderWindow.GetPhysicalViewUp())
         centre = [headPos[r] + (down[r] * MENU_AHEAD_M + up[r] * MENU_LIFT_M) * worldPerMeter for r in range(3)]
         self.menu.place(centre, headPos, up, worldPerMeter)
+
+    def _vrStartError(self, vr):
+        viewNode = vr.logic().GetVirtualRealityViewNode()
+        if viewNode is None or not hasattr(viewNode, "HasError") or not viewNode.HasError():
+            return None
+        return viewNode.GetError()
 
     def _runningXRBackend(self, vr, viewNode):
         viewWidget = vr.viewWidget()

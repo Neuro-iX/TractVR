@@ -136,7 +136,7 @@ While the menu is open, the left stick drives the menu only and the bundle does 
 ### Voice commands
 Tick **Voice commands (hold right A)** in the module panel to give spoken commands in the headset. The box ticks itself when the module opens, so voice commands start without a click. Untick it to turn them off until the next Slicer start. The first start installs Vosk and sounddevice into Slicer's Python and downloads a 40 MB English model into `%LOCALAPPDATA%/TractVR/vosk`, which takes about 20 s. Later starts take about 2 s. TractVR listens on the Quest headset microphone when Windows lists one, and otherwise on the Windows default microphone. The line under the box names the microphone, or says why voice commands could not start and unticks the box.
 
-Hold right A and speak. A red dot shows low in your view while TractVR listens. Each recognized command runs at once and shows its name next to the dot for 1.5 s. Speech that matches no command shows `?`. You can say several commands in one hold, such as "sphere bigger bigger". Voice commands work with the menu open, and the menu rows follow. They are off while the name keyboard shows, because A types there. A held, then left X, still undoes. Recognition runs offline, on the PC.
+Hold right A and speak. A red dot shows low in your view while TractVR listens. Each recognized command runs at once and shows its name next to the dot for 1.5 s. Speech that matches no command shows `?`. You can say several commands in one hold, such as "sphere bigger bigger". Voice commands work with the menu open, and the menu rows follow. They are off while the name keyboard shows, because A types there. In Keyboard+Mouse mode TractVR listens all the time while voice is on, and Space switches it on and off. A held, then left X, still undoes. Recognition runs offline, on the PC.
 
 | Say | Does |
 | --- | --- |
@@ -200,16 +200,16 @@ Passthrough shows the fiber bundle and the cube over the real room. It needs a M
 To use it, tick **Passthrough (mixed reality)** in the TractVR module and click **Start VR**, or push the left stick right on the Passthrough row of the VR menu. Some controls change in this mode.
 
 ### Keyboard+Mouse mode
-In passthrough you see your desk, so the PC keyboard and mouse can do everything the remotes do, with the headset on. TractVR then has two modes. Remotes mode is the default at every Slicer start. In Keyboard+Mouse mode the remotes do nothing, the left menu button included, and the drawn controllers and their rays are hidden.
+In passthrough you see your desk, so the PC keyboard and mouse can do everything the remotes do, with the headset on. TractVR then has two modes. Keyboard+Mouse mode is the default: each headset session in passthrough starts in it. In Keyboard+Mouse mode the remotes do nothing, the left menu button included, and the drawn controllers and their rays are hidden.
 
-Switch with the **Switch to: Keyboard+Mouse** row of the menu, or press Pause or F12. The row then reads **Switch to: Remotes**, and Pause or F12 switches back. In the virtual room the row is grey and does nothing. Turning passthrough off returns to Remotes mode, and passthrough coming back stays in Remotes mode. In Remotes mode TractVR takes only Pause and F12 from the PC and leaves every other key and the mouse to Windows.
+Switch with the **Switch to: Keyboard+Mouse** row of the menu, or press Pause or F12. The row then reads **Switch to: Remotes**, and Pause or F12 switches back. Switching to Keyboard+Mouse mode closes the menu. In the virtual room the row is grey and does nothing. Turning passthrough off returns to Remotes mode. Passthrough coming back returns to the mode you last picked, Keyboard+Mouse unless you switched to Remotes. In Remotes mode TractVR takes only Pause and F12 from the PC and leaves every other key and the mouse to Windows.
 
 The tool sits in the level plane of your view and turns with your head. Its distance from your eyes is the Distance value, the same distance it had from the remote, so switching modes keeps it. Moving the mouse forward and back moves the tool away and closer within the 10 to 200 mm Distance range, and the Distance row follows. Moving the mouse left and right moves it sideways, up to 20 cm from the centre line. It never moves up or down in your view. It starts on the centre line each time the mode starts. The PC cursor stays still while the mode is on and returns where it was afterwards.
 
 | Input | Menu closed | Menu open |
 |---|---|---|
 | M | Open the menu | Close the menu |
-| Space held | Record a voice command, as right A held | Same |
+| Space | Switch voice commands on or off. While on, TractVR listens all the time, so you speak without holding a key | Same |
 | W, S, A, D | Fly forward, back, left and right along your gaze | Same |
 | Left and right arrows | Turn the bundle | Move in the menu, as the left stick |
 | Up and down arrows | Tilt the bundle | Move in the menu, as the left stick |

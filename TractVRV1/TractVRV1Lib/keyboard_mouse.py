@@ -8,7 +8,7 @@ TURN_KEYS = {"right": (1.0, 0.0), "left": (-1.0, 0.0), "up": (0.0, 1.0), "down":
 ROLL_KEYS = {"q": -1.0, "e": 1.0}
 SLICE_KEYS = {"pageup": 1, "pagedown": -1}
 
-MENU, VOICE_ON, VOICE_OFF, SLICE_ON, SLICE_OFF = "menu", "voice on", "voice off", "slice on", "slice off"
+MENU, VOICE_TOGGLE, SLICE_ON, SLICE_OFF = "menu", "voice toggle", "slice on", "slice off"
 GROW, SHRINK, CYCLE_TOOL, UNDO, RECENTRE, FACE = "grow", "shrink", "cycle tool", "undo", "recentre", "face"
 PICK, BACK, CLOSE_MENU, UPDATE_FIBER, SELECTION, CENTRE_TOOL = "pick", "back", "close menu", "update fiber", "selection", "centre tool"
 MENU_UP, MENU_DOWN, SLICE_UP, SLICE_DOWN, SWITCH, TYPE = "menu up", "menu down", "slice up", "slice down", "switch", "type"
@@ -16,7 +16,7 @@ MENU_UP, MENU_DOWN, SLICE_UP, SLICE_DOWN, SWITCH, TYPE = "menu up", "menu down",
 KEY_ROWS = (
     ("Menu closed", True),
     ("M: open the menu", False),
-    ("Space held: voice command", False),
+    ("Space: voice commands on or off", False),
     ("W S: fly forward, back", False),
     ("A D: fly left, right", False),
     ("Left Right arrows: turn the bundle", False),
@@ -77,8 +77,6 @@ def eventAction(line, held, menuOpen):
         return (SLICE_UP if up else SLICE_DOWN), None
     if line.startswith(ih.UP_PREFIX):
         name = line[len(ih.UP_PREFIX):]
-        if name == "space":
-            return VOICE_OFF, None
         if name in SLICE_KEYS:
             return SLICE_OFF, SLICE_KEYS[name]
         return None, None
@@ -88,7 +86,7 @@ def eventAction(line, held, menuOpen):
     if name == "m":
         return MENU, None
     if name == "space":
-        return VOICE_ON, None
+        return VOICE_TOGGLE, None
     if name in SLICE_KEYS:
         return SLICE_ON, SLICE_KEYS[name]
     if name == "plus":

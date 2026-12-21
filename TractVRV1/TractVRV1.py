@@ -880,7 +880,7 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
             self.ui.voiceCheckBox.checked = False
             self.ui.voiceCheckBox.blockSignals(False)
         else:
-            self.ui.voiceStatus.text = f"Listening on {self.logic.voice.microphone} while right A is held."
+            self.ui.voiceStatus.text = f"Listening on {self.logic.voice.microphone}: always in Keyboard+Mouse mode, while right A is held in Remotes mode."
 
     def onLoadAnatomy(self):
         folder = qt.QFileDialog.getExistingDirectory(None, "FreeSurfer subject folder")
@@ -1112,6 +1112,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._voiceSequence = voice_commands.Sequencer()
         self.inputHook = input_hook.InputHook()
         self._kmMode = False
+        self._kmWanted = True
         self._kmHeld = set()
         self._kmLateralMm = 0.0
         self._kmTimer = None
@@ -2245,14 +2246,15 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             subTabs = [MENU_TAB_OPENS, MENU_TAB_OPENS]
         elif self.menu.subName == "Voice commands":
             on = self.voice is not None
-            hold = "Space" if self._kmMode else "right A"
+            kmMode = self._kmMode
             recap = voice_commands.recapRows()
             self.menu.sub.setLabels(
                 "Voice commands",
                 [f"   Voice: {'on' if on else 'off'}"] + [f"   {row}" for row in recap],
                 [MENU_TEXT] + [MENU_TEXT if on else MENU_TEXT_OFF] * len(recap),
                 bandItem=0, pinned=1,
-                footer=f"Hold {hold} and say a command." if on else f"Switch Voice on, then hold {hold}.")
+                footer=("Say a command. Space switches voice off." if kmMode else "Hold right A and say a command.") if on
+                else ("Space switches voice on." if kmMode else "Switch Voice on, then hold right A."))
             subTabs = [MENU_TAB_CHANGES if on else MENU_TAB_OFF] + [None] * len(recap)
         elif self.menu.subName == MENU_KEYS_ROW:
             self.menu.sub.setLabels(MENU_KEYS_ROW, [f"   {text}" for text, _ in km.KEY_ROWS],
@@ -2410,7 +2412,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if row == "Passthrough":
             QTimer.singleShot(0, lambda: self._togglePassthrough("Menu"))
         elif row == "Input mode":
-            self._setKeyboardMouseMode(not self._kmMode, "Menu")
+            self._kmWanted = not self._kmMode
+            self._setKeyboardMouseMode(self._kmWanted, "Menu")
         elif row == "Stopping":
             QTimer.singleShot(0, self.stopHeadsetSession)
         else:
@@ -2924,6 +2927,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.keyboard.isOpen:
             self.keyboard.showFieldOnly(on)
         print(f"[VR][keys] {'Keyboard+Mouse' if on else 'Remotes'} mode ({why})")
+        if on and self.menu.isOpen:
+            self._closeMenu()
         if self.menu.isOpen:
             if not on and self.menu.subName == MENU_KEYS_ROW:
                 self.menu.closeSub()
@@ -2968,6 +2973,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _inputTick(self):
         hook = self.inputHook
+        if (self._kmWanted and not self._kmMode and self.timeRunning and self._vrRenderer is not None
+                and self._passthroughMode()):
+            self._setKeyboardMouseMode(True, "default in passthrough")
         wanted = self._wantedHookMode()
         now = time.monotonic()
         if hook.mode != wanted and now >= self._hookRetryAt:
@@ -2987,6 +2995,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._runHookEvent(event)
         if self._kmMode:
             self._showControllers(False)
+            self._setVoiceRecording(not self.keyboard.isOpen)
             self._applyHeldKeys()
 
     def _applyHeldKeys(self):
@@ -3018,17 +3027,17 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _runKeyAction(self, action, value):
         if action == km.SWITCH:
-            self._setKeyboardMouseMode(not self._kmMode, "Pause or F12")
+            self._kmWanted = not self._kmMode
+            self._setKeyboardMouseMode(self._kmWanted, "Pause or F12")
         elif action == km.TYPE:
             if self.keyboard.isOpen:
                 self._keyboardPress(value)
         elif action in (km.MENU, km.CLOSE_MENU):
             if action == km.MENU or self.menu.isOpen:
                 self._toggleMenu()
-        elif action == km.VOICE_ON:
-            self._setVoiceRecording(not self.keyboard.isOpen)
-        elif action == km.VOICE_OFF:
-            self._setVoiceRecording(False)
+        elif action == km.VOICE_TOGGLE:
+            if not self.keyboard.isOpen:
+                self._toggleVoice("Space")
         elif action == km.SLICE_ON:
             self._holdSlice(value, True)
         elif action == km.SLICE_OFF:
@@ -4391,6 +4400,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
        # >>> NEW: nettoyage des observeurs VR
     def _teardownVRSensors(self):
         self._setKeyboardMouseMode(False, "the headset session stopped")
+        self._kmWanted = True
         if self.inputHook.running:
             self.inputHook.stop()
             print("[VR][keys] hook off, the headset session stopped")

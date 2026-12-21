@@ -33,8 +33,8 @@ class EventActionTest(unittest.TestCase):
 
     def test_keys_with_the_menu_closed(self):
         self.assertEqual(self.act("down m"), (km.MENU, None))
-        self.assertEqual(self.act("down space"), (km.VOICE_ON, None))
-        self.assertEqual(self.act("up space"), (km.VOICE_OFF, None))
+        self.assertEqual(self.act("down space"), (km.VOICE_TOGGLE, None))
+        self.assertEqual(self.act("up space"), (None, None))
         self.assertEqual(self.act("down pageup"), (km.SLICE_ON, 1))
         self.assertEqual(self.act("up pagedown"), (km.SLICE_OFF, -1))
         self.assertEqual(self.act("down plus"), (km.GROW, None))

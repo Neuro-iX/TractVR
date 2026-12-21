@@ -1245,9 +1245,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def controllerFit(self):
         settings = qt.QSettings()
+        fresh = str(settings.value(controller_models.FIT_DEFAULTS_KEY)) != str(controller_models.FIT_DEFAULTS_VERSION)
+        if fresh:
+            settings.setValue(controller_models.FIT_DEFAULTS_KEY, controller_models.FIT_DEFAULTS_VERSION)
         fit = []
         for key, default in controller_models.FIT_SETTINGS:
-            if settings.value(key) is None:
+            if fresh or settings.value(key) is None:
                 settings.setValue(key, default)
             fit.append(float(settings.value(key)))
         return tuple(fit)
@@ -1270,6 +1273,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def applyControllerFit(self, fit):
         settings = qt.QSettings()
+        settings.setValue(controller_models.FIT_DEFAULTS_KEY, controller_models.FIT_DEFAULTS_VERSION)
         for (key, _), value in zip(controller_models.FIT_SETTINGS, fit):
             settings.setValue(key, float(value))
         if not self.correctControllerModels() or self._frameRenderWindow is None:

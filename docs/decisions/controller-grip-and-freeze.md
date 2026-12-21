@@ -32,5 +32,6 @@ SlicerVirtualReality draws each controller model at the `handpose` action, which
 
 ## Open
 
-- The 15 mm down, 40 mm back and 110 percent size are estimates. The next headset check tunes them in the panel.
+- The third headset check put the models 1 to 2 cm ahead of the real ones along the ray, so the default back shift grew from 40 mm to 55 mm.
+- The 15 mm down, 55 mm back and 110 percent size are estimates. The next headset check tunes them in the panel.
 - A SlicerVirtualReality update replaces the models. TractVR rewrites them again at the next module start.

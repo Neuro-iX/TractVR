@@ -11,9 +11,11 @@ QUEST_FOLDER = "meta_quest_touch_plus"
 HANDS = ("left", "right")
 FIT_SETTINGS = (("TractVR/ControllerModelPitchDeg", 45.0),
                 ("TractVR/ControllerModelDownMm", 15.0),
-                ("TractVR/ControllerModelBackMm", 40.0),
+                ("TractVR/ControllerModelBackMm", 55.0),
                 ("TractVR/ControllerModelSizePct", 110.0))
 NO_FIT = (0.0, 0.0, 0.0, 100.0)
+FIT_DEFAULTS_KEY = "TractVR/ControllerFitDefaults"
+FIT_DEFAULTS_VERSION = 2
 
 
 def fullFit(fit):

@@ -16,7 +16,6 @@ import csv
 from datetime import datetime
 from qt import QWidget, QObject, QEvent, QApplication, Qt, QTimer
 import contextlib
-import faulthandler
 import subprocess
 import threading
 import queue
@@ -32,6 +31,7 @@ from TractVRV1Lib.wall_slices import WALL_ORDERS, WallSlices
 from TractVRV1Lib import slice_facing
 from TractVRV1Lib import fiber_colouring
 from TractVRV1Lib import network_drives
+from TractVRV1Lib import stall_dump
 from TractVRV1Lib import file_browser
 from TractVRV1Lib import voice
 from TractVRV1Lib import voice_commands
@@ -62,7 +62,6 @@ STALL_AFTER_S = 2.0
 HEADSET_RECONNECT_AFTER_S = 3.0
 HEADSET_RECONNECT_EVERY_S = 15.0
 FRAMES_BEFORE_AUTO_RECONNECT = 30
-FREEZE_REARM_EVERY_S = 0.5
 HANG_HEARTBEAT_MS = 1000
 CONTROLLER_FIT_RECONNECT_MS = 500
 NETWORK_DRIVE_WAIT_S = 3.0
@@ -1064,7 +1063,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._bundleTransformNode = None
         self._cutBundleTransform = vtk.vtkTransform()
         self._freezeLog = None
-        self._freezeArmedAt = float("-inf")
+        self._stallDumper = None
         self._stackWatcher = None
         self._hangHeartbeat = None
         self._cutTimer = QTimer()
@@ -1236,12 +1235,16 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._freezeLog = open(path, "w")
             self._freezeLog.write(f"Python stacks dumped every {FREEZE_DUMP_AFTER_S:.0f} s while Slicer's main thread stalls\n")
             self._freezeLog.flush()
-            self._startStackWatcher(path, folder)
-        now = time.monotonic()
-        if now - self._freezeArmedAt < FREEZE_REARM_EVERY_S:
-            return
-        self._freezeArmedAt = now
-        faulthandler.dump_traceback_later(FREEZE_DUMP_AFTER_S, repeat=True, file=self._freezeLog)
+            self._stallDumper = stall_dump.StallDumper(self._freezeLog, FREEZE_DUMP_AFTER_S)
+            self._stallDumper.start()
+            self._startStackWatcher(folder)
+        self._stallDumper.beat()
+        if self._stackWatcher is not None:
+            try:
+                self._stackWatcher.stdin.write(b"\n")
+                self._stackWatcher.stdin.flush()
+            except OSError:
+                self._stopStackWatcher()
 
     def startHangWatch(self):
         if self._hangHeartbeat is not None:
@@ -1301,7 +1304,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._hangHeartbeat = None
         self._disarmFreezeWatchdog()
 
-    def _startStackWatcher(self, freezeLog, folder):
+    def _startStackWatcher(self, folder):
         if os.name != "nt":
             return
         script = os.path.join(os.path.dirname(__file__), "TractVRV1Lib", "hang_stack.py")
@@ -1310,21 +1313,26 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             python = sys.executable
         try:
             self._stackWatcher = subprocess.Popen(
-                [python, script, str(os.getpid()), str(threading.get_native_id()), freezeLog, folder],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                [python, script, str(os.getpid()), str(threading.get_native_id()), folder],
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 creationflags=subprocess.CREATE_NO_WINDOW)
         except OSError as error:
             print(f"[VR][stall] native stack watcher not started: {error}")
 
     def _stopStackWatcher(self):
         if self._stackWatcher is not None:
+            try:
+                self._stackWatcher.stdin.close()
+            except OSError:
+                pass
             self._stackWatcher.terminate()
             self._stackWatcher = None
 
     def _disarmFreezeWatchdog(self):
-        faulthandler.cancel_dump_traceback_later()
+        if self._stallDumper is not None:
+            self._stallDumper.stop()
+            self._stallDumper = None
         self._stopStackWatcher()
-        self._freezeArmedAt = float("-inf")
         if self._freezeLog is not None:
             self._freezeLog.close()
             self._freezeLog = None

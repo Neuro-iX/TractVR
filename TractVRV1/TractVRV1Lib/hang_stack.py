@@ -2,6 +2,7 @@ import ctypes
 import ctypes.wintypes as wt
 import os
 import sys
+import threading
 import time
 from datetime import datetime
 
@@ -21,9 +22,7 @@ MAX_FRAMES = 48
 MAX_CAPTURES = 3
 CAPTURE_GAP_S = 15.0
 POLL_MS = 1000
-STALL_MARK = "Timeout ("
-DUMP_EVERY_S = 5.0
-DUMPS_BEFORE_CAPTURE = 3
+STALL_CAPTURE_S = 15.0
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 psapi = ctypes.WinDLL("psapi", use_last_error=True)
@@ -171,43 +170,38 @@ def capture(process, pid, mainTid, path):
                 out.write(f"  {_describe(process, modules, pc)}\n")
 
 
-class StallRun:
-    def __init__(self, dumpEvery=DUMP_EVERY_S, dumpsBeforeCapture=DUMPS_BEFORE_CAPTURE):
-        self.dumpEvery = dumpEvery
-        self.dumpsBeforeCapture = dumpsBeforeCapture
-        self.seen = 0
-        self.runDumps = 0
-        self.lastDumpAt = None
+class Heartbeat:
+    def __init__(self, now, stallAfter=STALL_CAPTURE_S):
+        self.stallAfter = stallAfter
+        self.lastAt = now
 
-    def sustained(self, dumps, now):
-        if dumps > self.seen:
-            if self.lastDumpAt is None or now - self.lastDumpAt > 1.5 * self.dumpEvery:
-                self.runDumps = 0
-            self.runDumps += dumps - self.seen
-            self.lastDumpAt = now
-        elif self.lastDumpAt is not None and now - self.lastDumpAt > 1.5 * self.dumpEvery:
-            self.runDumps = 0
-        self.seen = dumps
-        return self.runDumps >= self.dumpsBeforeCapture
+    def beat(self, now):
+        self.lastAt = now
+
+    def stalled(self, now):
+        return now - self.lastAt >= self.stallAfter
 
 
-def watch(pid, mainTid, freezeLog, outDir):
+def _listen(heartbeat, closed):
+    for _ in sys.stdin.buffer:
+        heartbeat.beat(time.monotonic())
+    closed.set()
+
+
+def watch(pid, mainTid, outDir):
     process = kernel32.OpenProcess(PROCESS_ACCESS, False, pid)
     if not process:
         return
     dbghelp.SymInitializeW(process, None, True)
-    run, captures, lastAt = StallRun(), 0, float("-inf")
-    while kernel32.WaitForSingleObject(process, POLL_MS) == WAIT_TIMEOUT:
-        try:
-            with open(freezeLog) as f:
-                dumps = f.read().count(STALL_MARK)
-        except OSError:
-            return
+    heartbeat, closed = Heartbeat(time.monotonic()), threading.Event()
+    threading.Thread(target=_listen, args=(heartbeat, closed), daemon=True).start()
+    captures, lastAt = 0, float("-inf")
+    while kernel32.WaitForSingleObject(process, POLL_MS) == WAIT_TIMEOUT and not closed.is_set():
         now = time.monotonic()
-        if run.sustained(dumps, now) and captures < MAX_CAPTURES and now - lastAt >= CAPTURE_GAP_S:
+        if heartbeat.stalled(now) and captures < MAX_CAPTURES and now - lastAt >= CAPTURE_GAP_S:
             capture(process, pid, mainTid, os.path.join(outDir, f"TractVR_native_stack_{datetime.now():%Y%m%d_%H%M%S}.txt"))
             captures, lastAt = captures + 1, now
 
 
 if __name__ == "__main__":
-    watch(int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4])
+    watch(int(sys.argv[1]), int(sys.argv[2]), sys.argv[3])

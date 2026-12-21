@@ -35,7 +35,7 @@ In passthrough, TractVR switches fully between Remotes mode and Keyboard+Mouse m
 
 ## Taken at build time
 
-- The tool sits about 30 cm ahead of the eyes plus the Distance value, because 10 to 200 mm from the eyes would put it inside the face. The 30 cm stand for where the left hand holds the remote.
+- The tool sits the Distance value ahead of the eyes, the same distance it had from the remote. The user chose this on 2026-12-21 over a 30 cm base ahead of the eyes, which the first build used.
 - The mouse moves the tool 0.03 mm per screen pixel, which is one to one for an 800 dpi mouse without pointer acceleration. Windows pointer speed and display scaling change the feel, so the value is a constant to tune after the headset check.
 - The hook moves the PC cursor to the middle of its screen while the mode is on, so a cursor near an edge never stops the tool, and puts it back on leaving.
 - SlicerVR's ControllerModelsVisible acts on OpenVR only, so TractVR hides the two OpenXR controller models itself. VTK draws each ray inside its model, so the rays go with them.

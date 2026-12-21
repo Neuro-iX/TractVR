@@ -204,7 +204,7 @@ In passthrough you see your desk, so the PC keyboard and mouse can do everything
 
 Switch with the **Switch to: Keyboard+Mouse** row of the menu, or press Pause or F12. The row then reads **Switch to: Remotes**, and Pause or F12 switches back. In the virtual room the row is grey and does nothing. Turning passthrough off returns to Remotes mode, and passthrough coming back stays in Remotes mode. In Remotes mode TractVR takes only Pause and F12 from the PC and leaves every other key and the mouse to Windows.
 
-The tool sits in the level plane of your view, about 30 cm ahead of your eyes plus the Distance value, and turns with your head. Moving the mouse forward and back moves the tool away and closer within the 10 to 200 mm Distance range, and the Distance row follows. Moving the mouse left and right moves it sideways, up to 20 cm from the centre line. It never moves up or down in your view. It starts on the centre line each time the mode starts. The PC cursor stays still while the mode is on and returns where it was afterwards.
+The tool sits in the level plane of your view and turns with your head. Its distance from your eyes is the Distance value, the same distance it had from the remote, so switching modes keeps it. Moving the mouse forward and back moves the tool away and closer within the 10 to 200 mm Distance range, and the Distance row follows. Moving the mouse left and right moves it sideways, up to 20 cm from the centre line. It never moves up or down in your view. It starts on the centre line each time the mode starts. The PC cursor stays still while the mode is on and returns where it was afterwards.
 
 | Input | Menu closed | Menu open |
 |---|---|---|

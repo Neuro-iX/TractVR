@@ -4177,7 +4177,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         forward = [-a for a in axes[2]]
         offset = self._toolDistanceMm + tool.size / 2.0
         if self._kmMode:
-            offset += km.HEAD_TO_HAND_MM
             for i in range(3):
                 m.SetElement(i, 3, m.GetElement(i, 3) + axes[0][i] * self._kmLateralMm)
         if tool.kind == "sphere":

@@ -2,7 +2,6 @@ from TractVRV1Lib import input_hook as ih
 
 MOUSE_MM_PER_PIXEL = 25.4 / 800.0
 LATERAL_MAX_MM = 200.0
-HEAD_TO_HAND_MM = 300.0
 
 FLY_KEYS = {"w": (0.0, 1.0), "s": (0.0, -1.0), "a": (-1.0, 0.0), "d": (1.0, 0.0)}
 TURN_KEYS = {"right": (1.0, 0.0), "left": (-1.0, 0.0), "up": (0.0, 1.0), "down": (0.0, -1.0)}

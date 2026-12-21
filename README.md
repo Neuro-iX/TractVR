@@ -207,7 +207,7 @@ In passthrough you see your desk, so the PC mouse and keyboard can drive the VR 
 | Mouse wheel | Move the menu highlight one row per notch, or step the value of an open value panel. Wheel down moves down. |
 | Left click | Do what a left stick push right does. With the menu closed, open it. |
 | Right click | Do what a left stick push left does: roll a list back, then close the menu. With the menu closed, open it. |
-| Keys, name keyboard open | Type into the name. Letters, digits, `_` and `-` type, with Shift and Caps Lock for capitals. Backspace deletes, Enter is Done and Esc cancels. The ray and A keep working. |
+| Keys, name keyboard open | Type into the name. Letters, digits, `_` and `-` type, with Shift and Caps Lock for capitals. Backspace deletes, Enter is Done and Esc cancels. While the switch is on, the name keyboard shows only the name line and a hint, without keys or a ray. |
 
 While the switch is on, the clicks and the wheel go to TractVR only, and the PC cursor still moves. Keys go to TractVR only while the name keyboard is open. Back in the virtual room, or after Stopping, the PC gets its mouse and keyboard back. Returning to passthrough picks them up again while the switch is on. This needs Windows. [docs/decisions/mouse-keyboard.md](docs/decisions/mouse-keyboard.md) records the design.
 

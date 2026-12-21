@@ -27,6 +27,7 @@ ROWS = (
 )
 ROW_UNITS = 11.0
 SPECIAL_COLORS = {DONE: MENU_TAB_CHANGES, CANCEL: MENU_TAB_OFF}
+PC_KEYBOARD_HINT = "PC keyboard: Enter saves, Esc cancels"
 
 
 def layout():
@@ -96,7 +97,17 @@ class VRKeyboard:
             self.keyActors[label] = text
             actors += [box, text]
         self.field = _keyText("", -self.width / 2.0 + MARGIN_M, self.fieldY, MENU_TITLE_TEXT, FIELD_TEXT_M, centred=False)
-        actors.append(self.field)
+        pitch = KEY_M + KEY_GAP_M
+        self.fieldOnly = False
+        self.fieldHeight = 2 * pitch - KEY_GAP_M + 2 * MARGIN_M
+        self.fieldBackground, _ = _box(self.width, self.fieldHeight, 0.004, (0.0, self.fieldY - pitch / 2.0, -0.002),
+                                       MENU_BACKGROUND)
+        self.hint = _keyText(PC_KEYBOARD_HINT, -self.width / 2.0 + MARGIN_M, self.fieldY - pitch, MENU_TEXT, KEY_TEXT_M,
+                             centred=False)
+        self.fieldBackground.SetVisibility(False)
+        self.hint.SetVisibility(False)
+        self._placement = None
+        actors += [self.field, self.fieldBackground, self.hint]
         for actor in actors:
             actor.SetUserMatrix(self.matrix)
         self.actors = actors
@@ -140,6 +151,27 @@ class VRKeyboard:
         self.hoverBar.SetVisibility(False)
         self._endFlash()
 
+    def showFieldOnly(self, on):
+        self.fieldOnly = on
+        for actor in [self.background] + list(self.keyBoxes.values()) + list(self.keyActors.values()):
+            actor.SetVisibility(not on)
+        self.fieldBackground.SetVisibility(on)
+        self.hint.SetVisibility(on)
+        if on:
+            self.hovered = None
+            self.hoverBar.SetVisibility(False)
+            self.ray.SetVisibility(False)
+        if self._placement is not None:
+            self.placeAbove(*self._placement)
+
+    def placeAbove(self, pose, bottomY):
+        self._placement = (pose, bottomY)
+        if self.fieldOnly:
+            pitch = KEY_M + KEY_GAP_M
+            self.place(pose, bottomY + self.fieldHeight / 2.0 - (self.fieldY - pitch / 2.0))
+        else:
+            self.place(pose, bottomY + self.height / 2.0)
+
     def place(self, pose, centreY):
         offset = vtk.vtkMatrix4x4()
         offset.SetElement(1, 3, centreY)
@@ -147,6 +179,9 @@ class VRKeyboard:
         self.matrix.Modified()
 
     def point(self, origin, direction, worldPerMeter):
+        if self.fieldOnly:
+            self.ray.SetVisibility(False)
+            return None
         toLocal = vtk.vtkMatrix4x4()
         vtk.vtkMatrix4x4.Invert(self.matrix, toLocal)
         o = toLocal.MultiplyPoint(tuple(origin) + (1.0,))

@@ -2765,8 +2765,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         self._setVoiceRecording(False)
         self.keyboard.open(self._vrRenderer, self._saveName or "")
-        self.keyboard.place(self.menu.pose, self.menu.main.height / 2.0 + KEYBOARD_GAP_M + self.keyboard.height / 2.0)
-        print("[VR][keyboard] opened. Point with the right controller, A types.")
+        self.keyboard.showFieldOnly(self.inputHook.running)
+        self.keyboard.placeAbove(self.menu.pose, self.menu.main.height / 2.0 + KEYBOARD_GAP_M)
+        if self.keyboard.fieldOnly:
+            print("[VR][keyboard] opened without keys. The PC keyboard types, Enter saves, Esc cancels.")
+        else:
+            print("[VR][keyboard] opened. Point with the right controller, A types.")
 
     def _closeKeyboard(self, why):
         self.keyboard.close()
@@ -2871,6 +2875,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         elif not wanted and hook.running:
             hook.stop()
             print("[VR][mouse] hook off, the PC mouse and keyboard are free")
+        if self.keyboard.isOpen and self.keyboard.fieldOnly != hook.running:
+            self.keyboard.showFieldOnly(hook.running)
         if not hook.running:
             return
         hook.setTyping(self.keyboard.isOpen)

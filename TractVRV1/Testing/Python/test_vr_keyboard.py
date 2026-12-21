@@ -133,5 +133,42 @@ class TypedKeyTest(unittest.TestCase):
         self.assertEqual(self.board.text(), "aby")
 
 
+class FieldOnlyTest(unittest.TestCase):
+    def setUp(self):
+        import vtk
+        self.vtk = vtk
+        self.board = kb.VRKeyboard()
+        self.board.open(vtk.vtkRenderer(), "ab")
+        self.pose = vtk.vtkMatrix4x4()
+        self.board.placeAbove(self.pose, 0.1)
+
+    def tearDown(self):
+        self.board.close()
+
+    def test_hides_the_keys_and_shows_the_name_with_the_hint(self):
+        self.board.showFieldOnly(True)
+        self.assertFalse(any(a.GetVisibility() for a in self.board.keyBoxes.values()))
+        self.assertFalse(self.board.background.GetVisibility())
+        self.assertTrue(self.board.field.GetVisibility() and self.board.hint.GetVisibility())
+        self.board.showFieldOnly(False)
+        self.assertTrue(all(a.GetVisibility() for a in self.board.keyBoxes.values()))
+        self.assertFalse(self.board.hint.GetVisibility())
+
+    def test_name_row_sits_just_above_the_menu(self):
+        pitch = kb.KEY_M + kb.KEY_GAP_M
+        self.board.showFieldOnly(True)
+        bottom = self.board.matrix.GetElement(1, 3) + self.board.fieldY - pitch / 2.0 - self.board.fieldHeight / 2.0
+        self.assertAlmostEqual(bottom, 0.1)
+        self.board.showFieldOnly(False)
+        self.assertAlmostEqual(self.board.matrix.GetElement(1, 3) - self.board.height / 2.0, 0.1)
+
+    def test_ray_stays_hidden_and_typed_keys_still_edit(self):
+        self.board.showFieldOnly(True)
+        self.assertIsNone(self.board.point([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], 1.0))
+        self.assertFalse(self.board.ray.GetVisibility())
+        self.board.press("c")
+        self.assertEqual(self.board.text(), "abc")
+
+
 if __name__ == "__main__":
     unittest.main()

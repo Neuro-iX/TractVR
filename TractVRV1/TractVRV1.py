@@ -78,6 +78,9 @@ MENU_AHEAD_M = 0.9
 ZOOM_STEP = 0.8
 MENU_SCALE = 2.0
 PINCH_ZOOM_MAX_STEP = 1.25
+PINCH_TURN_MAX_DEG = 20.0
+PINCH_TURN_MIN_DEG = 0.02
+MENU_POINT_SCROLL_S = 0.35
 HEAD_POSE_WAIT_S = 3.0
 HEAD_POSE_MOVED = 1e-4
 KM_PASS_EVENTS = ("LeftMenuClickEvent", "RightTriggerClickEvent")
@@ -1133,6 +1136,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._pinchSpan = None
         self._pinchStartSpan = None
         self._pinchZooming = False
+        self._pinchVector = None
+        self._pinchTurnDeg = 0.0
+        self._menuPoint = None
+        self._menuHoverItem = None
+        self._menuScrollAt = None
+        self._rightPickHeld = False
         self._installHandMenu()
         self._frameTimer = None
         self._hookRetryAt = 0.0
@@ -2149,6 +2158,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._rightPinch = pressed
         if self._pinchZoomChanged():
             return
+        if not pressed and self._rightPickHeld:
+            self._rightPickHeld = False
+            return
+        if pressed and self.menu.isOpen and not self.keyboard.isOpen and self._menuPointPick():
+            self._rightPickHeld = True
+            return
         if self.keyboard.isOpen:
             if not pressed:
                 self._holdSlice(1, False)
@@ -2173,20 +2188,25 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._pinchZooming = True
             self._pinchChorded = True
             self._holdSlice(1, False)
-            self._pinchSpan = self._handSpan()
+            self._stopSpin("both hands took the bundle")
+            self._pinchVector = self._handVector()
+            self._pinchSpan = _norm(self._pinchVector) if self._pinchVector else None
             self._pinchStartSpan = self._pinchSpan
-            print("[VR][input] both pinches: hands apart zoom in, together zoom out")
+            self._pinchTurnDeg = 0.0
+            print("[VR][input] both pinches: hands apart zoom in, together zoom out, turning them turns the bundle")
             return True
         if not both and self._pinchZooming:
             self._pinchZooming = False
             if self._pinchStartSpan and self._pinchSpan:
-                print(f"[VR][input] pinch zoom ended: hands {self._pinchStartSpan:.0f} mm then {self._pinchSpan:.0f} mm apart")
+                print(f"[VR][input] pinch zoom ended: hands {self._pinchStartSpan:.0f} mm then {self._pinchSpan:.0f} mm apart, "
+                      f"bundle turned {self._pinchTurnDeg:.0f}°")
             self._pinchSpan = None
+            self._pinchVector = None
             self._pinchStartSpan = None
             return True
         return both
 
-    def _handSpan(self):
+    def _handVector(self):
         points = []
         for name in (LEFT_CONTROLLER_NODE_NAME, RIGHT_CONTROLLER_NODE_NAME):
             node = slicer.mrmlScene.GetFirstNodeByName(name)
@@ -2195,24 +2215,105 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             m = vtk.vtkMatrix4x4()
             node.GetMatrixTransformToWorld(m)
             points.append([m.GetElement(r, 3) for r in range(3)])
-        span = _norm([a - b for a, b in zip(*points)])
-        return span if span > 1e-6 else None
+        vector = [r - l for l, r in zip(*points)]
+        return vector if _norm(vector) > 1e-6 else None
+
+    def _turnBundleBetween(self, before, after):
+        pivot = self._getFiberPivotWorld()
+        if pivot is None:
+            return
+        a, b = _normalize(before), _normalize(after)
+        axis = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+        sine = _norm(axis)
+        angle = math.degrees(math.atan2(sine, sum(x * y for x, y in zip(a, b))))
+        if sine < 1e-9 or angle < PINCH_TURN_MIN_DEG:
+            return
+        angle = min(angle, PINCH_TURN_MAX_DEG)
+        turn = vtk.vtkTransform()
+        turn.PostMultiply()
+        turn.Translate(-pivot[0], -pivot[1], -pivot[2])
+        turn.RotateWXYZ(angle, axis[0] / sine, axis[1] / sine, axis[2] / sine)
+        turn.Translate(pivot[0], pivot[1], pivot[2])
+        self._rotateBundle(turn.GetMatrix())
+        self._pinchTurnDeg += angle
 
     def _pinchZoomTick(self):
         if not self._pinchZooming:
             return
-        span = self._handSpan()
-        if span is None:
+        vector = self._handVector()
+        if vector is None:
             return
-        last = self._pinchSpan
-        if last is None:
-            self._pinchSpan = span
+        span = _norm(vector)
+        last, lastVector = self._pinchSpan, self._pinchVector
+        self._pinchSpan, self._pinchVector = span, vector
+        if last is None or lastVector is None:
             self._pinchStartSpan = span
             return
         factor = max(1.0 / PINCH_ZOOM_MAX_STEP, min(PINCH_ZOOM_MAX_STEP, last / span))
         if abs(factor - 1.0) > 1e-4:
             self._zoom(factor, quiet=True)
-        self._pinchSpan = span
+        self._turnBundleBetween(lastVector, vector)
+
+    def _menuPointTick(self):
+        node = slicer.mrmlScene.GetFirstNodeByName(RIGHT_CONTROLLER_NODE_NAME)
+        if self.keyboard.isOpen or node is None:
+            self.menu.hideRay()
+            self._menuPoint = None
+            return
+        m = vtk.vtkMatrix4x4()
+        node.GetMatrixTransformToWorld(m)
+        point = self.menu.point([m.GetElement(r, 3) for r in range(3)], [-m.GetElement(r, 2) for r in range(3)],
+                                _norm([m.GetElement(r, 0) for r in range(3)]))
+        self._menuPoint = point
+        if point is None or point.item is None or point.panel != self.menu.activeName or self._menuValueOpen():
+            self._menuHoverItem = None
+            self._menuScrollAt = None
+            return
+        active = self.menu.active
+        if point.item != self._menuHoverItem:
+            self._menuHoverItem = point.item
+            self._menuScrollAt = time.monotonic() + MENU_POINT_SCROLL_S
+            if point.item != active.highlight:
+                self._menuStickUpDown(point.item - active.highlight, wrap=False)
+            return
+        edge = active.scrollEdge(point.item)
+        if edge and self._menuScrollAt is not None and time.monotonic() >= self._menuScrollAt:
+            self._menuScrollAt = time.monotonic() + MENU_POINT_SCROLL_S
+            self._menuStickUpDown(edge, wrap=False)
+            self._menuHoverItem = self.menu.active.highlight
+
+    def _menuValueOpen(self):
+        return self.menu.detailOpen and not self._browserOpen() and not self._colourListOpen()
+
+    def _menuPointPick(self):
+        point = self._menuPoint
+        if point is None:
+            return False
+        if point.panel == self.menu.activeName and point.back:
+            print(f"[VR][menu] hand pick: back on the {point.panel} panel")
+            self._menuStickLeft()
+            return True
+        if point.item is None:
+            return True
+        if point.panel != self.menu.activeName:
+            if self._browserOpen():
+                self._closeBrowser()
+            if point.panel == "main":
+                self.menu.closeSub()
+            else:
+                self.menu.closeDetail()
+        active = self.menu.active
+        if point.item != active.highlight:
+            self.menu.move(point.item - active.highlight)
+        self._menuHoverItem = point.item
+        print(f"[VR][menu] hand pick: {point.panel} row {point.item}")
+        if self._menuValueOpen():
+            self._menuStickUpDown(-1 if point.upper else 1)
+        else:
+            self._menuStickRight()
+        if self.menu.isOpen:
+            self._updateMenuLabels()
+        return True
 
     def loadAnatomy(self, folder):
         started = time.perf_counter()
@@ -4008,6 +4109,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.menu.isOpen:
             with self.profiler.timed("Menu open: stick and placement"):
                 self._menuTick()
+            with self.profiler.timed("Menu open: right hand pointer"):
+                self._menuPointTick()
             if self.keyboard.isOpen:
                 with self.profiler.timed("Keyboard: right controller ray"):
                     self._keyboardTick()

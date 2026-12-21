@@ -1,4 +1,5 @@
 import math
+from collections import namedtuple
 
 import vtk
 
@@ -27,6 +28,12 @@ MENU_DIVIDER = (0.6, 0.6, 0.62)
 MENU_DIVIDER_M = 0.0008
 MENU_HIGHLIGHT_INSET_M = 0.003
 MENU_TAB_WIDTH_M = 0.008
+MENU_RAY_COLOR = (0.9, 0.9, 1.0)
+MENU_RAY_LENGTH_M = 1.5
+MENU_RAY_WIDTH_PX = 3.0
+MENU_BACK_ZONE_M = 0.004
+
+MenuPoint = namedtuple("MenuPoint", "panel item back upper")
 MENU_TAB_INSET_RATIO = 0.2
 MENU_TAB_RADIUS_M = 0.002
 MENU_TAB_Z_M = 0.0015
@@ -310,6 +317,29 @@ class _Panel:
     def _rowY(self, row):
         return self.height / 2.0 - (row + 0.5) * MENU_ROW_M
 
+    def _slots(self):
+        shown = min(self.rowCount, self.visibleRows)
+        pinned = min(self.pinned, shown)
+        return list(range(pinned)) + [self.first + k for k in range(shown - pinned)]
+
+    def pointAt(self, x, y):
+        slot = int(math.floor((self.height / 2.0 - y) / MENU_ROW_M)) - 1
+        slots = self._slots()
+        item = slots[slot] if 0 <= slot < len(slots) else None
+        back = x <= -self.width / 2.0 + MENU_HIGHLIGHT_INSET_M + MENU_TAB_WIDTH_M + MENU_BACK_ZONE_M
+        return item, back, y > self._rowY(slot + 1)
+
+    def scrollEdge(self, item):
+        slots = self._slots()
+        window = slots[min(self.pinned, len(slots)):]
+        if not window:
+            return 0
+        if item == window[0] and self.first > self.pinned:
+            return -1
+        if item == window[-1] and self.first + len(window) < self.rowCount:
+            return 1
+        return 0
+
     def setLabels(self, title, items, colors=None, bandItem=None, pinned=0, footer=None):
         self.pinned = pinned
         self.items = list(items)
@@ -342,7 +372,7 @@ class _Panel:
             elif self.highlight >= self.first + window:
                 self.first = self.highlight - window + 1
         self.first = max(pinned, min(self.first, self.rowCount - window))
-        slots = list(range(pinned)) + [self.first + k for k in range(window)]
+        slots = self._slots()
         for i, actor in enumerate(self.rows):
             visible = i < shown
             item = slots[i] if visible else 0
@@ -382,6 +412,23 @@ class VRMenu:
         self.mainRightTabs = {}
         self.subRightTabs = []
         self.main.setLabels("", MENU_MAIN_ROWS)
+        self._rayPoints = vtk.vtkPoints()
+        self._rayPoints.SetNumberOfPoints(2)
+        line = vtk.vtkCellArray()
+        line.InsertNextCell(2, [0, 1])
+        self._rayData = vtk.vtkPolyData()
+        self._rayData.SetPoints(self._rayPoints)
+        self._rayData.SetLines(line)
+        mapper = vtk.vtkPolyDataMapper()
+        mapper.SetInputData(self._rayData)
+        self.ray = vtk.vtkActor()
+        self.ray.SetMapper(mapper)
+        self.ray.GetProperty().SetColor(*MENU_RAY_COLOR)
+        self.ray.GetProperty().SetLineWidth(MENU_RAY_WIDTH_PX)
+        self.ray.GetProperty().SetAmbient(1.0)
+        self.ray.GetProperty().SetDiffuse(0.0)
+        self.ray.PickableOff()
+        self.ray.SetVisibility(False)
 
     @property
     def subOpen(self):
@@ -448,6 +495,50 @@ class VRMenu:
             if color is not None:
                 detail.rightTab.setColor(color)
 
+    @property
+    def activeName(self):
+        if self.detailOpen:
+            return "detail"
+        return "sub" if self.subOpen else "main"
+
+    def _openPanels(self):
+        panels = [("main", self.main)]
+        if self.subOpen:
+            panels.append(("sub", self.sub))
+        if self.detailOpen:
+            panels.append(("detail", self.detail))
+        return panels
+
+    def point(self, origin, direction, worldPerMeter):
+        best = None
+        for name, panel in self._openPanels():
+            toLocal = vtk.vtkMatrix4x4()
+            vtk.vtkMatrix4x4.Invert(panel.matrix, toLocal)
+            o = toLocal.MultiplyPoint(tuple(origin) + (1.0,))
+            t = toLocal.MultiplyPoint(tuple(origin[i] + direction[i] for i in range(3)) + (1.0,))
+            d = [t[i] - o[i] for i in range(3)]
+            if d[2] >= 0.0 or o[2] <= 0.0:
+                continue
+            s = -o[2] / d[2]
+            x, y = o[0] + s * d[0], o[1] + s * d[1]
+            if abs(x) <= panel.width / 2.0 and abs(y) <= panel.height / 2.0 and (best is None or s < best[0]):
+                best = (s, name, panel, x, y)
+        norm = math.sqrt(sum(c * c for c in direction)) or 1.0
+        length = best[0] * norm if best else MENU_RAY_LENGTH_M * worldPerMeter
+        self._rayPoints.SetPoint(0, origin)
+        self._rayPoints.SetPoint(1, [origin[i] + direction[i] / norm * length for i in range(3)])
+        self._rayPoints.Modified()
+        self._rayData.Modified()
+        self.ray.SetVisibility(True)
+        if best is None:
+            return None
+        _, name, panel, x, y = best
+        item, back, upper = panel.pointAt(x, y)
+        return MenuPoint(name, item, back, upper)
+
+    def hideRay(self):
+        self.ray.SetVisibility(False)
+
     def covers(self, eye, point, marginWorld):
         panels = [self.main]
         if self.subOpen:
@@ -471,8 +562,9 @@ class VRMenu:
 
     def open(self, renderer):
         self.close()
-        for actor in self.main.actors:
+        for actor in self.main.actors + [self.ray]:
             renderer.AddViewProp(actor)
+        self.ray.SetVisibility(False)
         self.renderer = renderer
         self.isOpen = True
         self._updateTabs()
@@ -530,8 +622,9 @@ class VRMenu:
     def close(self):
         self.closeSub()
         if self.renderer is not None:
-            for actor in self.main.actors:
+            for actor in self.main.actors + [self.ray]:
                 self.renderer.RemoveViewProp(actor)
+        self.ray.SetVisibility(False)
         self.renderer = None
         self.isOpen = False
 

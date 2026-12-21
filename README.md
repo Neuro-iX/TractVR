@@ -169,7 +169,7 @@ TractVR listens all the time while voice is on, in both modes. Right A switches 
 | surfaces all, surfaces none, surfaces some | Set the Surfaces row the same way |
 | show, hide, then a name | Show or hide that structure or surface on both sides, such as "show hippocampus". Put left or right before the name for one side, such as "hide left amygdala". The names are hippocampus, amygdala, thalamus, caudate, putamen, pallidum, accumbens, cerebellum, ventricle, brainstem, pial and white. White is the orig surface. Brainstem takes no side. |
 | centre, recenter | Bring the bundle to the centre of your view, like a right stick click |
-| zoom in, zoom out | Bring the bundle 20% closer to you, or take it 25% further, so one "zoom out" undoes one "zoom in" |
+| zoom in, zoom out | Bring the bundle 20% closer to you, or take it 25% further, so one "zoom out" undoes one "zoom in". Without passthrough you stay at the same height and only move level, as with "centre". |
 | menu | Open or close the menu |
 | passthrough on, passthrough off | Switch passthrough on or off |
 | keyboard mode, mouse mode, remotes mode | Switch to Keyboard+Mouse mode, in passthrough only, or back to Remotes mode |

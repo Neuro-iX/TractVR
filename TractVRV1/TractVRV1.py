@@ -1118,6 +1118,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._kmHeld = set()
         self._kmLateralMm = 0.0
         self._kmFixed = False
+        self._savedBackgroundAlpha = None
         self._installHandMenu()
         self._frameTimer = None
         self._hookRetryAt = 0.0
@@ -1790,6 +1791,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self._vrRenderer is not None and self._rayWidthTag is not None:
             self._vrRenderer.RemoveObserver(self._rayWidthTag)
         self._rayWidthTag = None
+        self._syncBackgroundAlpha(restore=True)
         self._vrRenderer = None
         if self._stallTimer is not None:
             self._stallTimer.stop()
@@ -3559,6 +3561,21 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         except (OSError, ValueError) as error:
             print(f"[VR] Hand menu gesture: could not update {folder}: {error}")
 
+    def _syncBackgroundAlpha(self, restore=False):
+        renderer = self._vrRenderer
+        if renderer is None:
+            self._savedBackgroundAlpha = None
+            return
+        if restore or self._passthroughMode():
+            if self._savedBackgroundAlpha is not None:
+                renderer.SetBackgroundAlpha(self._savedBackgroundAlpha)
+                self._savedBackgroundAlpha = None
+        elif renderer.GetBackgroundAlpha() < 1.0:
+            if self._savedBackgroundAlpha is None:
+                self._savedBackgroundAlpha = renderer.GetBackgroundAlpha()
+                print("[VR] Virtual room: background made opaque so passthrough never shows under the floor.")
+            renderer.SetBackgroundAlpha(1.0)
+
     def _setToolFixed(self, fixed):
         if fixed == self._kmFixed:
             return
@@ -3581,6 +3598,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         head.GetMatrixTransformToParent(m)
         headPos = (m.GetElement(0, 3), m.GetElement(1, 3), m.GetElement(2, 3))
         delta = [(p - h) * (1.0 - factor) for p, h in zip(pivot, headPos)]
+        if not self._passthroughMode():
+            up = _normalize(renderWindow.GetPhysicalViewUp())
+            rise = sum(d * u for d, u in zip(delta, up))
+            delta = [d - rise * u for d, u in zip(delta, up)]
         shift = vtk.vtkTransform()
         shift.Translate(*delta)
         currentMatrix = vtk.vtkMatrix4x4()
@@ -3899,6 +3920,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             with self.profiler.timed("PC slice views: pause while turning" if rotating else "PC slice views: catch up after turning"):
                 self.anatomy.pauseSlicerViews(rotating)
         self._sliceTick()
+        self._syncBackgroundAlpha()
         self._setVoiceRecording(not self.keyboard.isOpen)
         self._voiceTick()
         with self.profiler.timed("Right stick: fly where you look"):

@@ -3372,7 +3372,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "closer": lambda: (self._setToolFixed(False), self._voiceToolStep("Distance", -1)),
             "left": lambda: self._voiceSide(-1),
             "right": lambda: self._voiceSide(1),
-            "recentre": self._voiceRecentre,
             "fix": lambda: self._setToolFixed(True),
             "unfix": lambda: self._setToolFixed(False),
             "zoom in": lambda: self._zoom(ZOOM_STEP),
@@ -3543,13 +3542,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         self._setToolFixed(False)
         self._kmLateralMm = max(-km.LATERAL_MAX_MM, min(km.LATERAL_MAX_MM, self._kmLateralMm + step * km.VOICE_SIDE_STEP_MM))
-
-    def _voiceRecentre(self):
-        if not self._kmMode:
-            print("[VR][voice] recentre: the tool is on the remote's line in Remotes mode.")
-            return
-        self._setToolFixed(False)
-        self._kmLateralMm = 0.0
 
     def _setToolFixed(self, fixed):
         if fixed == self._kmFixed:

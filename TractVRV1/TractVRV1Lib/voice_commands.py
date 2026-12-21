@@ -4,7 +4,7 @@ COMMAND_GROUPS = (
     ("Tool", ("cube", "sphere", "no tool")),
     ("Size", ("bigger", "smaller")),
     ("Distance", ("further", "closer")),
-    ("Side", ("left", "right", "recentre")),
+    ("Side", ("left", "right")),
     ("Hold", ("fix", "unfix")),
     ("Selection", ("positive", "negative")),
     ("Cut", ("update fiber", "undo")),
@@ -67,7 +67,6 @@ COMMANDS = FIXED_COMMANDS + NAMED_COMMANDS
 VOSK_SPELLING = {
     "colour": ("color",),
     "centre": ("center",),
-    "recentre": ("recenter",),
     "unfix": ("un fix",),
     "passthrough": ("pass through",),
     "putamen": ("pew tame in",),
@@ -77,7 +76,7 @@ VOSK_SPELLING = {
 NUMBER_WORDS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 TIMES_WORDS = ("times", "time")
 TIMES_PHRASES = tuple(f"{number} {times}" for number in NUMBER_WORDS for times in TIMES_WORDS)
-ALIASES = {"rotate": "rotation", "faster": "quicker rotation", "slower": "slower rotation"}
+ALIASES = {"recenter": "centre", "rotate": "rotation", "faster": "quicker rotation", "slower": "slower rotation"}
 SHORT_FORMS = {command.split()[1]: command for command in COMMANDS if command.startswith("colour ")}
 SHORT_FORMS.update(ALIASES)
 NO_REPEAT = ("again", "update fiber", "save bundle", "stop session", "confirm")

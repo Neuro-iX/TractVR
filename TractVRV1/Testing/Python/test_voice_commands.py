@@ -57,7 +57,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(voice_commands.parse("slower slower rotation"), (["slower rotation"] * 2, 0))
 
     def test_recenter_is_recognized(self):
-        self.assertEqual(voice_commands.parse("recenter"), (["recentre"], 0))
+        self.assertEqual(voice_commands.parse("recenter"), (["centre"], 0))
 
     def test_aliases_are_in_the_grammar(self):
         grammar = voice_commands.grammar()

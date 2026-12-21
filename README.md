@@ -144,8 +144,7 @@ Hold right A and speak. A red dot shows low in your view while TractVR listens. 
 | bigger, smaller | Grow or shrink the tool one step, like Y and X |
 | further, closer | Move the tool 10 mm away from or toward the left controller, like the Distance row |
 | left, right | Move the tool 10 mm sideways in Keyboard+Mouse mode, up to 20 cm from the centre line. In Remotes mode the tool follows the remote and these do nothing. |
-| recenter | Bring the tool back to the centre line in Keyboard+Mouse mode, as the middle click |
-| fix, unfix | In Keyboard+Mouse mode, "fix" leaves the tool where it is in the room while you look around. "unfix" makes it follow your view again. Moving the mouse, "left", "right", "recenter", "further" or "closer" also make it follow again. |
+| fix, unfix | In Keyboard+Mouse mode, "fix" leaves the tool where it is in the room while you look around. "unfix" makes it follow your view again. Moving the mouse, "left", "right", "further" or "closer" also make it follow again. |
 | positive, negative | Set the selection type to green or red, like the right grip |
 | update fiber | Update Fiber, like B |
 | undo | Undo the last cut, like A then X |
@@ -168,7 +167,7 @@ Hold right A and speak. A red dot shows low in your view while TractVR listens. 
 | structures all, structures none, structures some | Set the Structures row to All, None or Some. Some shows the last chosen set. |
 | surfaces all, surfaces none, surfaces some | Set the Surfaces row the same way |
 | show, hide, then a name | Show or hide that structure or surface on both sides, such as "show hippocampus". Put left or right before the name for one side, such as "hide left amygdala". The names are hippocampus, amygdala, thalamus, caudate, putamen, pallidum, accumbens, cerebellum, ventricle, brainstem, pial and white. White is the orig surface. Brainstem takes no side. |
-| centre | Bring the bundle to the centre of your view, like a right stick click |
+| centre, recenter | Bring the bundle to the centre of your view, like a right stick click |
 | zoom in, zoom out | Bring the bundle 20% closer to you, or take it 25% further, so one "zoom out" undoes one "zoom in" |
 | menu | Open or close the menu |
 | passthrough on, passthrough off | Switch passthrough on or off |

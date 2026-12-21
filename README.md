@@ -54,7 +54,7 @@ Install in this order.
 4. Click on **Create cube** or **Create sphere** to create the tool used for fiber editing. Both buttons refuse to run until a fiber bundle is loaded. The slider sets the size of the active tool, from 1 to 50 mm.
 5. Connect the headset with the cable, then open **Quick Settings** in the headset and launch **Quest Link**
 6. Start the VR environment by clicking on **Start VR**
-7. In the VR environment, the red tool follows your left controller, 40 mm in front of it by default. Move it to the region where fibers need to be removed. The fibers passing through it turn see-through. Press the side grip on the right controller to switch the selection type to positive, and the tool turns green. A positive (green) tool keeps the fibers it touches solid and makes all the others see-through. Press the grip again to go back to negative (red).
+7. In the VR environment, the red tool follows your left controller, 120 mm in front of it by default. Move it to the region where fibers need to be removed. The fibers passing through it turn see-through. Press the side grip on the right controller to switch the selection type to positive, and the tool turns green. A positive (green) tool keeps the fibers it touches solid and makes all the others see-through. Press the grip again to go back to negative (red).
 8. Press **B** on the right controller, or click **Update Fiber** in the module, to remove the see-through fibers. The tool keeps its colour. The tool flashes white to confirm. To bring back the fibers of the last cut, hold **A** and press **X**, or click **Undo** in the module.
 9. Repeat the move and update steps as needed until the fiber bundle is cleaned
 10. When the task is completed, click on **End** in the TractVR module

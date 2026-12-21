@@ -31,6 +31,7 @@ from TractVRV1Lib.anatomy import AnatomyOverlay, STRUCTURE_MODES
 from TractVRV1Lib.wall_slices import WALL_ORDERS, WallSlices
 from TractVRV1Lib import slice_facing
 from TractVRV1Lib import fiber_colouring
+from TractVRV1Lib import network_drives
 from TractVRV1Lib import file_browser
 from TractVRV1Lib import voice
 from TractVRV1Lib import voice_commands
@@ -63,6 +64,7 @@ FRAMES_BEFORE_AUTO_RECONNECT = 30
 FREEZE_REARM_EVERY_S = 0.5
 HANG_HEARTBEAT_MS = 1000
 CONTROLLER_FIT_RECONNECT_MS = 500
+NETWORK_DRIVE_WAIT_S = 3.0
 TOOL_SIZE_STEP_MM = 5
 TOOL_SIZE_LADDER_MM = (1, 3) + tuple(range(TOOL_SIZE_STEP_MM, TOOL_MAX_SIZE_MM + 1, TOOL_SIZE_STEP_MM))
 TOOL_START_SIZE_MM = {"cube": 10, "sphere": 20}
@@ -1395,6 +1397,16 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
 
     #@vtk.calldata_type(vtk.VTK_OBJECT)
+    def _warnSilentNetworkDrives(self):
+        silent = network_drives.silentDrives(network_drives.remoteDrives(), NETWORK_DRIVE_WAIT_S)
+        if not silent:
+            return
+        names = ", ".join(f"{drive[:2]} ({network_drives.remoteName(drive) or 'network'})" for drive in silent)
+        message = (f"Network drive {names} does not answer. Slicer freezes when it lists that drive, "
+                   "often right after Stopping. Connect the ETS VPN, or remove the drive with net use, then start VR.")
+        print(f"[VR][drives] {message}")
+        slicer.util.warningDisplay(message)
+
     def onStartVR(self, roiNode=None, resetSession=True):
         self.defaultVRCamera = None
        
@@ -1403,6 +1415,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             # was never clicked in between) so they cannot pile up and double-apply input.
             self._teardownVRSensors()
 
+            if resetSession:
+                self._warnSilentNetworkDrives()
             vr = slicer.modules.virtualreality
             self._applyPassthrough(vr)
             vr.logic().SetVirtualRealityConnected(True)

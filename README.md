@@ -26,7 +26,7 @@ This module is intended for trained professionals using tractography tools in a 
 - Windows 10 version 1903 or later, or Windows 11, 64-bit
 - An NVIDIA RTX 20 series graphics card or better, as Meta recommends for Link
 - A Meta Quest 3 with a USB 3 cable
-- Meta Horizon Link, the Quest Link PC app, as the OpenXR runtime. SteamVR is not needed.
+- Meta Horizon Link, the Quest Link PC app, as the OpenXR runtime. TractVR does not use SteamVR. Uninstall SteamVR if it is on the PC, because it can take over the OpenXR runtime and stop VR from starting.
 - 3D Slicer 5.12.3, the only version tested
 - SlicerVirtualReality extension
 - SlicerDMRI extension, for loading fiber bundles
@@ -37,14 +37,15 @@ Install in this order.
 
 1. Update Windows and the NVIDIA driver. On a laptop with two graphics chips, set `Slicer.exe` and the Meta Horizon Link app to **High performance** under **Settings > System > Display > Graphics**, so they run on the NVIDIA card.
 2. Install the Meta Horizon Link app from meta.com and sign in with the Meta account of the headset. Under **Devices**, add the Quest 3 with **Link (cable)** on a USB 3 port.
-3. In the Link app, open **Settings > General**. Turn on **Unknown sources**, because Slicer is not a Meta store app. Set Meta Horizon Link as the active OpenXR runtime. A SteamVR install can take that role over, and then VR stops starting.
+3. In the Link app, open **Settings > General**. Turn on **Unknown sources**, because Slicer is not a Meta store app. Set Meta Horizon Link as the active OpenXR runtime. Uninstall SteamVR from Steam if it is installed. A SteamVR install can take the runtime role over, and then VR stops starting.
 4. Install 3D Slicer 5.12.3, and start it from the Start menu entry.
 5. In the Extensions Manager, install SlicerVirtualReality and SlicerDMRI, and SlicerFreeSurfer for the surfaces. Restart Slicer. The first surface load installs the NiBabel Python package, which takes about 25 s once.
 6. Clone or download this repository.
 7. In 3D Slicer, open **Edit > Application Settings > Modules** and add the `TractVRV1` folder of this repository to **Additional module paths**.
 8. Restart 3D Slicer.
 9. For voice commands, turn on **Let desktop apps access your microphone** in the Windows privacy settings. The first tick of **Voice commands** needs internet once, to install Vosk and download its model.
-10. For passthrough, the Meta account needs developer mode and the Link app needs passthrough over Link. [docs/passthrough.md](docs/passthrough.md) walks through both.
+10. Off the ETS network, for example on a phone hotspot, connect the ETS VPN before starting Slicer. Without it, Slicer freezes for minutes when it reaches the mapped ETS network drive.
+11. For passthrough, the Meta account needs developer mode and the Link app needs passthrough over Link. [docs/passthrough.md](docs/passthrough.md) walks through both.
 
 ## Usage
 1. Launch **3D Slicer**

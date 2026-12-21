@@ -605,7 +605,6 @@ class FiberIndex:
 # VR turntable rotation tuning (degrees/sec at full stick deflection)
 VR_STICK_DEADZONE = 0.15
 VR_FLY_SPEED_M_PER_S = 1.6667
-XR_BACKEND_SETTING = "VirtualReality/DefaultXRBackend"
 VR_YAW_SPEED_DEG_PER_SEC = 60.0
 VR_PITCH_SPEED_DEG_PER_SEC = 60.0
 VR_ROLL_SPEED_DEG_PER_SEC = 60.0
@@ -1005,7 +1004,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._flyingTakenOver = False
         self._modifierHeld = False
         self._gripRolled = False
-        self._backendBeforePassthrough = None
         self._fiberPivotWorld = None
         self._lastRotationTickTime = None
         self._rotationTimer = None  # 5.12.0 fallback: QTimer continuous tick
@@ -1691,22 +1689,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 or not hasattr(vrModuleWidget, "setPassthroughEnabled")):
             print("Passthrough is not available in this SlicerVirtualReality version")
             return
-        runningBackend = self._runningXRBackend(vr, viewNode)
-        if self._backendBeforePassthrough is None and runningBackend != viewNode.OpenXR:
-            self._backendBeforePassthrough = runningBackend
-        if viewNode.GetPassthrough() and runningBackend == viewNode.OpenXR:
+        if viewNode.GetPassthrough() and self._runningXRBackend(vr, viewNode) == viewNode.OpenXR:
             return
         _releaseLastError()
         if vrLogic.GetVirtualRealityConnected():
             vrLogic.SetVirtualRealityConnected(False)
-        settings = qt.QSettings()
-        savedDefaultBackend = settings.value(XR_BACKEND_SETTING)
         vrModuleWidget.setVirtualRealityXRBackend(viewNode.OpenXR)
         vrModuleWidget.setPassthroughEnabled(True)
-        if self._backendBeforePassthrough is not None:
-            settings.setValue(XR_BACKEND_SETTING, viewNode.GetXRBackendAsString(self._backendBeforePassthrough))
-        elif savedDefaultBackend is not None:
-            settings.setValue(XR_BACKEND_SETTING, savedDefaultBackend)
 
     def _blockTwoHandGesture(self, priority):
         for eventId in GESTURE_EVENTS:

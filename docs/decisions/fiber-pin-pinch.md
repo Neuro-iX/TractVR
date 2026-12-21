@@ -25,3 +25,7 @@ The first headset test of the pick never picked. The log showed every right pinc
 ## After the second headset test
 
 The second test logged 20 short pinches between 0.11 s and 0.7 s, and long ones from 1.09 s. Pinch length was not the fault. Eighteen of the short pinches found no fiber within 10 mm of the hand pose, which is Meta's aim pose and sits back from the fingertips. The search now runs along the aim line from the hand to 10 cm ahead, every 5 mm, and takes the fiber nearest that line. The log gives how far ahead the fiber was, so the reach can be tuned. The long-pinch limit dropped to 0.8 s, still above every short pinch logged. A larger radius at the hand was rejected, because it would pick fibers beside the hand rather than at the fingertips.
+
+## Two-hand move
+
+Both pinches held now also move the bundle with the midpoint between the hands, one to one, up, down and sideways. Movement toward or away from the head is dropped, because hands apart and together already zoom. The midpoint is read in physical space, so the zoom's own shift of the viewer does not feed back into the move. One frame moves the bundle at most 5 cm, so a tracking jump cannot throw it.

@@ -81,6 +81,7 @@ MENU_SCALE = 2.0
 PINCH_ZOOM_MAX_STEP = 1.25
 PINCH_TURN_MAX_DEG = 20.0
 PINCH_TURN_MIN_DEG = 0.02
+PINCH_MOVE_MAX_M = 0.05
 MENU_POINT_SCROLL_S = 0.35
 LONG_PINCH_S = 0.8
 FIBER_PICK_MM = 10.0
@@ -1147,6 +1148,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._pinchZooming = False
         self._pinchVector = None
         self._pinchTurnDeg = 0.0
+        self._pinchMid = None
+        self._pinchMovedM = 0.0
         self._menuPoint = None
         self._menuHoverItem = None
         self._menuScrollAt = None
@@ -2354,17 +2357,21 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._pinchSpan = _norm(self._pinchVector) if self._pinchVector else None
             self._pinchStartSpan = self._pinchSpan
             self._pinchTurnDeg = 0.0
-            print("[VR][input] both pinches: hands apart zoom in, together zoom out, turning them turns the bundle")
+            self._pinchMid = self._handMidPhysical()
+            self._pinchMovedM = 0.0
+            print("[VR][input] both pinches: hands apart zoom in, together zoom out, turning them turns the bundle, "
+                  "moving them up, down or sideways moves it")
             return True
         if not both and self._pinchZooming:
             self._pinchZooming = False
             if self._pinchStartSpan and self._pinchSpan:
                 perCm = (self._viewerOrigin() or (None, 1000.0))[1] / 100.0
                 print(f"[VR][input] pinch zoom ended: hands {self._pinchStartSpan / perCm:.0f} cm then {self._pinchSpan / perCm:.0f} cm apart, "
-                      f"bundle turned {self._pinchTurnDeg:.0f}°")
+                      f"bundle turned {self._pinchTurnDeg:.0f}°, moved {self._pinchMovedM * 100.0:.0f} cm")
             self._pinchSpan = None
             self._pinchVector = None
             self._pinchStartSpan = None
+            self._pinchMid = None
             return True
         return both
 
@@ -2415,6 +2422,57 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if abs(factor - 1.0) > 1e-4:
             self._zoom(factor, quiet=True)
         self._turnBundleBetween(lastVector, vector)
+        self._moveBundleWithHands()
+
+    def _physicalMatrices(self):
+        renderWindow = slicer.modules.virtualreality.viewWidget().renderWindow()
+        if renderWindow is None:
+            return None
+        physicalToWorld = vtk.vtkMatrix4x4()
+        renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
+        worldToPhysical = vtk.vtkMatrix4x4()
+        vtk.vtkMatrix4x4.Invert(physicalToWorld, worldToPhysical)
+        return renderWindow, physicalToWorld, worldToPhysical
+
+    def _handMidPhysical(self):
+        matrices = self._physicalMatrices()
+        vector = self._handVector()
+        node = slicer.mrmlScene.GetFirstNodeByName(LEFT_CONTROLLER_NODE_NAME)
+        if matrices is None or vector is None or node is None:
+            return None
+        m = vtk.vtkMatrix4x4()
+        node.GetMatrixTransformToWorld(m)
+        mid = [m.GetElement(r, 3) + vector[r] / 2.0 for r in range(3)]
+        return list(_transformPoint(matrices[2], mid))
+
+    def _moveBundleWithHands(self):
+        mid, last = self._handMidPhysical(), self._pinchMid
+        self._pinchMid = mid
+        head = self._headTransformNode
+        matrices = self._physicalMatrices()
+        if mid is None or last is None or head is None or matrices is None:
+            return
+        renderWindow, physicalToWorld, worldToPhysical = matrices
+        delta = [m - l for m, l in zip(mid, last)]
+        up = _normalize(renderWindow.GetPhysicalViewUp())
+        h = vtk.vtkMatrix4x4()
+        head.GetMatrixTransformToWorld(h)
+        forward = [sum(worldToPhysical.GetElement(r, c) * -h.GetElement(c, 2) for c in range(3)) for r in range(3)]
+        rise = sum(f * u for f, u in zip(forward, up))
+        forward = _normalize([f - rise * u for f, u in zip(forward, up)])
+        depth = sum(d * f for d, f in zip(delta, forward))
+        delta = [d - depth * f for d, f in zip(delta, forward)]
+        size = _norm(delta)
+        if size < 1e-5:
+            return
+        if size > PINCH_MOVE_MAX_M:
+            delta = [d * PINCH_MOVE_MAX_M / size for d in delta]
+            size = PINCH_MOVE_MAX_M
+        shift = [sum(physicalToWorld.GetElement(r, c) * delta[c] for c in range(3)) for r in range(3)]
+        move = vtk.vtkTransform()
+        move.Translate(*shift)
+        self._rotateBundle(move.GetMatrix())
+        self._pinchMovedM += size
 
     def _menuPointTick(self):
         node = slicer.mrmlScene.GetFirstNodeByName(RIGHT_CONTROLLER_NODE_NAME)

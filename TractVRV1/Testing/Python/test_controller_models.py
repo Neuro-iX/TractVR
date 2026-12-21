@@ -3,6 +3,7 @@ import math
 import os
 import struct
 import sys
+import shutil
 import tempfile
 import unittest
 
@@ -38,10 +39,16 @@ class FitMatrixTest(unittest.TestCase):
     def test_down_and_back_move_the_model_origin(self):
         self.assertEqual(place(cm.fitMatrix((45.0, 15.0, 40.0)), [0.0, 0.0, 0.0]), [0.0, -0.015, 0.04])
 
+    def test_size_scales_the_model_but_not_the_shift(self):
+        matrix = cm.fitMatrix((0.0, 15.0, 40.0, 110.0))
+        self.assertAlmostEqual(place(matrix, [0.1, 0.0, 0.0])[0], 0.11)
+        self.assertEqual(place(matrix, [0.0, 0.0, 0.0]), [0.0, -0.015, 0.04])
+
 
 class CorrectInstalledTest(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder)
         os.makedirs(os.path.join(self.folder, cm.QUEST_FOLDER))
         self.paths = [os.path.join(self.folder, cm.QUEST_FOLDER, f"{hand}.glb") for hand in cm.HANDS]
         for path in self.paths:
@@ -80,8 +87,13 @@ class CorrectInstalledTest(unittest.TestCase):
         document, rest = cm._read(self.paths[0] + ".tmp")
         document["nodes"][0]["extras"] = {"tractvrPitchDeg": 45.0}
         cm._write(self.paths[0], document, rest)
-        self.assertEqual(cm.glbFit(self.paths[0]), (45.0, 0.0, 0.0))
+        self.assertEqual(cm.glbFit(self.paths[0]), (45.0, 0.0, 0.0, 100.0))
         self.assertIn(self.paths[0], cm.correctInstalled(self.folder, (45.0, 15.0, 40.0)))
+
+    def test_model_from_the_three_value_version_is_resized(self):
+        cm.correctInstalled(self.folder, (45.0, 15.0, 40.0))
+        self.assertEqual(cm.glbFit(self.paths[0]), (45.0, 15.0, 40.0, 100.0))
+        self.assertEqual(cm.correctInstalled(self.folder, (45.0, 15.0, 40.0, 110.0)), self.paths)
 
     def test_refuses_a_tilted_model_without_its_original(self):
         cm.correctInstalled(self.folder, (45.0, 15.0, 40.0))

@@ -11,14 +11,21 @@ QUEST_FOLDER = "meta_quest_touch_plus"
 HANDS = ("left", "right")
 FIT_SETTINGS = (("TractVR/ControllerModelPitchDeg", 45.0),
                 ("TractVR/ControllerModelDownMm", 15.0),
-                ("TractVR/ControllerModelBackMm", 40.0))
-NO_FIT = (0.0, 0.0, 0.0)
+                ("TractVR/ControllerModelBackMm", 40.0),
+                ("TractVR/ControllerModelSizePct", 110.0))
+NO_FIT = (0.0, 0.0, 0.0, 100.0)
+
+
+def fullFit(fit):
+    fit = tuple(float(v) for v in fit)
+    return fit + NO_FIT[len(fit):]
 
 
 def fitMatrix(fit):
-    degrees, downMm, backMm = fit
-    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
-    return [1.0, 0.0, 0.0, 0.0,
+    degrees, downMm, backMm, sizePct = fullFit(fit)
+    k = sizePct / 100.0
+    c, s = k * math.cos(math.radians(degrees)), k * math.sin(math.radians(degrees))
+    return [k, 0.0, 0.0, 0.0,
             0.0, c, s, 0.0,
             0.0, -s, c, 0.0,
             0.0, -downMm / 1000.0, backMm / 1000.0, 1.0]
@@ -47,15 +54,15 @@ def glbFit(path):
     extras = document["nodes"][0].get("extras", {})
     fit = extras.get(FIT_KEY)
     if fit is None and "tractvrPitchDeg" in extras:
-        fit = [extras["tractvrPitchDeg"], 0.0, 0.0]
-    return None if fit is None else tuple(float(v) for v in fit)
+        fit = [extras["tractvrPitchDeg"]]
+    return None if fit is None else fullFit(fit)
 
 
 def fitGlb(source, target, fit):
     document, rest = _read(source)
     root = document["nodes"][0]
     root["matrix"] = fitMatrix(fit)
-    root.setdefault("extras", {})[FIT_KEY] = [float(v) for v in fit]
+    root.setdefault("extras", {})[FIT_KEY] = list(fullFit(fit))
     _write(target, document, rest)
 
 
@@ -64,7 +71,7 @@ def originalPath(path):
 
 
 def correctInstalled(modelsFolder, fit):
-    fit = tuple(float(v) for v in fit)
+    fit = fullFit(fit)
     changed = []
     for hand in HANDS:
         path = os.path.join(modelsFolder, QUEST_FOLDER, f"{hand}.glb")

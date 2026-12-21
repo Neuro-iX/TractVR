@@ -843,7 +843,8 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         section.collapsed = True
         form = qt.QFormLayout(section)
         self._fitBoxes = []
-        limits = (("Tilt up (degrees)", -90.0, 90.0, 1.0), ("Down (mm)", -100.0, 100.0, 1.0), ("Back (mm)", -100.0, 100.0, 1.0))
+        limits = (("Tilt up (degrees)", -90.0, 90.0, 1.0), ("Down (mm)", -100.0, 100.0, 1.0), ("Back (mm)", -100.0, 100.0, 1.0),
+                  ("Size (%)", 50.0, 200.0, 5.0))
         for (label, low, high, step), value in zip(limits, self.logic.controllerFit()):
             box = qt.QDoubleSpinBox()
             box.decimals = 0
@@ -1253,7 +1254,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def correctControllerModels(self):
         if not hasattr(slicer.modules, "virtualreality"):
             return False
-        degrees, downMm, backMm = fit = self.controllerFit()
+        degrees, downMm, backMm, sizePct = fit = self.controllerFit()
         started = time.perf_counter()
         try:
             folder = slicer.modules.virtualreality.logic().ComputeControllerModelsPath()
@@ -1262,8 +1263,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             print(f"[VR][controllers] models left as installed: {error}")
             return False
         if changed:
-            print(f"[VR][controllers] Quest controller models pitched up {degrees:g} degrees, moved {downMm:g} mm down "
-                  f"and {backMm:g} mm back in {(time.perf_counter() - started) * 1000.0:.0f} ms.")
+            print(f"[VR][controllers] Quest controller models pitched up {degrees:g} degrees, moved {downMm:g} mm down, "
+                  f"{backMm:g} mm back and sized {sizePct:g}% in {(time.perf_counter() - started) * 1000.0:.0f} ms.")
         return bool(changed)
 
     def applyControllerFit(self, fit):

@@ -90,6 +90,7 @@ Slicer writes one log per session in `%LOCALAPPDATA%\Temp\Slicer\`, named `Slice
 | Black background, console says another backend | `Passthrough enabled (headset running on OpenVR)` | Set **XR backend** to **OpenXR** in the **Virtual Reality** module and click **Start VR** again. |
 | Camera view only when stepping back | No Slicer message | That is the Quest boundary view, not passthrough. See the first row. |
 | VR does not start, or SteamVR asks to continue a game | The log's `Runtime Name:` line names SteamVR | SteamVR took over the OpenXR runtime. Set Meta Horizon Link as the active OpenXR runtime in the Link app (section 2), uninstall SteamVR, then restart Slicer. TractVR does not use SteamVR. |
+| A message says VR could not start | `Failed to initialize OpenXR RenderWindow`, then `XR_ERROR_LIMIT_REACHED` on later tries | The headset was not ready when Slicer first asked for it, and the runtime refuses new tries from the same Slicer. Put the headset on, launch Quest Link, click **Restart Slicer**, then **Start VR**. |
 | Nothing shows in the headset | | Link is not active. Turn on **Unknown sources** and launch Quest Link from the headset (section 3). |
 | Red cube moves but B removes no fibers | Error in `onCubeCreate` | The cube was created before the fiber bundle loaded. Restart Slicer and load the fiber bundle first. The current version refuses to create the cube without a fiber bundle. |
 | Slicer fails with "CTKCore.dll not found" | | The taskbar icon starts `SlicerApp-real.exe`. See section 4. |

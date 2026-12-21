@@ -34,6 +34,7 @@ from TractVRV1Lib import file_browser
 from TractVRV1Lib import voice
 from TractVRV1Lib import voice_commands
 from TractVRV1Lib import input_hook
+from TractVRV1Lib import controller_models
 from TractVRV1Lib.vr_keyboard import CANCEL as KEYBOARD_CANCEL, DONE as KEYBOARD_DONE, VRKeyboard
 from TractVRV1Lib.vr_menu import (MENU_MAIN_ROWS, MENU_TAB_CHANGES, MENU_TAB_CLOSES, MENU_TAB_FEW,
                                   MENU_TAB_OFF, MENU_TAB_OPENS, MENU_TEXT, MENU_TEXT_OFF, VRMenu)
@@ -805,6 +806,7 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         # in batch mode, without a graphical user interface.
         self.logic = TractVRV1Logic()
         self.logic.startHangWatch()
+        self.logic.correctControllerModels()
         self.logic.ui = self.ui
 
         # Connections
@@ -1211,6 +1213,24 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._hangHeartbeat.timeout.connect(self._armFreezeWatchdog)
         self._hangHeartbeat.start()
         self._armFreezeWatchdog()
+
+    def correctControllerModels(self):
+        if not hasattr(slicer.modules, "virtualreality"):
+            return
+        settings = qt.QSettings()
+        if settings.value(controller_models.PITCH_SETTING) is None:
+            settings.setValue(controller_models.PITCH_SETTING, controller_models.DEFAULT_PITCH_DEG)
+        degrees = float(settings.value(controller_models.PITCH_SETTING))
+        started = time.perf_counter()
+        try:
+            folder = slicer.modules.virtualreality.logic().ComputeControllerModelsPath()
+            changed = controller_models.correctInstalled(folder, degrees)
+        except (OSError, ValueError) as error:
+            print(f"[VR][controllers] models left as installed: {error}")
+            return
+        if changed:
+            print(f"[VR][controllers] Quest controller models pitched up {degrees:g} degrees "
+                  f"in {(time.perf_counter() - started) * 1000.0:.0f} ms. Set {controller_models.PITCH_SETTING} to tune it.")
 
     def stopHangWatch(self):
         if self._hangHeartbeat is not None:

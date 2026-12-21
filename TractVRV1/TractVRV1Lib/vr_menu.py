@@ -329,6 +329,9 @@ class _Panel:
         back = x <= -self.width / 2.0 + MENU_HIGHLIGHT_INSET_M + MENU_TAB_WIDTH_M + MENU_BACK_ZONE_M
         return item, back, y > self._rowY(slot + 1)
 
+    def shownItems(self):
+        return self._slots()
+
     def scrollEdge(self, item):
         slots = self._slots()
         window = slots[min(self.pinned, len(slots)):]
@@ -501,7 +504,7 @@ class VRMenu:
             return "detail"
         return "sub" if self.subOpen else "main"
 
-    def _openPanels(self):
+    def openPanels(self):
         panels = [("main", self.main)]
         if self.subOpen:
             panels.append(("sub", self.sub))
@@ -511,7 +514,7 @@ class VRMenu:
 
     def point(self, origin, direction, worldPerMeter):
         best = None
-        for name, panel in self._openPanels():
+        for name, panel in self.openPanels():
             toLocal = vtk.vtkMatrix4x4()
             vtk.vtkMatrix4x4.Invert(panel.matrix, toLocal)
             o = toLocal.MultiplyPoint(tuple(origin) + (1.0,))

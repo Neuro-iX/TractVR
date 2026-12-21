@@ -115,6 +115,29 @@ class ParseTest(unittest.TestCase):
         self.assertIn("color clusters", grammar)
 
 
+class MenuRowTest(unittest.TestCase):
+    def test_row_name_is_a_command(self):
+        self.assertEqual(voice_commands.parse("fiber features")[0], ["fiber features"])
+
+    def test_longer_command_still_wins_over_its_row(self):
+        self.assertEqual(voice_commands.parse("fibers on")[0], ["fibers on"])
+        self.assertEqual(voice_commands.parse("load bundle")[0], ["load bundle"])
+
+    def test_us_spelling_reaches_the_colouring_row(self):
+        self.assertEqual(voice_commands.parse("coloring by")[0], ["colouring by"])
+
+    def test_again_does_not_repeat_a_row_pick(self):
+        sequencer = voice_commands.Sequencer()
+        sequencer.resolve("thicker", 0.0)
+        sequencer.resolve("opacity", 1.0)
+        self.assertEqual(sequencer.resolve("again", 2.0)[0], "thicker")
+
+    def test_every_row_phrase_is_in_the_grammar(self):
+        grammar = set(voice_commands.grammar())
+        for command in voice_commands.MENU_ROW_COMMANDS:
+            self.assertTrue(set(voice_commands.voskPhrases(command)) & grammar, command)
+
+
 class NamedTargetTest(unittest.TestCase):
     def test_name_without_side_covers_both_sides(self):
         self.assertEqual(voice_commands.namedTarget("show hippocampus"),
@@ -201,8 +224,13 @@ class RecapTest(unittest.TestCase):
     def test_recap_names_every_word_of_every_command(self):
         words = " ".join(voice_commands.recapRows()).lower().replace(",", " ").replace(":", " ").split()
         for command in voice_commands.COMMANDS:
+            if command in voice_commands.MENU_ROW_COMMANDS:
+                continue
             for word in command.split():
                 self.assertIn(word, words, command)
+
+    def test_recap_tells_how_to_pick_a_menu_row(self):
+        self.assertTrue(any("row" in row for row in voice_commands.recapRows()))
 
     def test_rows_fit_the_panel(self):
         for row in voice_commands.recapRows():

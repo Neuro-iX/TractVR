@@ -7,7 +7,7 @@ BINDING_FILE = "vtk_openxr_binding_khr_simple_controller.json"
 BACKUP_SUFFIX = ".tractvr-original"
 CONTROLLER_TYPE = "khr_simple"
 MENU_ACTION = "left_menu_click"
-TRIGGER_ACTION = "right_trigger_click"
+PINCH_ACTION = "right_system_click"
 BINDING = {
     "interaction_profile": "/interaction_profiles/khr/simple_controller",
     "bindings": {
@@ -15,7 +15,7 @@ BINDING = {
             "sources": [
                 {"path": "/user/hand/left/input/menu", "inputs": {"click": {"output": MENU_ACTION}}},
                 {"path": "/user/hand/left/input/select", "inputs": {"click": {"output": MENU_ACTION}}},
-                {"path": "/user/hand/right/input/select", "inputs": {"click": {"output": TRIGGER_ACTION}}},
+                {"path": "/user/hand/right/input/select", "inputs": {"click": {"output": PINCH_ACTION}}},
                 {"path": "/user/hand/left/input/grip", "inputs": {"pose": {"output": "left_grip_pose"}}},
                 {"path": "/user/hand/right/input/grip", "inputs": {"pose": {"output": "right_grip_pose"}}},
                 {"path": "/user/hand/left/input/aim", "inputs": {"pose": {"output": "handpose"}}},
@@ -45,7 +45,7 @@ def install(folder):
     with open(actionsPath, encoding="utf-8") as f:
         actions = json.load(f)
     names = [a.get("name") for a in actions.get("actions", [])]
-    if MENU_ACTION not in names or TRIGGER_ACTION not in names:
+    if MENU_ACTION not in names or PINCH_ACTION not in names:
         return False
     bindingPath = os.path.join(folder, BINDING_FILE)
     changed = False

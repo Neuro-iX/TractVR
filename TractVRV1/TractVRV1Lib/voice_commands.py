@@ -33,6 +33,13 @@ COMMAND_GROUPS = (
     ("Stop", ("stop session", "confirm")),
     ("Voice", ("commands", "voice off")),
 )
+MENU_ROW_GROUPS = (
+    ("Menu", ("mri", "structures", "surfaces", "tool features", "fiber features", "passthrough", "input mode")),
+    ("Menu", ("keyboard mouse keys", "load", "save fiber bundle", "voice commands")),
+    ("Rows", ("mode", "fiber bundle", "subject folder", "folder", "name", "save", "voice", "plane", "wall")),
+    ("Rows", ("fibers", "thickness", "opacity", "darkness", "colouring by", "tool", "size", "selection type")),
+    ("Rows", ("distance", "number", "number size")),
+)
 STRUCTURE_NAMES = {
     "hippocampus": ("Hippocampus",),
     "amygdala": ("Amygdala",),
@@ -61,11 +68,13 @@ def _namedCommands():
     return tuple(commands)
 
 
-FIXED_COMMANDS = tuple(command for _, commands in COMMAND_GROUPS for command in commands)
+MENU_ROW_COMMANDS = tuple(command for _, commands in MENU_ROW_GROUPS for command in commands)
+FIXED_COMMANDS = tuple(command for _, commands in COMMAND_GROUPS for command in commands) + MENU_ROW_COMMANDS
 NAMED_COMMANDS = _namedCommands()
 COMMANDS = FIXED_COMMANDS + NAMED_COMMANDS
 VOSK_SPELLING = {
     "colour": ("color",),
+    "colouring": ("coloring",),
     "centre": ("center",),
     "unfix": ("un fix",),
     "passthrough": ("pass through",),
@@ -79,7 +88,7 @@ TIMES_PHRASES = tuple(f"{number} {times}" for number in NUMBER_WORDS for times i
 ALIASES = {"recenter": "centre", "rotate": "rotation", "faster": "quicker rotation", "slower": "slower rotation"}
 SHORT_FORMS = {command.split()[1]: command for command in COMMANDS if command.startswith("colour ")}
 SHORT_FORMS.update(ALIASES)
-NO_REPEAT = ("again", "update fiber", "save bundle", "stop session", "confirm")
+NO_REPEAT = ("again", "update fiber", "save bundle", "stop session", "confirm") + MENU_ROW_COMMANDS
 CONFIRM_SECONDS = 5.0
 ROTATION_START_DEG_PER_S = 15.0
 ROTATION_STEP = 1.5
@@ -210,6 +219,7 @@ def recapRows():
     names = [*STRUCTURE_NAMES, *SURFACE_NAMES]
     rows.append("Also: " + ", ".join(ALIASES))
     rows.append("Repeat: any command + one to ten times")
+    rows.append("Menu open: say a row you see to pick it")
     rows.append("Show, hide: optional left, right + name")
     rows.extend("Names: " + ", ".join(names[i:i + RECAP_NAMES_PER_ROW])
                 for i in range(0, len(names), RECAP_NAMES_PER_ROW))

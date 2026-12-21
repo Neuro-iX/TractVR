@@ -10,7 +10,7 @@ from TractVRV1Lib import hand_menu
 
 ACTIONS = {
     "default_bindings": [{"binding_url": "vtk_openxr_binding_oculus_touch_controller.json", "controller_type": "oculus_touch"}],
-    "actions": [{"name": "left_menu_click", "type": "boolean"}, {"name": "right_trigger_click", "type": "boolean"}],
+    "actions": [{"name": "left_menu_click", "type": "boolean"}, {"name": "right_system_click", "type": "boolean"}],
 }
 
 
@@ -44,7 +44,7 @@ class HandMenuTest(unittest.TestCase):
                    if "click" in s["inputs"]]
         self.assertEqual(sources, [("/user/hand/left/input/menu", "left_menu_click"),
                                    ("/user/hand/left/input/select", "left_menu_click"),
-                                   ("/user/hand/right/input/select", "right_trigger_click")])
+                                   ("/user/hand/right/input/select", "right_system_click")])
 
     def test_install_rewrites_an_older_hand_binding(self):
         hand_menu.install(self.folder)

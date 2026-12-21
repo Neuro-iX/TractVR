@@ -31,6 +31,7 @@ from TractVRV1Lib.wall_slices import WALL_ORDERS, WallSlices
 from TractVRV1Lib import slice_facing
 from TractVRV1Lib import fiber_colouring
 from TractVRV1Lib import network_drives
+from TractVRV1Lib import vr_menu
 from TractVRV1Lib import stall_dump
 from TractVRV1Lib import hand_menu
 from TractVRV1Lib import file_browser
@@ -81,9 +82,13 @@ PINCH_ZOOM_MAX_STEP = 1.25
 PINCH_TURN_MAX_DEG = 20.0
 PINCH_TURN_MIN_DEG = 0.02
 MENU_POINT_SCROLL_S = 0.35
+LONG_PINCH_S = 0.5
+FIBER_PICK_MM = 10.0
+FIBER_PICK_COLOR = (1.0, 0.9, 0.1)
+FIBER_PICK_WIDTH_PX = 4.0
 HEAD_POSE_WAIT_S = 3.0
 HEAD_POSE_MOVED = 1e-4
-KM_PASS_EVENTS = ("LeftMenuClickEvent", "RightTriggerClickEvent")
+KM_PASS_EVENTS = ("LeftMenuClickEvent", "RightSystemClickEvent")
 MENU_BELOW_GAZE_DEG = 35.0
 MENU_LIFT_M = 0.10
 FIBER_WIDTH_PX = 1.0
@@ -149,6 +154,10 @@ MODE_SWITCH_COOLDOWN_S = 4.0
 #
 # TractVR
 #
+
+def _rowHead(text):
+    return " ".join(str(text).split(":")[0].replace("+", " ").lower().split())
+
 
 def _norm(v):
     return math.sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2])
@@ -1142,6 +1151,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._menuHoverItem = None
         self._menuScrollAt = None
         self._rightPickHeld = False
+        self._rightPinchAt = None
+        self._fiberLocator = None
+        self._pickedFiber = None
+        self._pickedFiberActor = None
         self._installHandMenu()
         self._frameTimer = None
         self._hookRetryAt = 0.0
@@ -1651,6 +1664,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     )
                     self._buttonObserversIds.append(self._rightTriggerObserverTag)
 
+                    self._rightPinchObserverTag = self.vrInteractor.AddObserver(
+                        ControllerEvents.RightSystemClickEvent, self._onRightPinchEvent, highPriority
+                    )
+                    self._buttonObserversIds.append(self._rightPinchObserverTag)
+
                     for eventId, handler in (
                         (ControllerEvents.LeftButton1ClickEvent, self._onShrinkToolEvent),
                         (ControllerEvents.LeftButton2ClickEvent, self._onGrowToolEvent),
@@ -1664,7 +1682,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                         "LeftThumbstickClickEvent", "LeftThumbstickEvent", "RightThumbstickEvent",
                         "LeftGripClickEvent", "RightGripClickEvent", "RightTriggerClickEvent",
                         "LeftButton1ClickEvent", "LeftButton2ClickEvent", "LeftTriggerClickEvent",
-                        "LeftMenuClickEvent")], highPriority + 1.0)
+                        "LeftMenuClickEvent", "RightSystemClickEvent")], highPriority + 1.0)
                     print("[VR] Per-control OpenXR events registered (Slicer 5.12.3+).")
                     self._startFrameTimer()
                 except Exception as e:
@@ -1838,6 +1856,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._vrRenderer.RemoveObserver(self._rayWidthTag)
         self._rayWidthTag = None
         self._syncBackgroundAlpha(restore=True)
+        self._clearPickedFiber()
         self._vrRenderer = None
         if self._stallTimer is not None:
             self._stallTimer.stop()
@@ -2172,6 +2191,131 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._holdSlice(1, pressed)
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
+    def _onRightPinchEvent(self, caller, event, calldata):
+        caller.GetCommand(self._rightPinchObserverTag).AbortFlagOn()
+        pressed = self._isButtonPress("rightPinch", calldata)
+        print(f"[VR][input] right hand pinch {'press' if pressed else 'release'}")
+        self._rightPinch = pressed
+        if self._pinchZoomChanged():
+            return
+        if not pressed:
+            held, self._rightPinchAt = self._rightPinchAt, None
+            if self._rightPickHeld:
+                self._rightPickHeld = False
+            elif held is not None:
+                self._pickFiberNearHand()
+            return
+        if self.menu.isOpen and not self.keyboard.isOpen and self._menuPointPick():
+            self._rightPickHeld = True
+            return
+        self._rightPinchAt = time.monotonic()
+
+    def _rightPinchTick(self):
+        at = self._rightPinchAt
+        if at is not None and time.monotonic() - at >= LONG_PINCH_S:
+            self._rightPinchAt = None
+            print("[VR][input] long right hand pinch: recentre the bundle")
+            self._recenterFiberBundleInView()
+        actor = self._pickedFiberActor
+        if actor is None:
+            return
+        if self._pickedFiber is None or self._pickedFiber[0] is not self._currentBundlePolyData():
+            self._clearPickedFiber()
+            return
+        toWorld = self._bundleToWorld()
+        actor.SetUserMatrix(toWorld if toWorld is not None else vtk.vtkMatrix4x4())
+
+    def _pickFiberNearHand(self):
+        polyData = self._currentBundlePolyData()
+        node = slicer.mrmlScene.GetFirstNodeByName(RIGHT_CONTROLLER_NODE_NAME)
+        viewer = self._viewerOrigin()
+        if polyData is None or polyData.GetNumberOfLines() == 0 or node is None or viewer is None:
+            print("[VR][fiber] short right pinch: no fiber bundle or hand pose to pick from.")
+            return
+        worldPerMm = viewer[1] / 1000.0
+        hand = vtk.vtkMatrix4x4()
+        node.GetMatrixTransformToWorld(hand)
+        point = [hand.GetElement(r, 3) for r in range(3)]
+        toWorld = self._bundleToWorld()
+        if toWorld is not None:
+            fromWorld = vtk.vtkMatrix4x4()
+            vtk.vtkMatrix4x4.Invert(toWorld, fromWorld)
+            point = list(_transformPoint(fromWorld, point))
+        started = time.perf_counter()
+        locator = self._fiberLocatorFor(polyData)
+        closest = [0.0, 0.0, 0.0]
+        cellId, subId, distance2 = vtk.reference(0), vtk.reference(0), vtk.reference(0.0)
+        found = locator.FindClosestPointWithinRadius(point, FIBER_PICK_MM * worldPerMm, closest, cellId, subId, distance2)
+        searchMs = (time.perf_counter() - started) * 1000.0
+        if not found:
+            self._clearPickedFiber()
+            print(f"[VR][fiber] short right pinch: no fiber within {FIBER_PICK_MM:.0f} mm of the hand, "
+                  f"selection cleared ({searchMs:.0f} ms).")
+            return
+        self._showPickedFiber(polyData, int(cellId))
+        print(f"[VR][fiber] short right pinch: fiber {int(cellId)} selected, "
+              f"{math.sqrt(float(distance2)) / worldPerMm:.1f} mm from the hand ({searchMs:.0f} ms).")
+
+    def _fiberLocatorFor(self, polyData):
+        cached = self._fiberLocator
+        if cached is not None and cached[0] is polyData and cached[1] == polyData.GetMTime():
+            return cached[2]
+        locator = vtk.vtkStaticCellLocator()
+        locator.SetDataSet(polyData)
+        locator.BuildLocator()
+        self._fiberLocator = (polyData, polyData.GetMTime(), locator)
+        return locator
+
+    def _showPickedFiber(self, polyData, cellId):
+        self._clearPickedFiber()
+        if self._vrRenderer is None:
+            return
+        source = polyData.GetCell(cellId).GetPoints()
+        points = vtk.vtkPoints()
+        points.DeepCopy(source)
+        line = vtk.vtkCellArray()
+        line.InsertNextCell(points.GetNumberOfPoints())
+        for i in range(points.GetNumberOfPoints()):
+            line.InsertCellPoint(i)
+        fiber = vtk.vtkPolyData()
+        fiber.SetPoints(points)
+        fiber.SetLines(line)
+        mapper = vtk.vtkPolyDataMapper()
+        mapper.SetInputData(fiber)
+        actor = vtk.vtkActor()
+        actor.SetMapper(mapper)
+        actor.GetProperty().SetColor(*FIBER_PICK_COLOR)
+        actor.GetProperty().SetLineWidth(FIBER_PICK_WIDTH_PX)
+        actor.GetProperty().SetAmbient(1.0)
+        actor.GetProperty().SetDiffuse(0.0)
+        actor.PickableOff()
+        toWorld = self._bundleToWorld()
+        actor.SetUserMatrix(toWorld if toWorld is not None else vtk.vtkMatrix4x4())
+        self._vrRenderer.AddViewProp(actor)
+        self._pickedFiber = (polyData, cellId)
+        self._pickedFiberActor = actor
+
+    def _clearPickedFiber(self):
+        if self._pickedFiberActor is not None and self._vrRenderer is not None:
+            self._vrRenderer.RemoveViewProp(self._pickedFiberActor)
+        self._pickedFiberActor = None
+        self._pickedFiber = None
+
+    def _voiceMenuRow(self, phrase):
+        if not self.menu.isOpen:
+            print(f"[VR][voice] {phrase}: open the menu first.")
+            return
+        for name, panel in reversed(self.menu.openPanels()):
+            for item in panel.shownItems():
+                heads = {_rowHead(panel.items[item])}
+                if name == "main":
+                    heads.add(_rowHead(self.menu.mainRows[item]))
+                if phrase in heads:
+                    self._menuPick(vr_menu.MenuPoint(name, item, False, True), "voice")
+                    return
+        print(f"[VR][voice] {phrase}: no such row on the menu panels shown now.")
+
+    @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onMenuButtonEvent(self, caller, event, calldata):
         pressed = self._isButtonPress("menu", calldata)
         print(f"[VR][menu] menu button {'press' if pressed else 'release'}")
@@ -2187,6 +2331,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if both and not self._pinchZooming:
             self._pinchZooming = True
             self._pinchChorded = True
+            self._rightPinchAt = None
             self._holdSlice(1, False)
             self._stopSpin("both hands took the bundle")
             self._pinchVector = self._handVector()
@@ -2198,7 +2343,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if not both and self._pinchZooming:
             self._pinchZooming = False
             if self._pinchStartSpan and self._pinchSpan:
-                print(f"[VR][input] pinch zoom ended: hands {self._pinchStartSpan:.0f} mm then {self._pinchSpan:.0f} mm apart, "
+                perCm = (self._viewerOrigin() or (None, 1000.0))[1] / 100.0
+                print(f"[VR][input] pinch zoom ended: hands {self._pinchStartSpan / perCm:.0f} cm then {self._pinchSpan / perCm:.0f} cm apart, "
                       f"bundle turned {self._pinchTurnDeg:.0f}°")
             self._pinchSpan = None
             self._pinchVector = None
@@ -2289,12 +2435,16 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         point = self._menuPoint
         if point is None:
             return False
+        self._menuPick(point, "hand")
+        return True
+
+    def _menuPick(self, point, by):
         if point.panel == self.menu.activeName and point.back:
-            print(f"[VR][menu] hand pick: back on the {point.panel} panel")
+            print(f"[VR][menu] {by} pick: back on the {point.panel} panel")
             self._menuStickLeft()
-            return True
+            return
         if point.item is None:
-            return True
+            return
         if point.panel != self.menu.activeName:
             if self._browserOpen():
                 self._closeBrowser()
@@ -2306,14 +2456,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if point.item != active.highlight:
             self.menu.move(point.item - active.highlight)
         self._menuHoverItem = point.item
-        print(f"[VR][menu] hand pick: {point.panel} row {point.item}")
+        print(f"[VR][menu] {by} pick: {point.panel} row {point.item}")
         if self._menuValueOpen():
             self._menuStickUpDown(-1 if point.upper else 1)
         else:
             self._menuStickRight()
         if self.menu.isOpen:
             self._updateMenuLabels()
-        return True
 
     def loadAnatomy(self, folder):
         started = time.perf_counter()
@@ -3634,6 +3783,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 actions[f"{kind} {mode.lower()}"] = lambda kind=kind, mode=mode: self._voiceAnatomyMode(kind, mode)
         for command in voice_commands.NAMED_COMMANDS:
             actions[command] = lambda command=command: self._voiceShowNamed(command)
+        for command in voice_commands.MENU_ROW_COMMANDS:
+            actions[command] = lambda command=command: self._voiceMenuRow(command)
         return actions
 
     def _voiceRotation(self, command):
@@ -4126,6 +4277,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._sliceTick()
         self._syncBackgroundAlpha()
         self._pinchZoomTick()
+        self._rightPinchTick()
         self._setVoiceRecording(not self.keyboard.isOpen)
         self._voiceTick()
         with self.profiler.timed("Right stick: fly where you look"):

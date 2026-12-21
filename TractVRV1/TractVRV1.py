@@ -82,8 +82,10 @@ PINCH_ZOOM_MAX_STEP = 1.25
 PINCH_TURN_MAX_DEG = 20.0
 PINCH_TURN_MIN_DEG = 0.02
 MENU_POINT_SCROLL_S = 0.35
-LONG_PINCH_S = 1.0
+LONG_PINCH_S = 0.8
 FIBER_PICK_MM = 10.0
+FIBER_PICK_REACH_MM = 100.0
+FIBER_PICK_STEP_MM = 5.0
 HEAD_POSE_WAIT_S = 3.0
 HEAD_POSE_MOVED = 1e-4
 KM_PASS_EVENTS = ("LeftMenuClickEvent", "RightSystemClickEvent")
@@ -2229,25 +2231,37 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         worldPerMm = viewer[1] / 1000.0
         hand = vtk.vtkMatrix4x4()
         node.GetMatrixTransformToWorld(hand)
-        point = [hand.GetElement(r, 3) for r in range(3)]
+        origin = [hand.GetElement(r, 3) for r in range(3)]
+        forward = _normalize([-hand.GetElement(r, 2) for r in range(3)])
         toWorld = self._bundleToWorld()
+        fromWorld = None
         if toWorld is not None:
             fromWorld = vtk.vtkMatrix4x4()
             vtk.vtkMatrix4x4.Invert(toWorld, fromWorld)
-            point = list(_transformPoint(fromWorld, point))
         started = time.perf_counter()
         locator = self._fiberLocatorFor(polyData)
-        closest = [0.0, 0.0, 0.0]
-        cellId, subId, distance2 = vtk.reference(0), vtk.reference(0), vtk.reference(0.0)
-        found = locator.FindClosestPointWithinRadius(point, FIBER_PICK_MM * worldPerMm, closest, cellId, subId, distance2)
+        best = None
+        steps = int(FIBER_PICK_REACH_MM / FIBER_PICK_STEP_MM)
+        for step in range(steps + 1):
+            reach = step * FIBER_PICK_STEP_MM
+            point = [origin[i] + forward[i] * reach * worldPerMm for i in range(3)]
+            if fromWorld is not None:
+                point = list(_transformPoint(fromWorld, point))
+            closest = [0.0, 0.0, 0.0]
+            cellId, subId, distance2 = vtk.reference(0), vtk.reference(0), vtk.reference(0.0)
+            locator.FindClosestPoint(point, closest, cellId, subId, distance2)
+            distanceMm = math.sqrt(float(distance2)) / worldPerMm
+            if best is None or distanceMm < best[0] - 1e-6:
+                best = (distanceMm, reach, closest, int(cellId))
         searchMs = (time.perf_counter() - started) * 1000.0
-        if not found:
-            print(f"[VR][fiber] short right pinch: no fiber within {FIBER_PICK_MM:.0f} mm of the hand, "
-                  f"the tool stays where it is ({searchMs:.0f} ms).")
+        distanceMm, reach, closest, cellId = best
+        if distanceMm > FIBER_PICK_MM:
+            print(f"[VR][fiber] short right pinch: nearest fiber {distanceMm:.1f} mm from the hand ray "
+                  f"at {reach:.0f} mm ahead, over the {FIBER_PICK_MM:.0f} mm limit, the tool stays where it is ({searchMs:.0f} ms).")
             return
         self._pinToolOnFiber(closest)
-        print(f"[VR][fiber] short right pinch: green {TOOL_MIN_SIZE_MM} mm sphere fixed on fiber {int(cellId)}, "
-              f"{math.sqrt(float(distance2)) / worldPerMm:.1f} mm from the hand ({searchMs:.0f} ms).")
+        print(f"[VR][fiber] short right pinch: green {TOOL_MIN_SIZE_MM} mm sphere fixed on fiber {cellId}, "
+              f"{distanceMm:.1f} mm from the hand ray at {reach:.0f} mm ahead ({searchMs:.0f} ms).")
 
     def _fiberLocatorFor(self, polyData):
         cached = self._fiberLocator

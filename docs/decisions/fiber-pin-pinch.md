@@ -21,3 +21,7 @@ The first headset test of the pick never picked. The log showed every right pinc
 - Q9. The sphere is 1 mm, the smallest size on the ladder.
 - Q10. Another short pinch moves the sphere to another fiber. A long pinch recentres and frees it. "unfix" and a mouse move free it too. The left hand does not free it.
 - Q11. Freeing the sphere restores the earlier tool's shape, size and colour. Choosing another tool or no tool drops the pin without a restore.
+
+## After the second headset test
+
+The second test logged 20 short pinches between 0.11 s and 0.7 s, and long ones from 1.09 s. Pinch length was not the fault. Eighteen of the short pinches found no fiber within 10 mm of the hand pose, which is Meta's aim pose and sits back from the fingertips. The search now runs along the aim line from the hand to 10 cm ahead, every 5 mm, and takes the fiber nearest that line. The log gives how far ahead the fiber was, so the reach can be tuned. The long-pinch limit dropped to 0.8 s, still above every short pinch logged. A larger radius at the hand was rejected, because it would pick fibers beside the hand rather than at the fingertips.

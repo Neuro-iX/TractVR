@@ -73,7 +73,7 @@ TOOL_CYCLE = ("cube", "sphere", None)
 TOOL_COLOR = (1.0, 0.0, 0.0)
 TOOL_KEEP_COLOR = (0.0, 1.0, 0.0)
 UNDO_FLASH_COLOR = (1.0, 0.9, 0.1)
-MENU_AHEAD_M = 0.45
+MENU_AHEAD_M = 0.9
 MENU_BELOW_GAZE_DEG = 35.0
 MENU_LIFT_M = 0.10
 FIBER_WIDTH_PX = 1.0
@@ -3367,6 +3367,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "closer": lambda: self._voiceToolStep("Distance", -1),
             "left": lambda: self._voiceSide(-1),
             "right": lambda: self._voiceSide(1),
+            "recentre": self._voiceRecentre,
             "keyboard mode": lambda: self._voiceInputMode(True),
             "mouse mode": lambda: self._voiceInputMode(True),
             "remotes mode": lambda: self._voiceInputMode(False),
@@ -3532,6 +3533,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             print("[VR][voice] left, right: the tool moves sideways in Keyboard+Mouse mode only. In Remotes mode it follows the remote.")
             return
         self._kmLateralMm = max(-km.LATERAL_MAX_MM, min(km.LATERAL_MAX_MM, self._kmLateralMm + step * km.VOICE_SIDE_STEP_MM))
+
+    def _voiceRecentre(self):
+        if not self._kmMode:
+            print("[VR][voice] recentre: the tool is on the remote's line in Remotes mode.")
+            return
+        self._kmLateralMm = 0.0
 
     def _voiceInputMode(self, on):
         self._kmWanted = on

@@ -4,7 +4,7 @@ COMMAND_GROUPS = (
     ("Tool", ("cube", "sphere", "no tool")),
     ("Size", ("bigger", "smaller")),
     ("Distance", ("further", "closer")),
-    ("Side", ("left", "right")),
+    ("Side", ("left", "right", "recentre")),
     ("Selection", ("positive", "negative")),
     ("Cut", ("update fiber", "undo")),
     ("Save", ("save bundle",)),
@@ -65,6 +65,7 @@ COMMANDS = FIXED_COMMANDS + NAMED_COMMANDS
 VOSK_SPELLING = {
     "colour": ("color",),
     "centre": ("center",),
+    "recentre": ("recenter",),
     "passthrough": ("pass through",),
     "putamen": ("pew tame in",),
     "caudate": ("caught eight", "cod eight"),
@@ -73,7 +74,9 @@ VOSK_SPELLING = {
 NUMBER_WORDS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 TIMES_WORDS = ("times", "time")
 TIMES_PHRASES = tuple(f"{number} {times}" for number in NUMBER_WORDS for times in TIMES_WORDS)
+ALIASES = {"rotate": "rotation", "faster": "quicker rotation", "slower": "slower rotation"}
 SHORT_FORMS = {command.split()[1]: command for command in COMMANDS if command.startswith("colour ")}
+SHORT_FORMS.update(ALIASES)
 NO_REPEAT = ("again", "update fiber", "save bundle", "stop session", "confirm")
 CONFIRM_SECONDS = 5.0
 ROTATION_START_DEG_PER_S = 15.0
@@ -203,6 +206,7 @@ def _recapCommands(commands):
 def recapRows():
     rows = [f"{group}: {', '.join(_recapCommands(commands))}" for group, commands in COMMAND_GROUPS]
     names = [*STRUCTURE_NAMES, *SURFACE_NAMES]
+    rows.append("Also: " + ", ".join(ALIASES))
     rows.append("Repeat: any command + one to ten times")
     rows.append("Show, hide: optional left, right + name")
     rows.extend("Names: " + ", ".join(names[i:i + RECAP_NAMES_PER_ROW])

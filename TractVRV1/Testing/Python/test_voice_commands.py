@@ -47,6 +47,29 @@ class ParseTest(unittest.TestCase):
     def test_number_without_times_is_unknown(self):
         self.assertEqual(voice_commands.parse("bigger three"), (["bigger"], 1))
 
+    def test_rotate_starts_the_rotation(self):
+        self.assertEqual(voice_commands.parse("rotate"), (["rotation"], 0))
+
+    def test_faster_times_steps_the_speed_each_time(self):
+        self.assertEqual(voice_commands.parse("faster three times"), (["quicker rotation"] * 3, 0))
+
+    def test_slower_alone_and_slower_rotation_match(self):
+        self.assertEqual(voice_commands.parse("slower slower rotation"), (["slower rotation"] * 2, 0))
+
+    def test_recenter_is_recognized(self):
+        self.assertEqual(voice_commands.parse("recenter"), (["recentre"], 0))
+
+    def test_aliases_are_in_the_grammar(self):
+        grammar = voice_commands.grammar()
+        for word in ("rotate", "faster", "slower", "recenter"):
+            self.assertIn(word, grammar)
+
+    def test_ten_faster_stops_at_the_maximum(self):
+        speed = voice_commands.ROTATION_START_DEG_PER_S
+        for command in voice_commands.parse("faster ten times")[0]:
+            speed = voice_commands.rotationSpeed(command, speed)
+        self.assertEqual(speed, voice_commands.ROTATION_MAX_DEG_PER_S)
+
     def test_mode_commands_parse(self):
         self.assertEqual(voice_commands.parse("keyboard mode mouse mode remotes mode"),
                          (["keyboard mode", "mouse mode", "remotes mode"], 0))

@@ -59,6 +59,7 @@ HEADSET_RECONNECT_AFTER_S = 3.0
 HEADSET_RECONNECT_EVERY_S = 15.0
 FRAMES_BEFORE_AUTO_RECONNECT = 30
 FREEZE_REARM_EVERY_S = 0.5
+HANG_HEARTBEAT_MS = 1000
 TOOL_SIZE_STEP_MM = 5
 TOOL_SIZE_LADDER_MM = (1, 3) + tuple(range(TOOL_SIZE_STEP_MM, TOOL_MAX_SIZE_MM + 1, TOOL_SIZE_STEP_MM))
 TOOL_START_SIZE_MM = {"cube": 10, "sphere": 20}
@@ -803,6 +804,7 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         # Create logic class. Logic implements all computations that should be possible to run
         # in batch mode, without a graphical user interface.
         self.logic = TractVRV1Logic()
+        self.logic.startHangWatch()
         self.logic.ui = self.ui
 
         # Connections
@@ -862,6 +864,8 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
     def cleanup(self) -> None:
         """Called when the application closes and the module widget is destroyed."""
         self.removeObservers()
+        if self.logic is not None:
+            self.logic.stopHangWatch()
 
     def enter(self) -> None:
         """Called each time the user opens this module."""
@@ -1027,6 +1031,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._freezeLog = None
         self._freezeArmedAt = float("-inf")
         self._stackWatcher = None
+        self._hangHeartbeat = None
         self._cutTimer = QTimer()
         self._cutTimer.setSingleShot(True)
         self._cutTimer.setInterval(CUT_REFRESH_MS)
@@ -1189,7 +1194,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             os.makedirs(folder, exist_ok=True)
             path = os.path.join(folder, f"TractVR_freeze_{datetime.now():%Y%m%d_%H%M%S}.txt")
             self._freezeLog = open(path, "w")
-            self._freezeLog.write(f"Python stacks dumped every {FREEZE_DUMP_AFTER_S:.0f} s while the VR frame loop stalls\n")
+            self._freezeLog.write(f"Python stacks dumped every {FREEZE_DUMP_AFTER_S:.0f} s while Slicer's main thread stalls\n")
             self._freezeLog.flush()
             self._startStackWatcher(path, folder)
         now = time.monotonic()
@@ -1197,6 +1202,21 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         self._freezeArmedAt = now
         faulthandler.dump_traceback_later(FREEZE_DUMP_AFTER_S, repeat=True, file=self._freezeLog)
+
+    def startHangWatch(self):
+        if self._hangHeartbeat is not None:
+            return
+        self._hangHeartbeat = QTimer()
+        self._hangHeartbeat.setInterval(HANG_HEARTBEAT_MS)
+        self._hangHeartbeat.timeout.connect(self._armFreezeWatchdog)
+        self._hangHeartbeat.start()
+        self._armFreezeWatchdog()
+
+    def stopHangWatch(self):
+        if self._hangHeartbeat is not None:
+            self._hangHeartbeat.stop()
+            self._hangHeartbeat = None
+        self._disarmFreezeWatchdog()
 
     def _startStackWatcher(self, freezeLog, folder):
         if os.name != "nt":
@@ -4099,7 +4119,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.keyboard.close()
         self._closeBrowser()
         self._restoreFlying()
-        self._disarmFreezeWatchdog()
         self._detachFrameObservers()
         self._teardownRoom()
         self._leftStickX = 0.0

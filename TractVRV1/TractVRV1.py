@@ -2097,13 +2097,18 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onLeftTriggerEvent(self, caller, event, calldata):
+        pressed = self._isButtonPress("leftTrigger", calldata)
+        if pressed:
+            print("[VR][input] left trigger press")
         with self.profiler.timed("Triggers: step MRI slice"):
-            self._holdSlice(-1, self._isButtonPress("leftTrigger", calldata))
+            self._holdSlice(-1, pressed)
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onRightTriggerEvent(self, caller, event, calldata):
         caller.GetCommand(self._rightTriggerObserverTag).AbortFlagOn()
         pressed = self._isButtonPress("rightTrigger", calldata)
+        if pressed:
+            print("[VR][input] right trigger press")
         if self.keyboard.isOpen:
             if not pressed:
                 self._holdSlice(1, False)

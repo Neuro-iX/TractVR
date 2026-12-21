@@ -6,19 +6,22 @@ import struct
 
 GLB_MAGIC = 0x46546C67
 JSON_CHUNK = 0x4E4F534A
-PITCH_KEY = "tractvrPitchDeg"
+FIT_KEY = "tractvrFit"
 QUEST_FOLDER = "meta_quest_touch_plus"
 HANDS = ("left", "right")
-DEFAULT_PITCH_DEG = 45.0
-PITCH_SETTING = "TractVR/ControllerModelPitchDeg"
+FIT_SETTINGS = (("TractVR/ControllerModelPitchDeg", 45.0),
+                ("TractVR/ControllerModelDownMm", 15.0),
+                ("TractVR/ControllerModelBackMm", 40.0))
+NO_FIT = (0.0, 0.0, 0.0)
 
 
-def pitchMatrix(degrees):
+def fitMatrix(fit):
+    degrees, downMm, backMm = fit
     c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
     return [1.0, 0.0, 0.0, 0.0,
             0.0, c, s, 0.0,
             0.0, -s, c, 0.0,
-            0.0, 0.0, 0.0, 1.0]
+            0.0, -downMm / 1000.0, backMm / 1000.0, 1.0]
 
 
 def _read(path):
@@ -39,16 +42,20 @@ def _write(path, document, rest):
         f.write(header + body + rest)
 
 
-def glbPitch(path):
+def glbFit(path):
     document, _ = _read(path)
-    return document["nodes"][0].get("extras", {}).get(PITCH_KEY)
+    extras = document["nodes"][0].get("extras", {})
+    fit = extras.get(FIT_KEY)
+    if fit is None and "tractvrPitchDeg" in extras:
+        fit = [extras["tractvrPitchDeg"], 0.0, 0.0]
+    return None if fit is None else tuple(float(v) for v in fit)
 
 
-def tiltGlb(source, target, degrees):
+def fitGlb(source, target, fit):
     document, rest = _read(source)
     root = document["nodes"][0]
-    root["matrix"] = pitchMatrix(degrees)
-    root.setdefault("extras", {})[PITCH_KEY] = degrees
+    root["matrix"] = fitMatrix(fit)
+    root.setdefault("extras", {})[FIT_KEY] = [float(v) for v in fit]
     _write(target, document, rest)
 
 
@@ -56,20 +63,22 @@ def originalPath(path):
     return path[:-len(".glb")] + ".orig.glb"
 
 
-def correctInstalled(modelsFolder, degrees):
+def correctInstalled(modelsFolder, fit):
+    fit = tuple(float(v) for v in fit)
     changed = []
     for hand in HANDS:
         path = os.path.join(modelsFolder, QUEST_FOLDER, f"{hand}.glb")
         original = originalPath(path)
+        current = glbFit(path)
         if not os.path.exists(original):
-            if glbPitch(path) is not None:
-                raise ValueError(f"{path} is already tilted and its original is missing")
+            if current is not None:
+                raise ValueError(f"{path} is already moved and its original is missing")
             shutil.copyfile(path, original)
-        if glbPitch(path) == degrees or (degrees == 0 and glbPitch(path) is None):
+        if current == fit or (fit == NO_FIT and current is None):
             continue
-        if degrees == 0:
+        if fit == NO_FIT:
             shutil.copyfile(original, path)
         else:
-            tiltGlb(original, path, degrees)
+            fitGlb(original, path, fit)
         changed.append(path)
     return changed

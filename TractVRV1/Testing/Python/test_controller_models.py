@@ -25,11 +25,18 @@ def rotate(matrix, point):
     return [sum(matrix[col * 4 + row] * point[col] for col in range(3)) for row in range(3)]
 
 
-class PitchMatrixTest(unittest.TestCase):
+def place(matrix, point):
+    return [sum(matrix[col * 4 + row] * point[col] for col in range(3)) + matrix[12 + row] for row in range(3)]
+
+
+class FitMatrixTest(unittest.TestCase):
     def test_positive_pitch_raises_the_front(self):
-        front = rotate(cm.pitchMatrix(45.0), [0.0, 0.0, -1.0])
+        front = rotate(cm.fitMatrix((45.0, 0.0, 0.0)), [0.0, 0.0, -1.0])
         self.assertAlmostEqual(front[1], math.sqrt(0.5))
         self.assertAlmostEqual(front[2], -math.sqrt(0.5))
+
+    def test_down_and_back_move_the_model_origin(self):
+        self.assertEqual(place(cm.fitMatrix((45.0, 15.0, 40.0)), [0.0, 0.0, 0.0]), [0.0, -0.015, 0.04])
 
 
 class CorrectInstalledTest(unittest.TestCase):
@@ -43,34 +50,44 @@ class CorrectInstalledTest(unittest.TestCase):
             self.original = f.read()
 
     def test_tilts_both_hands_and_keeps_the_binary_chunk(self):
-        self.assertEqual(cm.correctInstalled(self.folder, 45.0), self.paths)
+        self.assertEqual(cm.correctInstalled(self.folder, (45.0, 15.0, 40.0)), self.paths)
         document, rest = cm._read(self.paths[0])
-        self.assertEqual(document["nodes"][0]["matrix"], cm.pitchMatrix(45.0))
+        self.assertEqual(document["nodes"][0]["matrix"], cm.fitMatrix((45.0, 15.0, 40.0)))
         self.assertEqual(document["nodes"][1], {"name": "geometry_0", "mesh": 0})
         self.assertEqual(rest, BINARY)
 
     def test_second_run_changes_nothing(self):
-        cm.correctInstalled(self.folder, 45.0)
-        self.assertEqual(cm.correctInstalled(self.folder, 45.0), [])
+        cm.correctInstalled(self.folder, (45.0, 15.0, 40.0))
+        self.assertEqual(cm.correctInstalled(self.folder, (45.0, 15.0, 40.0)), [])
 
     def test_new_angle_starts_from_the_original(self):
-        cm.correctInstalled(self.folder, 45.0)
-        cm.correctInstalled(self.folder, 30.0)
-        self.assertEqual(cm._read(self.paths[0])[0]["nodes"][0]["matrix"], cm.pitchMatrix(30.0))
+        cm.correctInstalled(self.folder, (45.0, 15.0, 40.0))
+        cm.correctInstalled(self.folder, (30.0, 15.0, 40.0))
+        self.assertEqual(cm._read(self.paths[0])[0]["nodes"][0]["matrix"], cm.fitMatrix((30.0, 15.0, 40.0)))
         with open(cm.originalPath(self.paths[0]), "rb") as f:
             self.assertEqual(f.read(), self.original)
 
     def test_zero_restores_the_original(self):
-        cm.correctInstalled(self.folder, 45.0)
-        cm.correctInstalled(self.folder, 0)
+        cm.correctInstalled(self.folder, (45.0, 15.0, 40.0))
+        cm.correctInstalled(self.folder, cm.NO_FIT)
         with open(self.paths[0], "rb") as f:
             self.assertEqual(f.read(), self.original)
 
+    def test_model_from_the_pitch_only_version_is_refitted(self):
+        cm.fitGlb(self.paths[0], self.paths[0] + ".tmp", (45.0, 0.0, 0.0))
+        with open(cm.originalPath(self.paths[0]), "wb") as f:
+            f.write(self.original)
+        document, rest = cm._read(self.paths[0] + ".tmp")
+        document["nodes"][0]["extras"] = {"tractvrPitchDeg": 45.0}
+        cm._write(self.paths[0], document, rest)
+        self.assertEqual(cm.glbFit(self.paths[0]), (45.0, 0.0, 0.0))
+        self.assertIn(self.paths[0], cm.correctInstalled(self.folder, (45.0, 15.0, 40.0)))
+
     def test_refuses_a_tilted_model_without_its_original(self):
-        cm.correctInstalled(self.folder, 45.0)
+        cm.correctInstalled(self.folder, (45.0, 15.0, 40.0))
         os.remove(cm.originalPath(self.paths[0]))
         with self.assertRaises(ValueError):
-            cm.correctInstalled(self.folder, 30.0)
+            cm.correctInstalled(self.folder, (30.0, 15.0, 40.0))
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ import queue
 import tempfile
 import math
 import qt
+import ctk
 import numpy as np
 from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
 
@@ -61,6 +62,7 @@ HEADSET_RECONNECT_EVERY_S = 15.0
 FRAMES_BEFORE_AUTO_RECONNECT = 30
 FREEZE_REARM_EVERY_S = 0.5
 HANG_HEARTBEAT_MS = 1000
+CONTROLLER_FIT_RECONNECT_MS = 500
 TOOL_SIZE_STEP_MM = 5
 TOOL_SIZE_LADDER_MM = (1, 3) + tuple(range(TOOL_SIZE_STEP_MM, TOOL_MAX_SIZE_MM + 1, TOOL_SIZE_STEP_MM))
 TOOL_START_SIZE_MM = {"cube": 10, "sphere": 20}
@@ -808,6 +810,7 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.logic.startHangWatch()
         self.logic.correctControllerModels()
         self.logic.ui = self.ui
+        self._addControllerFitSection()
 
         # Connections
 
@@ -831,6 +834,28 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
 
         # Make sure parameter node is initialized (needed for module reload)
         self.initializeParameterNode()
+
+    def _addControllerFitSection(self):
+        section = ctk.ctkCollapsibleButton()
+        section.text = "Controller fit"
+        section.collapsed = True
+        form = qt.QFormLayout(section)
+        self._fitBoxes = []
+        limits = (("Tilt up (degrees)", -90.0, 90.0, 1.0), ("Down (mm)", -100.0, 100.0, 1.0), ("Back (mm)", -100.0, 100.0, 1.0))
+        for (label, low, high, step), value in zip(limits, self.logic.controllerFit()):
+            box = qt.QDoubleSpinBox()
+            box.decimals = 0
+            box.setRange(low, high)
+            box.singleStep = step
+            box.value = value
+            box.setAccessibleName(label)
+            form.addRow(label, box)
+            self._fitBoxes.append(box)
+        apply = qt.QPushButton("Apply")
+        apply.toolTip = "Moves the drawn controllers. A running headset reconnects for a few seconds."
+        apply.clicked.connect(lambda: self.logic.applyControllerFit([box.value for box in self._fitBoxes]))
+        form.addRow(apply)
+        self.layout.addWidget(section)
 
     def onVoiceToggled(self, checked):
         if not checked:
@@ -1214,23 +1239,44 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._hangHeartbeat.start()
         self._armFreezeWatchdog()
 
+    def controllerFit(self):
+        settings = qt.QSettings()
+        fit = []
+        for key, default in controller_models.FIT_SETTINGS:
+            if settings.value(key) is None:
+                settings.setValue(key, default)
+            fit.append(float(settings.value(key)))
+        return tuple(fit)
+
     def correctControllerModels(self):
         if not hasattr(slicer.modules, "virtualreality"):
-            return
-        settings = qt.QSettings()
-        if settings.value(controller_models.PITCH_SETTING) is None:
-            settings.setValue(controller_models.PITCH_SETTING, controller_models.DEFAULT_PITCH_DEG)
-        degrees = float(settings.value(controller_models.PITCH_SETTING))
+            return False
+        degrees, downMm, backMm = fit = self.controllerFit()
         started = time.perf_counter()
         try:
             folder = slicer.modules.virtualreality.logic().ComputeControllerModelsPath()
-            changed = controller_models.correctInstalled(folder, degrees)
+            changed = controller_models.correctInstalled(folder, fit)
         except (OSError, ValueError) as error:
             print(f"[VR][controllers] models left as installed: {error}")
-            return
+            return False
         if changed:
-            print(f"[VR][controllers] Quest controller models pitched up {degrees:g} degrees "
-                  f"in {(time.perf_counter() - started) * 1000.0:.0f} ms. Set {controller_models.PITCH_SETTING} to tune it.")
+            print(f"[VR][controllers] Quest controller models pitched up {degrees:g} degrees, moved {downMm:g} mm down "
+                  f"and {backMm:g} mm back in {(time.perf_counter() - started) * 1000.0:.0f} ms.")
+        return bool(changed)
+
+    def applyControllerFit(self, fit):
+        settings = qt.QSettings()
+        for (key, _), value in zip(controller_models.FIT_SETTINGS, fit):
+            settings.setValue(key, float(value))
+        if not self.correctControllerModels() or self._frameRenderWindow is None:
+            return
+        print("[VR][controllers] reconnecting the headset to load the moved controller models.")
+        self._teardownVRSensors()
+        vrLogic = slicer.modules.virtualreality.logic()
+        vrLogic.SetVirtualRealityActive(False)
+        vrLogic.SetVirtualRealityConnected(False)
+        self._lastModeSwitchAt = time.monotonic()
+        QTimer.singleShot(CONTROLLER_FIT_RECONNECT_MS, lambda: self.onStartVR(resetSession=False))
 
     def stopHangWatch(self):
         if self._hangHeartbeat is not None:

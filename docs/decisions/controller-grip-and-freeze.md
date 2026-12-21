@@ -15,7 +15,8 @@ SlicerVirtualReality draws each controller model at the `handpose` action, which
 - The freeze at 11:42 was Windows reaching the disconnected `S:` drive on a phone hotspot without the ETS VPN. The README and the troubleshooting table now say to connect the VPN first (Q1).
 - The hang watcher runs for the whole Slicer session, not only during VR frames. The native stack watcher captures only stalls of 15 s or more, so a 7 s subject load does not use up its three snapshots (Q2).
 - When the OpenXR render window fails to start, TractVR says "VR could not start" with SlicerVirtualReality's error, and starts no session. It no longer prints "VR works" (Q3).
-- The controller models tilt up by `TractVR/ControllerModelPitchDeg` in `Slicer.ini`. The rewrite happens once when the module opens, in about 35 ms. Frames cost nothing more, because the models keep the same points (Q4).
+- The controller models tilt up by `TractVR/ControllerModelPitchDeg` in `Slicer.ini`. The rewrite happens once when the module opens, in about 40 ms. Frames cost nothing more, because the models keep the same points (Q4).
+- After the first headset check the tilt matched, but the models sat a bit high and looked smaller. Quest puts the pointing pose at the controller tip and the grip at the palm, so the models also move down and back, 15 mm and 40 mm by default. Meta publishes no value for that offset, so a **Controller fit** section in the panel tunes all three values and reconnects the headset on Apply.
 - The ray, the menu pointer and the left tool keep the aim pose (Q5).
 - TractVR does not use SteamVR. The docs recommend uninstalling it, because it can take over the OpenXR runtime (Q6).
 - TractVR no longer remembers a non-OpenXR backend. OpenXR is the only path (Q7).
@@ -29,5 +30,5 @@ SlicerVirtualReality draws each controller model at the `handpose` action, which
 
 ## Open
 
-- The 45 degrees comes from the user's estimate. The headset check may show a different angle, or a small offset that a pitch alone cannot fix.
+- The 15 mm down and 40 mm back are estimates. The next headset check tunes them in the panel.
 - A SlicerVirtualReality update replaces the models. TractVR rewrites them again at the next module start.

@@ -42,6 +42,7 @@ class HandMenuTest(unittest.TestCase):
             binding = json.load(f)
         sources = [(s["path"], s["inputs"]["click"]["output"]) for s in binding["bindings"]["vtk-actions"]["sources"]]
         self.assertEqual(sources, [("/user/hand/left/input/menu", "left_menu_click"),
+                                   ("/user/hand/left/input/select", "left_menu_click"),
                                    ("/user/hand/right/input/select", "right_trigger_click")])
 
     def test_install_rewrites_an_older_hand_binding(self):

@@ -14,6 +14,7 @@ BINDING = {
         "vtk-actions": {
             "sources": [
                 {"path": "/user/hand/left/input/menu", "inputs": {"click": {"output": MENU_ACTION}}},
+                {"path": "/user/hand/left/input/select", "inputs": {"click": {"output": MENU_ACTION}}},
                 {"path": "/user/hand/right/input/select", "inputs": {"click": {"output": TRIGGER_ACTION}}},
             ],
         },

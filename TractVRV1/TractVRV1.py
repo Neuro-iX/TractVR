@@ -2111,7 +2111,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     @vtk.calldata_type(vtk.VTK_OBJECT)
     def _onMenuButtonEvent(self, caller, event, calldata):
-        if self._isButtonPress("menu", calldata):
+        pressed = self._isButtonPress("menu", calldata)
+        print(f"[VR][menu] menu button {'press' if pressed else 'release'}")
+        if pressed:
             self._toggleMenu()
 
     def loadAnatomy(self, folder):

@@ -3,7 +3,7 @@ from collections import namedtuple
 
 import vtk
 
-MENU_MAIN_ROWS = ("MRI", "Structures", "Surfaces", "Tool features", "Fiber features", "Passthrough", "Input mode", "Load", "Save fiber bundle", "Voice commands", "Stopping")
+MENU_MAIN_ROWS = ("MRI", "Structures", "Surfaces", "Tool features", "Fiber features", "Passthrough", "Input mode", "Load", "Save fiber bundle", "Voice commands", "Stop session")
 MENU_KEYS_ROW = "Keyboard+Mouse keys"
 MENU_RIGHT_TEXT_M = 0.024
 MENU_WIDTH_M = 0.19

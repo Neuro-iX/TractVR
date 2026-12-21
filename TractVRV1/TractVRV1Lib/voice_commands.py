@@ -30,6 +30,7 @@ COMMAND_GROUPS = (
     ("Mode", ("keyboard mode", "mouse mode")),
     ("Mode", ("remotes mode",)),
     ("Repeat", ("again",)),
+    ("Value", ("increase", "decrease")),
     ("Stop", ("stop session", "confirm")),
     ("Voice", ("commands", "voice off")),
 )
@@ -170,6 +171,15 @@ class Sequencer:
         self.last = None
         self.stopAskedAt = None
 
+    def armStop(self, now):
+        self.stopAskedAt = now
+
+    def disarmStop(self):
+        self.stopAskedAt = None
+
+    def stopArmed(self, now):
+        return self.stopAskedAt is not None and now - self.stopAskedAt <= CONFIRM_SECONDS
+
     def resolve(self, command, now):
         if command == "again":
             if self.last is None:
@@ -181,7 +191,7 @@ class Sequencer:
                 return None, "nothing to confirm"
             return command, None
         if command == "stop session":
-            self.stopAskedAt = now
+            self.armStop(now)
             return command, "say 'confirm' to stop"
         self.stopAskedAt = None
         if command not in NO_REPEAT:

@@ -82,10 +82,8 @@ PINCH_ZOOM_MAX_STEP = 1.25
 PINCH_TURN_MAX_DEG = 20.0
 PINCH_TURN_MIN_DEG = 0.02
 MENU_POINT_SCROLL_S = 0.35
-LONG_PINCH_S = 0.5
+LONG_PINCH_S = 1.0
 FIBER_PICK_MM = 10.0
-FIBER_PICK_COLOR = (1.0, 0.9, 0.1)
-FIBER_PICK_WIDTH_PX = 4.0
 HEAD_POSE_WAIT_S = 3.0
 HEAD_POSE_MOVED = 1e-4
 KM_PASS_EVENTS = ("LeftMenuClickEvent", "RightSystemClickEvent")
@@ -1152,9 +1150,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._menuScrollAt = None
         self._rightPickHeld = False
         self._rightPinchAt = None
+        self._rightPinchStart = None
         self._fiberLocator = None
-        self._pickedFiber = None
-        self._pickedFiberActor = None
+        self._fiberPin = None
         self._installHandMenu()
         self._frameTimer = None
         self._hookRetryAt = 0.0
@@ -1489,7 +1487,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         names = ", ".join(f"{drive[:2]} ({network_drives.remoteName(drive) or 'network'})" for drive in silent)
         message = (f"Network drive {names} does not answer. Slicer freezes when it lists that drive, "
-                   "often right after Stopping. Connect the ETS VPN, or remove the drive with net use, then start VR.")
+                   "often right after Stop session. Connect the ETS VPN, or remove the drive with net use, then start VR.")
         print(f"[VR][drives] {message}")
         slicer.util.warningDisplay(message)
 
@@ -1856,7 +1854,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._vrRenderer.RemoveObserver(self._rayWidthTag)
         self._rayWidthTag = None
         self._syncBackgroundAlpha(restore=True)
-        self._clearPickedFiber()
         self._vrRenderer = None
         if self._stallTimer is not None:
             self._stallTimer.stop()
@@ -2200,6 +2197,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         if not pressed:
             held, self._rightPinchAt = self._rightPinchAt, None
+            start, self._rightPinchStart = self._rightPinchStart, None
+            if start is not None:
+                print(f"[VR][input] right hand pinch held {time.monotonic() - start:.2f} s, "
+                      f"{'short' if held is not None else 'long'} under a {LONG_PINCH_S:.1f} s limit")
             if self._rightPickHeld:
                 self._rightPickHeld = False
             elif held is not None:
@@ -2208,22 +2209,15 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.menu.isOpen and not self.keyboard.isOpen and self._menuPointPick():
             self._rightPickHeld = True
             return
-        self._rightPinchAt = time.monotonic()
+        self._rightPinchAt = self._rightPinchStart = time.monotonic()
 
     def _rightPinchTick(self):
         at = self._rightPinchAt
         if at is not None and time.monotonic() - at >= LONG_PINCH_S:
             self._rightPinchAt = None
-            print("[VR][input] long right hand pinch: recentre the bundle")
+            print("[VR][input] long right hand pinch: recentre the bundle and free the tool")
+            self._unpinTool("long right hand pinch")
             self._recenterFiberBundleInView()
-        actor = self._pickedFiberActor
-        if actor is None:
-            return
-        if self._pickedFiber is None or self._pickedFiber[0] is not self._currentBundlePolyData():
-            self._clearPickedFiber()
-            return
-        toWorld = self._bundleToWorld()
-        actor.SetUserMatrix(toWorld if toWorld is not None else vtk.vtkMatrix4x4())
 
     def _pickFiberNearHand(self):
         polyData = self._currentBundlePolyData()
@@ -2248,12 +2242,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         found = locator.FindClosestPointWithinRadius(point, FIBER_PICK_MM * worldPerMm, closest, cellId, subId, distance2)
         searchMs = (time.perf_counter() - started) * 1000.0
         if not found:
-            self._clearPickedFiber()
             print(f"[VR][fiber] short right pinch: no fiber within {FIBER_PICK_MM:.0f} mm of the hand, "
-                  f"selection cleared ({searchMs:.0f} ms).")
+                  f"the tool stays where it is ({searchMs:.0f} ms).")
             return
-        self._showPickedFiber(polyData, int(cellId))
-        print(f"[VR][fiber] short right pinch: fiber {int(cellId)} selected, "
+        self._pinToolOnFiber(closest)
+        print(f"[VR][fiber] short right pinch: green {TOOL_MIN_SIZE_MM} mm sphere fixed on fiber {int(cellId)}, "
               f"{math.sqrt(float(distance2)) / worldPerMm:.1f} mm from the hand ({searchMs:.0f} ms).")
 
     def _fiberLocatorFor(self, polyData):
@@ -2266,40 +2259,49 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._fiberLocator = (polyData, polyData.GetMTime(), locator)
         return locator
 
-    def _showPickedFiber(self, polyData, cellId):
-        self._clearPickedFiber()
-        if self._vrRenderer is None:
+    def _pinToolOnFiber(self, bundlePoint):
+        if self._fiberPin is None:
+            tool = self.activeTool
+            sphere = self.tools.get("sphere")
+            before = (tool.kind if tool is not None else None, self._keepMode,
+                      sphere.size if sphere is not None else TOOL_START_SIZE_MM["sphere"])
+        else:
+            before = self._fiberPin["before"]
+        self._fiberPin = {"point": tuple(bundlePoint), "before": before}
+        self._createTool("sphere")
+        if self.activeTool is None or self.activeTool.kind != "sphere":
+            self._fiberPin = None
             return
-        source = polyData.GetCell(cellId).GetPoints()
-        points = vtk.vtkPoints()
-        points.DeepCopy(source)
-        line = vtk.vtkCellArray()
-        line.InsertNextCell(points.GetNumberOfPoints())
-        for i in range(points.GetNumberOfPoints()):
-            line.InsertCellPoint(i)
-        fiber = vtk.vtkPolyData()
-        fiber.SetPoints(points)
-        fiber.SetLines(line)
-        mapper = vtk.vtkPolyDataMapper()
-        mapper.SetInputData(fiber)
-        actor = vtk.vtkActor()
-        actor.SetMapper(mapper)
-        actor.GetProperty().SetColor(*FIBER_PICK_COLOR)
-        actor.GetProperty().SetLineWidth(FIBER_PICK_WIDTH_PX)
-        actor.GetProperty().SetAmbient(1.0)
-        actor.GetProperty().SetDiffuse(0.0)
-        actor.PickableOff()
-        toWorld = self._bundleToWorld()
-        actor.SetUserMatrix(toWorld if toWorld is not None else vtk.vtkMatrix4x4())
-        self._vrRenderer.AddViewProp(actor)
-        self._pickedFiber = (polyData, cellId)
-        self._pickedFiberActor = actor
+        if not self._keepMode:
+            self._toggleKeepMode()
+        if not self._setActiveToolSize(TOOL_MIN_SIZE_MM):
+            self._followLeftController()
+        if self.menu.isOpen:
+            self._updateMenuLabels()
 
-    def _clearPickedFiber(self):
-        if self._pickedFiberActor is not None and self._vrRenderer is not None:
-            self._vrRenderer.RemoveViewProp(self._pickedFiberActor)
-        self._pickedFiberActor = None
-        self._pickedFiber = None
+    def _unpinTool(self, why):
+        pin, self._fiberPin = self._fiberPin, None
+        if pin is None:
+            return False
+        kind, keep, sphereSize = pin["before"]
+        sphere = self.tools.get("sphere")
+        if sphere is not None and sphereSize is not None and sphere.size != sphereSize:
+            sphere.size = sphereSize
+            sphere.applyGeometry()
+        if kind is None:
+            self._deactivateTool()
+        else:
+            self._createTool(kind)
+        if keep != self._keepMode and self.activeTool is not None:
+            self._toggleKeepMode()
+        elif keep != self._keepMode:
+            self._keepMode = keep
+        self._followLeftController()
+        self._refreshCut(force=True)
+        print(f"[VR][tool] {why}: the fiber sphere is freed, the {kind or 'no'} tool is back.")
+        if self.menu.isOpen:
+            self._updateMenuLabels()
+        return True
 
     def _voiceMenuRow(self, phrase):
         if not self.menu.isOpen:
@@ -2331,7 +2333,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if both and not self._pinchZooming:
             self._pinchZooming = True
             self._pinchChorded = True
-            self._rightPinchAt = None
+            self._rightPinchAt = self._rightPinchStart = None
             self._holdSlice(1, False)
             self._stopSpin("both hands took the bundle")
             self._pinchVector = self._handVector()
@@ -2518,7 +2520,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def stopHeadsetSession(self):
         if not hasattr(slicer.modules, "virtualreality"):
             return
-        print("[VR][menu] Stopping: closing the headset session. Slicer keeps running on the PC. Start VR reopens it.")
+        print("[VR][menu] Stop session: closing the headset session. Slicer keeps running on the PC. Start VR reopens it.")
         self._teardownVRSensors()
         vrLogic = slicer.modules.virtualreality.logic()
         vrLogic.SetVirtualRealityActive(False)
@@ -2547,7 +2549,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Load": "   Load",
             "Save fiber bundle": "   Save fiber bundle",
             "Voice commands": f"   Voice commands: {'on' if self.voice is not None else 'off'}",
-            "Stopping": "   Stopping: off",
+            "Stop session": "   Stop session: confirm" if self._voiceSequence.stopArmed(time.monotonic()) else "   Stop session",
         }
         rows = self._mainRows()
         self.menu.mainRows = rows
@@ -2566,7 +2568,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Tool features": MENU_TAB_OPENS,
             "Fiber features": MENU_TAB_OPENS,
             "Voice commands": MENU_TAB_OPENS,
-            "Stopping": MENU_TAB_OFF,
+            "Stop session": MENU_TAB_OFF,
         }
         subTabs = []
         detailTabs = None
@@ -2778,8 +2780,15 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         elif row == "Input mode":
             self._kmWanted = not self._kmMode
             self._setKeyboardMouseMode(self._kmWanted, "Menu")
-        elif row == "Stopping":
-            QTimer.singleShot(0, self.stopHeadsetSession)
+        elif row == "Stop session":
+            now = time.monotonic()
+            if self._voiceSequence.stopArmed(now):
+                self._voiceSequence.disarmStop()
+                QTimer.singleShot(0, self.stopHeadsetSession)
+            else:
+                self._voiceSequence.armStop(now)
+                self._armStopRelabel()
+                self._updateMenuLabels()
         else:
             self._openSubmenu(row)
 
@@ -3717,6 +3726,19 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.menu.isOpen:
             self._updateMenuLabels()
 
+    def _armStopRelabel(self):
+        print("[VR][voice] say 'confirm' within "
+              f"{voice_commands.CONFIRM_SECONDS:.0f} s to stop the headset session.")
+        QTimer.singleShot(int(voice_commands.CONFIRM_SECONDS * 1000) + 100,
+                          lambda: self.menu.isOpen and self._updateMenuLabels())
+
+    def _voiceValueStep(self, step):
+        if not self.menu.isOpen or not self._menuValueOpen():
+            print("[VR][voice] increase, decrease: open a value panel with up and down arrows first, such as Thickness.")
+            return
+        self._menuStickUpDown(step)
+        self._updateMenuLabels()
+
     def _voiceActions(self):
         actions = {
             "cube": lambda: self._createTool("cube"),
@@ -3770,8 +3792,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "less opaque": lambda: self._voiceFiberStep("Opacity", -1),
             "load bundle": lambda: self._voiceLoad("bundle"),
             "load subject": lambda: self._voiceLoad("subject"),
-            "stop session": lambda: print("[VR][voice] say 'confirm' within "
-                                          f"{voice_commands.CONFIRM_SECONDS:.0f} s to stop the headset session."),
+            "stop session": self._armStopRelabel,
+            "increase": lambda: self._voiceValueStep(-1),
+            "decrease": lambda: self._voiceValueStep(1),
             "confirm": lambda: QTimer.singleShot(0, self.stopHeadsetSession),
             "commands": lambda: self._voiceOpenSub("Voice commands"),
             "voice off": lambda: QTimer.singleShot(0, lambda: self.voice is not None and self._toggleVoice("Voice")),
@@ -3929,6 +3952,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             renderer.SetBackgroundAlpha(1.0)
 
     def _setToolFixed(self, fixed):
+        if not fixed and self._unpinTool("unfix"):
+            return
+        if fixed and self._fiberPin is not None:
+            print("[VR][tool] the fiber sphere is already fixed on its fiber.")
+            return
         if fixed == self._kmFixed:
             return
         if fixed and not self._kmMode:
@@ -4588,6 +4616,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 actor.SetVisibility(shown)
 
     def _activateTool(self, kind):
+        if kind != "sphere":
+            self._fiberPin = None
         tool = self.tools[kind]
         previous = self.activeTool
         if previous is not tool:
@@ -4607,6 +4637,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._updateMenuLabels()
 
     def _cycleTool(self):
+        self._fiberPin = None
         current = self.activeTool.kind if self.activeTool is not None else None
         following = TOOL_CYCLE[(TOOL_CYCLE.index(current) + 1) % len(TOOL_CYCLE)]
         if following is None:
@@ -4615,6 +4646,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._createTool(following)
 
     def _deactivateTool(self):
+        self._fiberPin = None
         tool = self.activeTool
         if tool is None:
             return
@@ -4643,6 +4675,17 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _followLeftController(self):
         tool = self.activeTool
         if tool is None or self.vrInteractor is None:
+            return
+        if self._fiberPin is not None:
+            toWorld = self._bundleToWorld()
+            point = self._fiberPin["point"]
+            center = list(_transformPoint(toWorld, point)) if toWorld is not None else list(point)
+            rotation = [[1.0 if r == c else 0.0 for c in range(3)] for r in range(3)]
+            if tool.follow(rotation, center) and not self._cutTimer.isActive():
+                self._cutTimer.start()
+            if self._toolNumberActor is not None and self._toolNumberWanted:
+                self._toolNumberActor.SetPosition(center)
+                self._hideToolNumberBehindMenu()
             return
         if self._kmMode:
             if self._kmFixed:

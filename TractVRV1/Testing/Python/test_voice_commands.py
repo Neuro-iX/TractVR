@@ -189,6 +189,21 @@ class SequencerTest(unittest.TestCase):
         self.assertEqual(self.sequencer.resolve("confirm", 10.1 + voice_commands.CONFIRM_SECONDS),
                          (None, "nothing to confirm"))
 
+    def test_menu_pick_arms_the_stop_voice_confirms(self):
+        self.sequencer.armStop(10.0)
+        self.assertTrue(self.sequencer.stopArmed(11.0))
+        self.assertEqual(self.sequencer.resolve("confirm", 12.0), ("confirm", None))
+
+    def test_voice_stop_arms_the_menu_row_until_the_window_ends(self):
+        self.sequencer.resolve("stop session", 10.0)
+        self.assertTrue(self.sequencer.stopArmed(10.0 + voice_commands.CONFIRM_SECONDS))
+        self.assertFalse(self.sequencer.stopArmed(10.1 + voice_commands.CONFIRM_SECONDS))
+
+    def test_increase_and_decrease_repeat_with_times(self):
+        self.assertEqual(voice_commands.parse("increase three times"), (["increase"] * 3, 0))
+        self.sequencer.resolve("decrease", 0.0)
+        self.assertEqual(self.sequencer.resolve("again", 1.0), ("decrease", None))
+
     def test_other_command_cancels_the_stop(self):
         self.sequencer.resolve("stop session", 10.0)
         self.sequencer.resolve("bigger", 11.0)

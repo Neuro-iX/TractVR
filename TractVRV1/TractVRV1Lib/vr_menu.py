@@ -2,11 +2,12 @@ import math
 
 import vtk
 
-MENU_MAIN_ROWS = ("MRI", "Structures", "Surfaces", "Tool features", "Fiber features", "Passthrough", "Mouse and keyboard", "Load", "Save fiber bundle", "Voice commands", "Stopping")
+MENU_MAIN_ROWS = ("MRI", "Structures", "Surfaces", "Tool features", "Fiber features", "Passthrough", "Input mode", "Load", "Save fiber bundle", "Voice commands", "Stopping")
+MENU_KEYS_ROW = "Keyboard+Mouse keys"
 MENU_RIGHT_TEXT_M = 0.024
 MENU_WIDTH_M = 0.19
-MENU_SUB_WIDTHS_M = {"MRI": 0.17, "Structures": 0.24, "Surfaces": 0.17, "Save fiber bundle": 0.27, "Load": 0.27, "Tool features": 0.19, "Fiber features": 0.18, "Voice commands": 0.34}
-MENU_SUB_VISIBLE_ROWS = {"MRI": 2, "Structures": 12, "Surfaces": 5, "Save fiber bundle": 3, "Load": 2, "Tool features": 6, "Fiber features": 5, "Voice commands": 10}
+MENU_SUB_WIDTHS_M = {"MRI": 0.17, "Structures": 0.24, "Surfaces": 0.17, "Save fiber bundle": 0.27, "Load": 0.27, "Tool features": 0.19, "Fiber features": 0.18, "Voice commands": 0.34, MENU_KEYS_ROW: 0.30}
+MENU_SUB_VISIBLE_ROWS = {"MRI": 2, "Structures": 12, "Surfaces": 5, "Save fiber bundle": 3, "Load": 2, "Tool features": 6, "Fiber features": 5, "Voice commands": 10, MENU_KEYS_ROW: 12}
 MENU_DETAIL_VISIBLE_ROWS = {"Fiber features": 5, "Load": 12, "Save fiber bundle": 12}
 MENU_DETAIL_WIDTHS_M = {"Load": 0.34, "Save fiber bundle": 0.34}
 MENU_FOOTER_SCALE = 0.8
@@ -370,7 +371,8 @@ class VRMenu:
         self.isOpen = False
         self.subName = None
         self.pose = vtk.vtkMatrix4x4()
-        self.main = _Panel(MENU_WIDTH_M, len(MENU_MAIN_ROWS))
+        self.mainRows = MENU_MAIN_ROWS
+        self.main = _Panel(MENU_WIDTH_M, len(MENU_MAIN_ROWS) + 1)
         self.subs = {name: _Panel(width, MENU_SUB_VISIBLE_ROWS[name]) for name, width in MENU_SUB_WIDTHS_M.items()}
         self.details = {name: _Panel(MENU_DETAIL_WIDTHS_M.get(name, width), MENU_DETAIL_VISIBLE_ROWS.get(name, 1)) for name, width in MENU_SUB_WIDTHS_M.items()}
         self.detailRightTabs = None
@@ -416,7 +418,7 @@ class VRMenu:
 
     def _updateTabs(self):
         self.main.leftTab.setVisible(not self.subOpen)
-        right = self.mainRightTabs.get(MENU_MAIN_ROWS[self.main.highlight], MENU_TAB_OFF)
+        right = self.mainRightTabs.get(self.mainRows[self.main.highlight % len(self.mainRows)], MENU_TAB_OFF)
         isText = isinstance(right, str)
         self.main.rightTab.setVisible(not self.subOpen and not isText and right is not None)
         self.main.rightText.SetVisibility(not self.subOpen and isText)

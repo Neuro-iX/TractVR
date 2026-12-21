@@ -36,9 +36,10 @@ from TractVRV1Lib import file_browser
 from TractVRV1Lib import voice
 from TractVRV1Lib import voice_commands
 from TractVRV1Lib import input_hook
+from TractVRV1Lib import keyboard_mouse as km
 from TractVRV1Lib import controller_models
 from TractVRV1Lib.vr_keyboard import CANCEL as KEYBOARD_CANCEL, DONE as KEYBOARD_DONE, VRKeyboard
-from TractVRV1Lib.vr_menu import (MENU_MAIN_ROWS, MENU_TAB_CHANGES, MENU_TAB_CLOSES, MENU_TAB_FEW,
+from TractVRV1Lib.vr_menu import (MENU_KEYS_ROW, MENU_MAIN_ROWS, MENU_TITLE_TEXT, MENU_TAB_CHANGES, MENU_TAB_CLOSES, MENU_TAB_FEW,
                                   MENU_TAB_OFF, MENU_TAB_OPENS, MENU_TEXT, MENU_TEXT_OFF, VRMenu)
 
 LEFT_CONTROLLER_NODE_NAME = "VirtualReality.LeftController"
@@ -125,7 +126,10 @@ OUTSIDE_SHELL_COLOR = (0.04, 0.04, 0.05)
 SLICE_STEP_MM = 1.0
 VOICE_SLICE_STEP_MM = 5.0
 VOICE_LOG_COLUMNS = ("Voice commands", "Voice unknown")
-MOUSE_KEYBOARD_LOG_COLUMN = "Mouse and keyboard"
+MOUSE_KEYBOARD_LOG_COLUMN = "Keyboard+Mouse"
+OLD_MOUSE_KEYBOARD_LOG_COLUMN = "Mouse and keyboard"
+KM_TICK_MS = 11
+HOOK_RETRY_S = 5.0
 SAVE_EXTENSION = ".vtk"
 SLICE_REPEAT_DELAY_S = 0.35
 SLICE_REPEAT_EVERY_S = 0.06
@@ -1107,7 +1111,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.voiceUnknownCount = 0
         self._voiceSequence = voice_commands.Sequencer()
         self.inputHook = input_hook.InputHook()
-        self._mouseKeyboardOn = False
+        self._kmMode = False
+        self._kmHeld = set()
+        self._kmLateralMm = 0.0
+        self._kmTimer = None
+        self._hookRetryAt = 0.0
         self.mouseKeyboardCount = 0
         self._sliceHeld = 0
         self._menuStickLatched = False
@@ -1592,6 +1600,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     ):
                         self._buttonObserversIds.append(self.vrInteractor.AddObserver(eventId, handler, highPriority))
 
+                    self._gateRemotes([vtk.vtkCommand.Menu3DEvent] + [getattr(ControllerEvents, name) for name in (
+                        "RightButton1ClickEvent", "RightButton2ClickEvent", "RightThumbstickClickEvent",
+                        "LeftThumbstickClickEvent", "LeftThumbstickEvent", "RightThumbstickEvent",
+                        "LeftGripClickEvent", "RightGripClickEvent", "RightTriggerClickEvent",
+                        "LeftButton1ClickEvent", "LeftButton2ClickEvent", "LeftTriggerClickEvent",
+                        "LeftMenuClickEvent")], highPriority + 1.0)
                     print("[VR] Per-control OpenXR events registered (Slicer 5.12.3+).")
                 except Exception as e:
                     print(f"[VR] Per-control events unavailable, falling back to Move3DEvent + QTimer (Slicer 5.12.0): {e}")
@@ -1786,6 +1800,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.room.teardown()
 
     def onPassthroughToggled(self, checked):
+        if not checked:
+            self._setKeyboardMouseMode(False, "passthrough off")
         if not self.timeRunning or self._frameRenderWindow is None or not hasattr(slicer.modules, "virtualreality"):
             return
         self._teardownRoom()
@@ -1908,7 +1924,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return f"{self.activeTool.size:g} mm"
         if name == "Selection type":
             return "positive" if self._keepMode else "negative"
-        return f"{self._toolDistanceMm:g} mm"
+        return f"{self._toolDistanceMm:.0f} mm"
 
     def _toggleFibersShown(self):
         self._fibersShown = not self._fibersShown
@@ -2030,7 +2046,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._updateToolNumber()
         else:
             values = list(range(TOOL_DISTANCE_MIN_MM, TOOL_DISTANCE_MAX_MM + 1, TOOL_DISTANCE_STEP_MM))
-            index = values.index(self._toolDistanceMm) + step
+            nearest = min(values, key=lambda v: abs(v - self._toolDistanceMm))
+            index = values.index(nearest) + step
             if not wrap and not 0 <= index < len(values):
                 return
             self._toolDistanceMm = values[index % len(values)]
@@ -2160,20 +2177,23 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Tool features": "   Tool features",
             "Fiber features": "   Fiber features",
             "Passthrough": f"   Passthrough: {'on' if passthrough else 'off'}",
-            "Mouse and keyboard": f"   Mouse and keyboard: {'on' if self._mouseKeyboardOn else 'off'}"
-                                  + ("" if passthrough else ", passthrough only"),
+            "Input mode": f"   Switch to: {'Remotes' if self._kmMode else 'Keyboard+Mouse'}",
+            MENU_KEYS_ROW: f"   {MENU_KEYS_ROW}",
             "Load": "   Load",
             "Save fiber bundle": "   Save fiber bundle",
             "Voice commands": f"   Voice commands: {'on' if self.voice is not None else 'off'}",
             "Stopping": "   Stopping: off",
         }
-        self.menu.main.setLabels("Menu", [mainLabels[row] for row in MENU_MAIN_ROWS],
-                                 [MENU_TEXT if passthrough or row != "Mouse and keyboard" else MENU_TEXT_OFF
-                                  for row in MENU_MAIN_ROWS])
+        rows = self._mainRows()
+        self.menu.mainRows = rows
+        self.menu.main.setLabels("Menu", [mainLabels[row] for row in rows],
+                                 [MENU_TEXT if passthrough or row != "Input mode" else MENU_TEXT_OFF
+                                  for row in rows])
         mainTabs = {
             "MRI": MENU_TAB_OPENS,
             "Passthrough": MENU_TAB_CHANGES if passthrough else MENU_TAB_OFF,
-            "Mouse and keyboard": (MENU_TAB_CHANGES if self._mouseKeyboardOn else MENU_TAB_OFF) if passthrough else None,
+            "Input mode": (MENU_TAB_CHANGES if self._kmMode else MENU_TAB_OFF) if passthrough else None,
+            MENU_KEYS_ROW: MENU_TAB_OPENS,
             "Structures": MENU_TAB_OPENS,
             "Surfaces": MENU_TAB_OPENS if self._surfacesAvailable() else None,
             "Load": MENU_TAB_OPENS,
@@ -2225,14 +2245,19 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             subTabs = [MENU_TAB_OPENS, MENU_TAB_OPENS]
         elif self.menu.subName == "Voice commands":
             on = self.voice is not None
+            hold = "Space" if self._kmMode else "right A"
             recap = voice_commands.recapRows()
             self.menu.sub.setLabels(
                 "Voice commands",
                 [f"   Voice: {'on' if on else 'off'}"] + [f"   {row}" for row in recap],
                 [MENU_TEXT] + [MENU_TEXT if on else MENU_TEXT_OFF] * len(recap),
                 bandItem=0, pinned=1,
-                footer="Hold right A and say a command." if on else "Switch Voice on, then hold right A.")
+                footer=f"Hold {hold} and say a command." if on else f"Switch Voice on, then hold {hold}.")
             subTabs = [MENU_TAB_CHANGES if on else MENU_TAB_OFF] + [None] * len(recap)
+        elif self.menu.subName == MENU_KEYS_ROW:
+            self.menu.sub.setLabels(MENU_KEYS_ROW, [f"   {text}" for text, _ in km.KEY_ROWS],
+                                    [MENU_TITLE_TEXT if header else MENU_TEXT for _, header in km.KEY_ROWS])
+            subTabs = [None] * len(km.KEY_ROWS)
         if self._browserOpen():
             title, items, colors, detailTabs, footer = self._browserView()
             self.menu.detail.setLabels(title, items, colors, footer=footer)
@@ -2379,11 +2404,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             if self.menu.sub.highlight == 0:
                 QTimer.singleShot(0, lambda: self._toggleVoice("Menu"))
             return
-        row = MENU_MAIN_ROWS[self.menu.main.highlight]
+        if self.menu.subName == MENU_KEYS_ROW:
+            return
+        row = self.menu.mainRows[self.menu.main.highlight]
         if row == "Passthrough":
             QTimer.singleShot(0, lambda: self._togglePassthrough("Menu"))
-        elif row == "Mouse and keyboard":
-            self._toggleMouseKeyboard()
+        elif row == "Input mode":
+            self._setKeyboardMouseMode(not self._kmMode, "Menu")
         elif row == "Stopping":
             QTimer.singleShot(0, self.stopHeadsetSession)
         else:
@@ -2771,7 +2798,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         self._setVoiceRecording(False)
         self.keyboard.open(self._vrRenderer, self._saveName or "")
-        self.keyboard.showFieldOnly(self.inputHook.running)
+        self.keyboard.showFieldOnly(self._kmMode)
         self.keyboard.placeAbove(self.menu.pose, self.menu.main.height / 2.0 + KEYBOARD_GAP_M)
         if self.keyboard.fieldOnly:
             print("[VR][keyboard] opened without keys. The PC keyboard types, Enter saves, Esc cancels.")
@@ -2863,57 +2890,192 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._updateMenuLabels()
         return path if ok else None
 
-    def _toggleMouseKeyboard(self):
-        if not self._passthroughMode():
-            print("[VR][mouse] Mouse and keyboard work in passthrough only. Switch Passthrough on first.")
-            return
-        self._mouseKeyboardOn = not self._mouseKeyboardOn
-        print(f"[VR][mouse] mouse and keyboard {'on' if self._mouseKeyboardOn else 'off'}")
-        self._mouseKeyboardTick()
-        self._updateMenuLabels()
+    def _mainRows(self):
+        if not self._kmMode:
+            return MENU_MAIN_ROWS
+        at = MENU_MAIN_ROWS.index("Input mode") + 1
+        return MENU_MAIN_ROWS[:at] + (MENU_KEYS_ROW,) + MENU_MAIN_ROWS[at:]
 
-    def _mouseKeyboardTick(self):
+    def _wantedHookMode(self):
+        if not self.timeRunning or self._vrRenderer is None or not self._passthroughMode():
+            return input_hook.OFF
+        return input_hook.FULL if self._kmMode else input_hook.WATCH
+
+    def _setKeyboardMouseMode(self, on, why):
+        if on == self._kmMode:
+            return
+        if on and not self._passthroughMode():
+            print("[VR][keys] Keyboard+Mouse mode works in passthrough only. Switch Passthrough on first.")
+            return
+        self._kmMode = on
+        self._resetHeldInput()
+        self._kmLateralMm = 0.0
+        self._showControllers(not on)
+        if on:
+            self._kmTimer = QTimer()
+            self._kmTimer.setInterval(KM_TICK_MS)
+            self._kmTimer.timeout.connect(self._frameTick)
+            self._kmTimer.start()
+        elif self._kmTimer is not None:
+            self._kmTimer.stop()
+            self._kmTimer = None
+        if self.inputHook.setMode(self._wantedHookMode()) and on:
+            print("[VR][keys] the PC keyboard and mouse now do every remote action. Pause or F12 switches back.")
+        if self.keyboard.isOpen:
+            self.keyboard.showFieldOnly(on)
+        print(f"[VR][keys] {'Keyboard+Mouse' if on else 'Remotes'} mode ({why})")
+        if self.menu.isOpen:
+            if not on and self.menu.subName == MENU_KEYS_ROW:
+                self.menu.closeSub()
+            self._updateMenuLabels()
+
+    def _resetHeldInput(self):
+        self._kmHeld.clear()
+        self._leftStickX = self._leftStickY = 0.0
+        self._rightStickX = self._rightStickY = 0.0
+        self._modifierHeld = False
+        self._gripRolled = False
+        self._sliceHeld = 0
+        self._sliceRepeatAt = None
+        self._aButtonDown = False
+        self._aChord = False
+        self._bButtonDown = False
+        self._leftButtonDown.clear()
+        self._setVoiceRecording(False)
+
+    def _showControllers(self, visible):
+        if not hasattr(slicer.modules, "virtualreality") or slicer.modules.virtualreality.viewWidget() is None:
+            return 0
+        renderWindow = slicer.modules.virtualreality.viewWidget().renderWindow()
+        if renderWindow is None or not hasattr(renderWindow, "GetModelForDevice"):
+            return 0
+        changed = 0
+        for device in (vtk.vtkEventDataDevice.LeftController, vtk.vtkEventDataDevice.RightController):
+            model = renderWindow.GetModelForDevice(device)
+            if model is not None and bool(model.GetVisibility()) != visible:
+                model.SetVisibility(visible)
+                changed += 1
+        return changed
+
+    def _gateRemotes(self, eventIds, priority):
+        def gate(caller, event, tag):
+            if self._kmMode:
+                caller.GetCommand(tag[0]).AbortFlagOn()
+        for eventId in eventIds:
+            tag = []
+            tag.append(self.vrInteractor.AddObserver(eventId, lambda c, e, tag=tag: gate(c, e, tag), priority))
+            self._buttonObserversIds.append(tag[0])
+
+    def _inputTick(self):
         hook = self.inputHook
-        wanted = self._mouseKeyboardOn and self._passthroughMode()
-        if wanted and not hook.running:
-            if hook.start():
-                print("[VR][mouse] hook on: wheel moves, left click opens or picks, right click goes back")
-        elif not wanted and hook.running:
-            hook.stop()
-            print("[VR][mouse] hook off, the PC mouse and keyboard are free")
-        if self.keyboard.isOpen and self.keyboard.fieldOnly != hook.running:
-            self.keyboard.showFieldOnly(hook.running)
+        wanted = self._wantedHookMode()
+        now = time.monotonic()
+        if hook.mode != wanted and now >= self._hookRetryAt:
+            if not hook.setMode(wanted):
+                self._hookRetryAt = now + HOOK_RETRY_S
+            print(f"[VR][keys] PC keyboard and mouse hook: {hook.mode}")
+        if self.keyboard.isOpen and self.keyboard.fieldOnly != self._kmMode:
+            self.keyboard.showFieldOnly(self._kmMode)
         if not hook.running:
             return
-        hook.setTyping(self.keyboard.isOpen)
+        hook.setTyping(self._kmMode and self.keyboard.isOpen)
         while True:
             try:
                 event = hook.events.get_nowait()
             except queue.Empty:
                 break
-            self._runMouseKeyboardEvent(event)
+            self._runHookEvent(event)
+        if self._kmMode:
+            self._showControllers(False)
+            self._applyHeldKeys()
 
-    def _runMouseKeyboardEvent(self, event):
-        if event.startswith(input_hook.KEY_PREFIX):
+    def _applyHeldKeys(self):
+        held = set() if self.keyboard.isOpen else self._kmHeld
+        fly, turn, roll = km.heldAxes(held, self.menu.isOpen)
+        self._rightStickX, self._rightStickY = fly
+        self._leftStickX, self._leftStickY = turn
+        self._modifierHeld = bool(roll)
+
+    def _runHookEvent(self, event):
+        move = km.parseMove(event)
+        if move is not None:
+            if self._kmMode:
+                self._moveToolWithMouse(*move)
+            return
+        if event == "ready" or event.startswith("error"):
+            print(f"[VR][keys] hook {event}")
+            return
+        if not self._kmMode and event != input_hook.TOGGLE:
+            return
+        km.trackHeld(self._kmHeld, event)
+        action, value = km.eventAction(event, self._kmHeld, self.menu.isOpen)
+        if action is None:
+            return
+        if not event.startswith(input_hook.UP_PREFIX):
+            self.mouseKeyboardCount += 1
+        with self.profiler.timed(f"Keyboard+Mouse: {action}"):
+            self._runKeyAction(action, value)
+
+    def _runKeyAction(self, action, value):
+        if action == km.SWITCH:
+            self._setKeyboardMouseMode(not self._kmMode, "Pause or F12")
+        elif action == km.TYPE:
             if self.keyboard.isOpen:
-                self.mouseKeyboardCount += 1
-                self._keyboardPress(event[len(input_hook.KEY_PREFIX):])
-            return
-        if event not in (input_hook.LEFT_CLICK, input_hook.RIGHT_CLICK, input_hook.WHEEL_UP, input_hook.WHEEL_DOWN):
-            if event != "ready":
-                print(f"[VR][mouse] {event}")
-            return
-        self.mouseKeyboardCount += 1
-        if not self.menu.isOpen:
-            if event in (input_hook.LEFT_CLICK, input_hook.RIGHT_CLICK):
+                self._keyboardPress(value)
+        elif action in (km.MENU, km.CLOSE_MENU):
+            if action == km.MENU or self.menu.isOpen:
                 self._toggleMenu()
-            return
-        if event == input_hook.LEFT_CLICK:
+        elif action == km.VOICE_ON:
+            self._setVoiceRecording(not self.keyboard.isOpen)
+        elif action == km.VOICE_OFF:
+            self._setVoiceRecording(False)
+        elif action == km.SLICE_ON:
+            self._holdSlice(value, True)
+        elif action == km.SLICE_OFF:
+            self._holdSlice(value, False)
+        elif action in (km.SLICE_UP, km.SLICE_DOWN):
+            self._stepSlice(1 if action == km.SLICE_UP else -1)
+        elif action == km.GROW:
+            self._resizeActiveTool(TOOL_SIZE_STEP_MM)
+        elif action == km.SHRINK:
+            if self.menu.isOpen and self._browserOpen():
+                self._closeExplorer("explorer closed with minus, nothing changed")
+            else:
+                self._resizeActiveTool(-TOOL_SIZE_STEP_MM)
+        elif action == km.CYCLE_TOOL:
+            self._cycleTool()
+        elif action == km.UNDO:
+            self.undoCut()
+        elif action == km.RECENTRE:
+            self._recenterFiberBundleInView()
+        elif action == km.FACE:
+            if self.menu.isOpen and self._browserOpen():
+                self._browserConfirm()
+            else:
+                self._faceSliceToViewer()
+        elif action == km.PICK:
             self._menuStickRight()
-        elif event == input_hook.RIGHT_CLICK:
+        elif action == km.BACK:
             self._menuStickLeft()
-        else:
-            self._menuStickUpDown(-1 if event == input_hook.WHEEL_UP else 1, wrap=False)
+        elif action in (km.MENU_UP, km.MENU_DOWN):
+            self._menuStickUpDown(-1 if action == km.MENU_UP else 1, wrap=False)
+        elif action == km.UPDATE_FIBER:
+            if self.efr is not None:
+                self.onSaveFiber()
+            else:
+                print("[VR] Left click: no cutting tool exists yet (use 'Create cube' or 'Create sphere' first).")
+        elif action == km.SELECTION:
+            self._toggleKeepMode()
+        elif action == km.CENTRE_TOOL:
+            self._kmLateralMm = 0.0
+            print("[VR][keys] tool back on the centre line")
+
+    def _moveToolWithMouse(self, dx, dy):
+        before = round(self._toolDistanceMm)
+        self._toolDistanceMm, self._kmLateralMm = km.moveTool(
+            self._toolDistanceMm, self._kmLateralMm, dx, dy, TOOL_DISTANCE_MIN_MM, TOOL_DISTANCE_MAX_MM)
+        if self.menu.isOpen and self.menu.subName == "Tool features" and round(self._toolDistanceMm) != before:
+            self._updateMenuLabels()
 
     def _menuTick(self):
         x, y = self._leftStickX, self._leftStickY
@@ -3355,7 +3517,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         self._closeBrowser()
         self.menu.closeSub()
-        self.menu.main.setHighlight(MENU_MAIN_ROWS.index(name))
+        self.menu.main.setHighlight(self.menu.mainRows.index(name))
         self._openSubmenu(name)
 
     def _voiceUpdateFiber(self):
@@ -3604,15 +3766,19 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     # and the decorator silently suppresses the callback when the type doesn't match VTK_OBJECT.
     def _onLeftControllerMoveEvent(self, caller=None, event=None):
         self._lastLeftPoseAt = time.monotonic()
+        if not self._kmMode:
+            self._frameTick()
+
+    def _frameTick(self):
+        now = time.monotonic()
         motion = "stick turning bundle" if self._isRotating() else "bundle spinning" if self._spinning else "stick at rest"
         self.profiler.frame(f"{self._sceneLabel()}, {motion}")
-        if self._lastLeftPoseAt >= self._fileModelScanAt:
-            self._fileModelScanAt = self._lastLeftPoseAt + FILE_MODEL_SCAN_S
+        if now >= self._fileModelScanAt:
+            self._fileModelScanAt = now + FILE_MODEL_SCAN_S
             with self.profiler.timed("File model scan"):
                 self._logFileModels()
-        if self._mouseKeyboardOn or self.inputHook.running:
-            with self.profiler.timed("Mouse and keyboard: hook events"):
-                self._mouseKeyboardTick()
+        with self.profiler.timed("Keyboard+Mouse: hook events"):
+            self._inputTick()
         if self.menu.isOpen:
             with self.profiler.timed("Menu open: stick and placement"):
                 self._menuTick()
@@ -3632,7 +3798,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._voiceTick()
         with self.profiler.timed("Right stick: fly where you look"):
             self._flyTick()
-        with self.profiler.timed("Tool follows left controller"):
+        with self.profiler.timed("Tool follows the head" if self._kmMode else "Tool follows left controller"):
             self._followLeftController()
 
     def _sceneLabel(self):
@@ -3994,12 +4160,15 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         tool = self.activeTool
         if tool is None or self.vrInteractor is None:
             return
-        node = self._leftControllerNode
-        if node is None or node.GetScene() is None:
-            node = slicer.mrmlScene.GetFirstNodeByName(LEFT_CONTROLLER_NODE_NAME)
-            self._leftControllerNode = node
-            if node is None:
-                return
+        if self._kmMode:
+            node = self._headTransformNode
+        else:
+            node = self._leftControllerNode
+            if node is None or node.GetScene() is None:
+                node = slicer.mrmlScene.GetFirstNodeByName(LEFT_CONTROLLER_NODE_NAME)
+                self._leftControllerNode = node
+        if node is None:
+            return
         m = vtk.vtkMatrix4x4()
         node.GetMatrixTransformToWorld(m)
         axes = [_normalize((m.GetElement(0, c), m.GetElement(1, c), m.GetElement(2, c))) for c in range(3)]
@@ -4007,6 +4176,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         forward = [-a for a in axes[2]]
         offset = self._toolDistanceMm + tool.size / 2.0
+        if self._kmMode:
+            offset += km.HEAD_TO_HAND_MM
+            for i in range(3):
+                m.SetElement(i, 3, m.GetElement(i, 3) + axes[0][i] * self._kmLateralMm)
         if tool.kind == "sphere":
             rotation = [[1.0 if r == c else 0.0 for c in range(3)] for r in range(3)]
         else:
@@ -4218,9 +4391,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
        # >>> NEW: nettoyage des observeurs VR
     def _teardownVRSensors(self):
+        self._setKeyboardMouseMode(False, "the headset session stopped")
         if self.inputHook.running:
             self.inputHook.stop()
-            print("[VR][mouse] hook off, the headset session stopped")
+            print("[VR][keys] hook off, the headset session stopped")
         self._setVoiceRecording(False)
         self._voiceHud.detach()
         self.keyboard.close()
@@ -4334,6 +4508,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                           mouseKeyboard=0):
         logFile = self.getLogFilePath()
         self._addUndoColumn(logFile)
+        self._renameLogColumn(logFile, OLD_MOUSE_KEYBOARD_LOG_COLUMN, MOUSE_KEYBOARD_LOG_COLUMN)
         self._addLogColumns(logFile, VOICE_LOG_COLUMNS + (MOUSE_KEYBOARD_LOG_COLUMN,))
         fileExists = os.path.isfile(logFile)
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -4373,6 +4548,18 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 mouseKeyboard
             ])
             print(f"[DEBUG] Chemin de fichier : {logFile}")
+
+    @staticmethod
+    def _renameLogColumn(logFile, old, new):
+        if not os.path.isfile(logFile):
+            return
+        with open(logFile, newline="") as f:
+            rows = list(csv.reader(f))
+        if not rows or old not in rows[0] or new in rows[0]:
+            return
+        rows[0][rows[0].index(old)] = new
+        with open(logFile, mode="w", newline="") as f:
+            csv.writer(f).writerows(rows)
 
     @staticmethod
     def _addLogColumns(logFile, columns):

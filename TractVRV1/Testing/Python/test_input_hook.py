@@ -53,33 +53,88 @@ class KeyForTest(unittest.TestCase):
         self.assertEqual((ih.BACK, ih.DONE, ih.CANCEL), (vr_keyboard.BACK, vr_keyboard.DONE, vr_keyboard.CANCEL))
 
 
-class KeyStateTest(unittest.TestCase):
-    def test_keys_pass_while_not_typing(self):
-        s = ih.KeyState()
-        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x41, False), (None, False))
+def state(mode, typing=False):
+    s = ih.KeyState()
+    s.command(ih.MODE_PREFIX + mode)
+    s.typing = typing
+    return s
 
-    def test_typing_swallows_down_and_up(self):
-        s = ih.KeyState()
-        s.typing = True
-        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x41, False), ("a", True))
-        self.assertEqual(s.key(ih.WM_KEYUP, 0x41, False), (None, True))
-        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x20, False), (None, True))
 
-    def test_shift_passes_and_capitalises(self):
-        s = ih.KeyState()
-        s.typing = True
-        self.assertEqual(s.key(ih.WM_KEYDOWN, 0xA0, False), (None, False))
-        self.assertEqual(s.key(ih.WM_KEYDOWN, 0xBD, False), ("_", True))
-        self.assertEqual(s.key(ih.WM_KEYUP, 0xA0, False), (None, False))
-        self.assertEqual(s.key(ih.WM_KEYDOWN, 0xBD, False), ("-", True))
+class WatchModeTest(unittest.TestCase):
+    def test_pause_and_f12_toggle_once_per_press(self):
+        s = state(ih.WATCH)
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x13, False), ([ih.TOGGLE], True))
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x13, False), ([], True))
+        self.assertEqual(s.key(ih.WM_KEYUP, 0x13, False), ([], True))
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x7B, False), ([ih.TOGGLE], True))
 
-    def test_ctrl_and_alt_shortcuts_pass_to_the_pc(self):
+    def test_other_keys_and_the_mouse_pass_to_the_pc(self):
+        s = state(ih.WATCH)
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x57, False), ([], False))
+        self.assertEqual(s.mouse(ih.WM_LBUTTONDOWN), ([], False))
+        self.assertEqual(s.mouse(ih.WM_MOUSEMOVE), ([], False))
+
+    def test_off_takes_nothing(self):
+        s = state(ih.OFF)
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x13, False), ([], False))
+
+
+class FullModeTest(unittest.TestCase):
+    def test_keys_report_down_and_up_once_and_are_swallowed(self):
+        s = state(ih.FULL)
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x57, False), (["down w"], True))
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x57, False), ([], True))
+        self.assertEqual(s.key(ih.WM_KEYUP, 0x57, False), (["up w"], True))
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x21, False), (["down pageup"], True))
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0xBB, False), (["down plus"], True))
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x6D, False), (["down minus"], True))
+
+    def test_ctrl_is_reported_and_passes(self):
+        s = state(ih.FULL)
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0xA2, False), (["down ctrl"], False))
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x5A, False), (["down z"], True))
+
+    def test_alt_and_windows_shortcuts_pass_to_the_pc(self):
+        s = state(ih.FULL)
+        s.key(ih.WM_SYSKEYDOWN, 0xA4, False)
+        self.assertEqual(s.key(ih.WM_SYSKEYDOWN, 0x09, False), ([], False))
+
+    def test_typing_turns_keys_into_characters(self):
+        s = state(ih.FULL, typing=True)
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x41, False), (["key a"], True))
+        self.assertEqual(s.key(ih.WM_KEYUP, 0x41, False), (["up a"], True))
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x20, False), ([], True))
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x0D, False), (["key " + ih.DONE], True))
+
+    def test_shift_capitalises_while_typing(self):
+        s = state(ih.FULL, typing=True)
+        s.key(ih.WM_KEYDOWN, 0xA0, False)
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0xBD, False), (["key _"], True))
+
+    def test_pause_still_toggles(self):
+        s = state(ih.FULL, typing=True)
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x13, False), ([ih.TOGGLE], True))
+
+    def test_mouse_buttons_wheel_and_moves_are_swallowed(self):
+        s = state(ih.FULL)
+        self.assertEqual(s.mouse(ih.WM_LBUTTONDOWN), ([ih.LEFT_CLICK], True))
+        self.assertEqual(s.mouse(ih.WM_LBUTTONUP), ([], True))
+        self.assertEqual(s.mouse(ih.WM_RBUTTONDOWN), ([ih.RIGHT_CLICK], True))
+        self.assertEqual(s.mouse(ih.WM_MBUTTONDOWN), ([ih.MIDDLE_CLICK], True))
+        self.assertEqual(s.mouse(ih.WM_MOUSEWHEEL, 120 << 16), ([ih.WHEEL_UP], True))
+        self.assertEqual(s.mouse(ih.WM_MOUSEMOVE), ([], True))
+
+
+class CommandTest(unittest.TestCase):
+    def test_mode_and_typing_lines(self):
         s = ih.KeyState()
-        s.typing = True
-        s.key(ih.WM_KEYDOWN, 0xA4, False)
-        self.assertEqual(s.key(ih.WM_SYSKEYDOWN, 0x09, False), (None, False))
-        s.key(ih.WM_SYSKEYUP, 0xA4, False)
-        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x41, False), ("a", True))
+        self.assertEqual(s.command("mode full\n"), ih.FULL)
+        self.assertIsNone(s.command("mode sideways"))
+        self.assertEqual(s.mode, ih.FULL)
+        s.command("typing 1")
+        self.assertTrue(s.typing)
+        s.command("typing 0")
+        self.assertFalse(s.typing)
 
 
 if __name__ == "__main__":

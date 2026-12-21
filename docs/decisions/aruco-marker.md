@@ -12,7 +12,7 @@ Slicer cannot read the Quest cameras. Meta's camera API exists only for apps on 
 
 - The marker marks a spot once. It can go away after the bundle settles (Q4).
 - The bundle's lowest point sits 5 cm above the marker, the clearance it keeps above its level in the room (Q5).
-- A main-menu row, Marker, sits below Mouse and keyboard. It works in passthrough only, is grey in the room and is off at every Slicer start (Q6).
+- A main-menu row, Marker, sits below the Switch to row. It works in passthrough only, is grey in the room and is off at every Slicer start (Q6).
 - The bundle turns to face the user across the marker, as the room does at Start VR (Q8).
 - While a spot is set, a right stick click puts the bundle back over it instead of in front of the user (Q9).
 - The spot lasts until Slicer closes and clears on a Start VR in a new place (Q10).

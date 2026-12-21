@@ -32,6 +32,7 @@ from TractVRV1Lib import slice_facing
 from TractVRV1Lib import fiber_colouring
 from TractVRV1Lib import network_drives
 from TractVRV1Lib import stall_dump
+from TractVRV1Lib import hand_menu
 from TractVRV1Lib import file_browser
 from TractVRV1Lib import voice
 from TractVRV1Lib import voice_commands
@@ -1117,6 +1118,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._kmHeld = set()
         self._kmLateralMm = 0.0
         self._kmFixed = False
+        self._installHandMenu()
         self._frameTimer = None
         self._hookRetryAt = 0.0
         self.mouseKeyboardCount = 0
@@ -3542,6 +3544,18 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return
         self._setToolFixed(False)
         self._kmLateralMm = max(-km.LATERAL_MAX_MM, min(km.LATERAL_MAX_MM, self._kmLateralMm + step * km.VOICE_SIDE_STEP_MM))
+
+    def _installHandMenu(self):
+        module = getattr(slicer.modules, "virtualreality", None)
+        folder = hand_menu.xrActionsFolder(module.path) if module is not None else None
+        if folder is None:
+            print("[VR] Hand menu gesture: the VirtualReality button list was not found.")
+            return
+        try:
+            if hand_menu.install(folder):
+                print(f"[VR] Hand menu gesture: the left hand menu pinch now opens the menu ({folder}).")
+        except (OSError, ValueError) as error:
+            print(f"[VR] Hand menu gesture: could not update {folder}: {error}")
 
     def _setToolFixed(self, fixed):
         if fixed == self._kmFixed:

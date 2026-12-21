@@ -143,6 +143,7 @@ Hold right A and speak. A red dot shows low in your view while TractVR listens. 
 | cube, sphere, no tool | Show that tool or hide the tool, like the left grip |
 | bigger, smaller | Grow or shrink the tool one step, like Y and X |
 | further, closer | Move the tool 10 mm away from or toward the left controller, like the Distance row |
+| left, right | Move the tool 10 mm sideways in Keyboard+Mouse mode, up to 20 cm from the centre line. In Remotes mode the tool follows the remote and these do nothing. |
 | positive, negative | Set the selection type to green or red, like the right grip |
 | update fiber | Update Fiber, like B |
 | undo | Undo the last cut, like A then X |
@@ -168,7 +169,9 @@ Hold right A and speak. A red dot shows low in your view while TractVR listens. 
 | centre | Bring the bundle to the centre of your view, like a right stick click |
 | menu | Open or close the menu |
 | passthrough on, passthrough off | Switch passthrough on or off |
+| keyboard mode, mouse mode, remotes mode | Switch to Keyboard+Mouse mode, in passthrough only, or back to Remotes mode |
 | again | Repeat the last command, such as "slice up again again". It skips update fiber, save bundle, stop session and confirm. |
+| one time to ten times | Run the command just before it that many times in all, such as "bigger three times". Said alone, it repeats the last command that many times. It skips the same commands as again. |
 | stop session, then confirm | Close the headset session like the Stopping row. Confirm must follow within 5 s, with no other command between. |
 | commands | Open the menu on the Voice commands list, which recaps every command |
 | voice off | Switch voice commands off, like unticking the box |
@@ -197,7 +200,7 @@ The walls wear the Tiles 0099 marble texture and the floor wears the Wood 0057 h
 ## Passthrough (mixed reality)
 Passthrough shows the fiber bundle and the cube over the real room. It needs a Meta Quest 3 on Quest Link, a Meta developer account and the passthrough settings of the Meta Quest Link PC app.
 
-To use it, tick **Passthrough (mixed reality)** in the TractVR module and click **Start VR**, or push the left stick right on the Passthrough row of the VR menu. Some controls change in this mode.
+The **Passthrough (mixed reality)** box is ticked when Slicer opens, so **Start VR** starts in passthrough. Untick it before Start VR for the virtual room. During a session, the box or a left stick push right on the Passthrough row of the VR menu switches it. Some controls change in this mode.
 
 ### Keyboard+Mouse mode
 In passthrough you see your desk, so the PC keyboard and mouse can do everything the remotes do, with the headset on. TractVR then has two modes. Keyboard+Mouse mode is the default: each headset session in passthrough starts in it. In Keyboard+Mouse mode the remotes do nothing, the left menu button included, and the drawn controllers and their rays are hidden.

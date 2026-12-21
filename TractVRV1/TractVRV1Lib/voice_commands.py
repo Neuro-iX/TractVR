@@ -4,6 +4,7 @@ COMMAND_GROUPS = (
     ("Tool", ("cube", "sphere", "no tool")),
     ("Size", ("bigger", "smaller")),
     ("Distance", ("further", "closer")),
+    ("Side", ("left", "right")),
     ("Selection", ("positive", "negative")),
     ("Cut", ("update fiber", "undo")),
     ("Save", ("save bundle",)),
@@ -24,6 +25,8 @@ COMMAND_GROUPS = (
     ("Surfaces", ("surfaces all", "surfaces none", "surfaces some")),
     ("View", ("centre", "menu")),
     ("Passthrough", ("passthrough on", "passthrough off")),
+    ("Mode", ("keyboard mode", "mouse mode")),
+    ("Mode", ("remotes mode",)),
     ("Repeat", ("again",)),
     ("Stop", ("stop session", "confirm")),
     ("Voice", ("commands", "voice off")),
@@ -67,6 +70,9 @@ VOSK_SPELLING = {
     "caudate": ("caught eight", "cod eight"),
     "pial": ("pie all", "pile"),
 }
+NUMBER_WORDS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+TIMES_WORDS = ("times", "time")
+TIMES_PHRASES = tuple(f"{number} {times}" for number in NUMBER_WORDS for times in TIMES_WORDS)
 SHORT_FORMS = {command.split()[1]: command for command in COMMANDS if command.startswith("colour ")}
 NO_REPEAT = ("again", "update fiber", "save bundle", "stop session", "confirm")
 CONFIRM_SECONDS = 5.0
@@ -90,12 +96,19 @@ def voskPhrase(command):
 
 
 def grammar():
-    return [phrase for command in COMMANDS for phrase in voskPhrases(command)] + list(SHORT_FORMS) + [UNKNOWN]
+    return ([phrase for command in COMMANDS for phrase in voskPhrases(command)] + list(SHORT_FORMS)
+            + list(TIMES_PHRASES) + [UNKNOWN])
 
 
 _BY_WORDS = {tuple(phrase.split()): command for command in COMMANDS for phrase in voskPhrases(command)}
 _BY_WORDS.update({(word,): command for word, command in SHORT_FORMS.items()})
 _LONGEST = max(len(words) for words in _BY_WORDS)
+
+
+def _times(words, i):
+    if i + 1 < len(words) and words[i] in NUMBER_WORDS and words[i + 1] in TIMES_WORDS:
+        return NUMBER_WORDS.index(words[i]) + 1
+    return None
 
 
 def parse(text):
@@ -104,6 +117,14 @@ def parse(text):
     unknown = 0
     i = 0
     while i < len(words):
+        times = _times(words, i)
+        if times is not None:
+            if found and found[-1] not in NO_REPEAT:
+                found.extend([found[-1]] * (times - 1))
+            elif not found or found[-1] == "again":
+                found.extend(["again"] * (times - (1 if found else 0)))
+            i += 2
+            continue
         for n in range(min(_LONGEST, len(words) - i), 0, -1):
             command = _BY_WORDS.get(tuple(words[i:i + n]))
             if command is not None:
@@ -182,6 +203,7 @@ def _recapCommands(commands):
 def recapRows():
     rows = [f"{group}: {', '.join(_recapCommands(commands))}" for group, commands in COMMAND_GROUPS]
     names = [*STRUCTURE_NAMES, *SURFACE_NAMES]
+    rows.append("Repeat: any command + one to ten times")
     rows.append("Show, hide: optional left, right + name")
     rows.extend("Names: " + ", ".join(names[i:i + RECAP_NAMES_PER_ROW])
                 for i in range(0, len(names), RECAP_NAMES_PER_ROW))

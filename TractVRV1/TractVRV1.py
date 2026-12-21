@@ -3363,6 +3363,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "smaller": lambda: self._resizeActiveTool(-TOOL_SIZE_STEP_MM),
             "further": lambda: self._voiceToolStep("Distance", 1),
             "closer": lambda: self._voiceToolStep("Distance", -1),
+            "left": lambda: self._voiceSide(-1),
+            "right": lambda: self._voiceSide(1),
+            "keyboard mode": lambda: self._voiceInputMode(True),
+            "mouse mode": lambda: self._voiceInputMode(True),
+            "remotes mode": lambda: self._voiceInputMode(False),
             "bigger number": lambda: self._voiceToolStep("Number size", 1),
             "smaller number": lambda: self._voiceToolStep("Number size", -1),
             "positive": lambda: self._keepMode or self._toggleKeepMode(),
@@ -3516,6 +3521,19 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             print("[VR][voice] number size: say 'number on' first.")
             return
         self._stepFeature(name, step, False)
+
+    def _voiceSide(self, step):
+        if self.activeTool is None:
+            print("[VR][voice] left, right: create the cube or the sphere first.")
+            return
+        if not self._kmMode:
+            print("[VR][voice] left, right: the tool moves sideways in Keyboard+Mouse mode only. In Remotes mode it follows the remote.")
+            return
+        self._kmLateralMm = max(-km.LATERAL_MAX_MM, min(km.LATERAL_MAX_MM, self._kmLateralMm + step * km.VOICE_SIDE_STEP_MM))
+
+    def _voiceInputMode(self, on):
+        self._kmWanted = on
+        self._setKeyboardMouseMode(on, "Voice")
 
     def _voiceOpenSub(self, name):
         if not self.menu.isOpen:

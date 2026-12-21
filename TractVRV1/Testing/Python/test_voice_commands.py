@@ -23,8 +23,33 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(voice_commands.parse("hide caught eight hide cod eight"), (["hide caudate", "hide caudate"], 0))
         self.assertEqual(voice_commands.parse("show pie all show right pile"), (["show pial", "show right pial"], 0))
 
-    def test_side_word_alone_is_not_a_command(self):
-        self.assertEqual(voice_commands.parse("show left"), ([], 2))
+    def test_side_word_alone_moves_the_tool(self):
+        self.assertEqual(voice_commands.parse("show left"), (["left"], 1))
+
+    def test_times_repeats_the_command_before_it(self):
+        self.assertEqual(voice_commands.parse("bigger three times"), (["bigger"] * 3, 0))
+
+    def test_one_time_runs_the_command_once(self):
+        self.assertEqual(voice_commands.parse("left one time"), (["left"], 0))
+
+    def test_times_alone_repeats_the_last_command(self):
+        self.assertEqual(voice_commands.parse("ten times"), (["again"] * 10, 0))
+
+    def test_again_times_repeats_again(self):
+        self.assertEqual(voice_commands.parse("again two times"), (["again"] * 2, 0))
+
+    def test_times_never_repeats_save_or_stop(self):
+        self.assertEqual(voice_commands.parse("save bundle five times"), (["save bundle"], 0))
+
+    def test_times_applies_to_the_command_just_before(self):
+        self.assertEqual(voice_commands.parse("sphere closer two times"), (["sphere", "closer", "closer"], 0))
+
+    def test_number_without_times_is_unknown(self):
+        self.assertEqual(voice_commands.parse("bigger three"), (["bigger"], 1))
+
+    def test_mode_commands_parse(self):
+        self.assertEqual(voice_commands.parse("keyboard mode mouse mode remotes mode"),
+                         (["keyboard mode", "mouse mode", "remotes mode"], 0))
 
     def test_chained_commands_keep_their_order(self):
         self.assertEqual(voice_commands.parse("sphere bigger bigger"), (["sphere", "bigger", "bigger"], 0))

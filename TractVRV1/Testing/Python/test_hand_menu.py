@@ -40,7 +40,8 @@ class HandMenuTest(unittest.TestCase):
         self.assertEqual(types, ["oculus_touch", "khr_simple"])
         with open(os.path.join(self.folder, hand_menu.BINDING_FILE)) as f:
             binding = json.load(f)
-        sources = [(s["path"], s["inputs"]["click"]["output"]) for s in binding["bindings"]["vtk-actions"]["sources"]]
+        sources = [(s["path"], s["inputs"]["click"]["output"]) for s in binding["bindings"]["vtk-actions"]["sources"]
+                   if "click" in s["inputs"]]
         self.assertEqual(sources, [("/user/hand/left/input/menu", "left_menu_click"),
                                    ("/user/hand/left/input/select", "left_menu_click"),
                                    ("/user/hand/right/input/select", "right_trigger_click")])
@@ -50,6 +51,15 @@ class HandMenuTest(unittest.TestCase):
         with open(os.path.join(self.folder, hand_menu.BINDING_FILE), "w") as f:
             json.dump({"interaction_profile": "old"}, f)
         self.assertTrue(hand_menu.install(self.folder))
+
+    def test_hands_drive_the_controller_poses(self):
+        hand_menu.install(self.folder)
+        with open(os.path.join(self.folder, hand_menu.BINDING_FILE)) as f:
+            binding = json.load(f)
+        poses = {(s["path"], s["inputs"]["pose"]["output"]) for s in binding["bindings"]["vtk-actions"]["sources"]
+                 if "pose" in s["inputs"]}
+        self.assertIn(("/user/hand/left/input/aim", "handpose"), poses)
+        self.assertIn(("/user/hand/right/input/aim", "handpose"), poses)
 
     def test_second_install_changes_nothing(self):
         hand_menu.install(self.folder)

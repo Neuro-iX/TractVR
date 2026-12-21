@@ -76,9 +76,11 @@ TOOL_KEEP_COLOR = (0.0, 1.0, 0.0)
 UNDO_FLASH_COLOR = (1.0, 0.9, 0.1)
 MENU_AHEAD_M = 0.9
 ZOOM_STEP = 0.8
+MENU_SCALE = 2.0
+PINCH_ZOOM_MAX_STEP = 1.25
 HEAD_POSE_WAIT_S = 3.0
 HEAD_POSE_MOVED = 1e-4
-KM_PASS_EVENTS = ("LeftMenuClickEvent",)
+KM_PASS_EVENTS = ("LeftMenuClickEvent", "RightTriggerClickEvent")
 MENU_BELOW_GAZE_DEG = 35.0
 MENU_LIFT_M = 0.10
 FIBER_WIDTH_PX = 1.0
@@ -1125,6 +1127,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._firstHeadPose = None
         self._headPoseLive = False
         self._gateLogged = set()
+        self._leftPinch = False
+        self._rightPinch = False
+        self._pinchChorded = False
+        self._pinchSpan = None
+        self._pinchStartSpan = None
+        self._pinchZooming = False
         self._installHandMenu()
         self._frameTimer = None
         self._hookRetryAt = 0.0
@@ -2138,6 +2146,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         pressed = self._isButtonPress("rightTrigger", calldata)
         if pressed:
             print("[VR][input] right trigger press")
+        self._rightPinch = pressed
+        if self._pinchZoomChanged():
+            return
         if self.keyboard.isOpen:
             if not pressed:
                 self._holdSlice(1, False)
@@ -2150,7 +2161,58 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         pressed = self._isButtonPress("menu", calldata)
         print(f"[VR][menu] menu button {'press' if pressed else 'release'}")
         if pressed:
+            self._pinchChorded = False
+        self._leftPinch = pressed
+        self._pinchZoomChanged()
+        if not pressed and not self._pinchChorded:
             self._toggleMenu()
+
+    def _pinchZoomChanged(self):
+        both = self._leftPinch and self._rightPinch
+        if both and not self._pinchZooming:
+            self._pinchZooming = True
+            self._pinchChorded = True
+            self._holdSlice(1, False)
+            self._pinchSpan = self._handSpan()
+            self._pinchStartSpan = self._pinchSpan
+            print("[VR][input] both pinches: hands apart zoom in, together zoom out")
+            return True
+        if not both and self._pinchZooming:
+            self._pinchZooming = False
+            if self._pinchStartSpan and self._pinchSpan:
+                print(f"[VR][input] pinch zoom ended: hands {self._pinchStartSpan:.0f} mm then {self._pinchSpan:.0f} mm apart")
+            self._pinchSpan = None
+            self._pinchStartSpan = None
+            return True
+        return both
+
+    def _handSpan(self):
+        points = []
+        for name in (LEFT_CONTROLLER_NODE_NAME, RIGHT_CONTROLLER_NODE_NAME):
+            node = slicer.mrmlScene.GetFirstNodeByName(name)
+            if node is None:
+                return None
+            m = vtk.vtkMatrix4x4()
+            node.GetMatrixTransformToWorld(m)
+            points.append([m.GetElement(r, 3) for r in range(3)])
+        span = _norm([a - b for a, b in zip(*points)])
+        return span if span > 1e-6 else None
+
+    def _pinchZoomTick(self):
+        if not self._pinchZooming:
+            return
+        span = self._handSpan()
+        if span is None:
+            return
+        last = self._pinchSpan
+        if last is None:
+            self._pinchSpan = span
+            self._pinchStartSpan = span
+            return
+        factor = max(1.0 / PINCH_ZOOM_MAX_STEP, min(PINCH_ZOOM_MAX_STEP, last / span))
+        if abs(factor - 1.0) > 1e-4:
+            self._zoom(factor, quiet=True)
+        self._pinchSpan = span
 
     def loadAnatomy(self, folder):
         started = time.perf_counter()
@@ -3228,7 +3290,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         down = _normalize([look[r] * math.cos(angle) - headUp[r] * math.sin(angle) for r in range(3)])
         up = _normalize(renderWindow.GetPhysicalViewUp())
         centre = [headPos[r] + (down[r] * MENU_AHEAD_M + up[r] * MENU_LIFT_M) * worldPerMeter for r in range(3)]
-        self.menu.place(centre, headPos, up, worldPerMeter)
+        self.menu.place(centre, headPos, up, worldPerMeter * MENU_SCALE)
 
     def _vrStartError(self, vr):
         viewNode = vr.logic().GetVirtualRealityViewNode()
@@ -3623,7 +3685,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._kmFixed = fixed
         print(f"[VR][keys] tool {'fixed in space' if fixed else 'follows the view again'}")
 
-    def _zoom(self, factor):
+    def _zoom(self, factor, quiet=False):
         pivot = self._getFiberPivotWorld()
         head = self._headTransformNode
         if pivot is None or head is None:
@@ -3648,7 +3710,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         vtk.vtkMatrix4x4.Multiply4x4(shift.GetMatrix(), currentMatrix, newMatrix)
         renderWindow.SetPhysicalToWorldMatrix(newMatrix)
         distance = _norm([p - h for p, h in zip(pivot, headPos)])
-        print(f"[VR][voice] zoom: the bundle centre goes from {distance:.0f} mm to {distance * factor:.0f} mm.")
+        if not quiet:
+            print(f"[VR][voice] zoom: the bundle centre goes from {distance:.0f} mm to {distance * factor:.0f} mm.")
 
     def _voiceInputMode(self, on):
         self._kmWanted = on
@@ -3959,6 +4022,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self.anatomy.pauseSlicerViews(rotating)
         self._sliceTick()
         self._syncBackgroundAlpha()
+        self._pinchZoomTick()
         self._setVoiceRecording(not self.keyboard.isOpen)
         self._voiceTick()
         with self.profiler.timed("Right stick: fly where you look"):

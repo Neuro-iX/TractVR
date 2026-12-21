@@ -7,12 +7,14 @@ BINDING_FILE = "vtk_openxr_binding_khr_simple_controller.json"
 BACKUP_SUFFIX = ".tractvr-original"
 CONTROLLER_TYPE = "khr_simple"
 MENU_ACTION = "left_menu_click"
+TRIGGER_ACTION = "right_trigger_click"
 BINDING = {
     "interaction_profile": "/interaction_profiles/khr/simple_controller",
     "bindings": {
         "vtk-actions": {
             "sources": [
                 {"path": "/user/hand/left/input/menu", "inputs": {"click": {"output": MENU_ACTION}}},
+                {"path": "/user/hand/right/input/select", "inputs": {"click": {"output": TRIGGER_ACTION}}},
             ],
         },
     },
@@ -35,7 +37,8 @@ def install(folder):
     actionsPath = os.path.join(folder, ACTIONS_FILE)
     with open(actionsPath, encoding="utf-8") as f:
         actions = json.load(f)
-    if MENU_ACTION not in [a.get("name") for a in actions.get("actions", [])]:
+    names = [a.get("name") for a in actions.get("actions", [])]
+    if MENU_ACTION not in names or TRIGGER_ACTION not in names:
         return False
     bindingPath = os.path.join(folder, BINDING_FILE)
     changed = False

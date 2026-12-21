@@ -10,7 +10,7 @@ from TractVRV1Lib import hand_menu
 
 ACTIONS = {
     "default_bindings": [{"binding_url": "vtk_openxr_binding_oculus_touch_controller.json", "controller_type": "oculus_touch"}],
-    "actions": [{"name": "left_menu_click", "type": "boolean"}],
+    "actions": [{"name": "left_menu_click", "type": "boolean"}, {"name": "right_trigger_click", "type": "boolean"}],
 }
 
 
@@ -40,8 +40,15 @@ class HandMenuTest(unittest.TestCase):
         self.assertEqual(types, ["oculus_touch", "khr_simple"])
         with open(os.path.join(self.folder, hand_menu.BINDING_FILE)) as f:
             binding = json.load(f)
-        source = binding["bindings"]["vtk-actions"]["sources"][0]
-        self.assertEqual((source["path"], source["inputs"]["click"]["output"]), ("/user/hand/left/input/menu", "left_menu_click"))
+        sources = [(s["path"], s["inputs"]["click"]["output"]) for s in binding["bindings"]["vtk-actions"]["sources"]]
+        self.assertEqual(sources, [("/user/hand/left/input/menu", "left_menu_click"),
+                                   ("/user/hand/right/input/select", "right_trigger_click")])
+
+    def test_install_rewrites_an_older_hand_binding(self):
+        hand_menu.install(self.folder)
+        with open(os.path.join(self.folder, hand_menu.BINDING_FILE), "w") as f:
+            json.dump({"interaction_profile": "old"}, f)
+        self.assertTrue(hand_menu.install(self.folder))
 
     def test_second_install_changes_nothing(self):
         hand_menu.install(self.folder)

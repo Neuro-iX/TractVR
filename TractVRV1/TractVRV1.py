@@ -824,6 +824,7 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.ui.startVR.clicked.connect(self.logic.onStartVR)
         self.ui.passthroughCheckBox.toggled.connect(self.logic.onPassthroughToggled)
         self.ui.voiceCheckBox.toggled.connect(self.onVoiceToggled)
+        QTimer.singleShot(0, lambda: self.ui.voiceCheckBox.setChecked(True))
         self.ui.cubeButton.clicked.connect(self.logic.onCubeCreate)
         self.ui.sphereButton.clicked.connect(self.logic.onSphereCreate)
         self.ui.sizeCube.valueChanged.connect(self.logic.onToolSizeChanged)

@@ -1,0 +1,34 @@
+date: 2026-12-21
+sources: grill of 2026-12-21, answers Q1 to Q18; docs/decisions/mouse-keyboard.md; vtkMRMLVirtualRealityViewNode ControllerModelsVisible in SlicerVirtualReality
+status: settled, not built
+
+# Keyboard+Mouse mode
+
+In passthrough, TractVR switches fully between Remotes mode and Keyboard+Mouse mode, where the PC keyboard and mouse do every remote action. This rejects mouse and keyboard as a helper that runs beside the remotes, as built on 2026-12-18 in [mouse-keyboard.md](mouse-keyboard.md) (Q1).
+
+## Settled
+
+- The two modes are Remotes mode and Keyboard+Mouse mode. In Keyboard+Mouse mode every remote button, stick and hand pose does nothing, the left menu button included (Q1, Q7).
+- The main-menu row reads **Switch to: Keyboard+Mouse** in Remotes mode and **Switch to: Remotes** in Keyboard+Mouse mode. A right push switches. Remotes mode is the default at every Slicer start. In the virtual room the row is grey and does nothing (Q6).
+- Turning passthrough off returns to Remotes mode. Passthrough coming back stays in Remotes mode (Q13).
+- Pause or F12 switches between the modes in passthrough, both ways. In Remotes mode TractVR takes only those two keys and passes every other key and the mouse to the PC (Q5, Q14, Q16).
+- Keyboard+Mouse mode hides the drawn controllers and their rays (Q8).
+- The tool sits in the horizontal plane of the view and turns with the head. Mouse forward and back moves it away and closer, one to one, within the 10 to 200 mm Distance range, and the Tool features Distance row follows. Mouse left and right moves it sideways, one to one, up to 20 cm from the centre line. It never moves up or down in the view. It starts on the centre line at each mode start, and a middle click brings it back there at the same distance (Q4, Q9, Q12, Q15).
+- Menu closed: the wheel steps the MRI slice 1 mm per notch, wheel up moves the slice up. Left click is Update Fiber, as B. Right click switches the selection type, as the right grip. Menu open: the wheel and clicks drive the menu as before (Q10).
+- Keys (Q2, Q11): M opens and closes the menu. Space held records a voice command, as A held. W and S fly forward and back along the gaze, A and D fly left and right. The left and right arrows turn the bundle, the up and down arrows tilt it, and Q and E roll it. Page Up and Page Down move the MRI slice and repeat while held. Plus and minus grow and shrink the tool. T cycles cube, sphere and no tool. Ctrl+Z undoes the last cut. C brings the bundle to the centre of the view. F faces the MRI slice. With the menu open, the arrows drive it like the left stick, Enter is a right push and Esc closes it. While the name keyboard is open, keys type into the name as before.
+- In Keyboard+Mouse mode a main-menu row **Keyboard+Mouse keys** shows below the switch row. A right push unrolls a read-only list of every key and mouse button, grouped by menu closed and menu open. Remotes mode hides the row (Q17).
+- The menu does not open by itself on entry (Q18).
+
+## Rejected
+
+- Remotes still working in Keyboard+Mouse mode (Q1).
+- "On in passthrough" and "Off in passthrough" as the row value, a setting remembered across the virtual room (Q6).
+- A tool fixed at the view centre with depth only (Q12).
+- The switch row unrolling the key list (Q17).
+
+## Working assumptions, not grilled
+
+- Keys other than the arrows, Enter and Esc keep their action while the menu is open, as the triggers and X and Y do today.
+- Space does nothing while the name keyboard is open, because names allow no spaces.
+- The mouse cursor stays still in Keyboard+Mouse mode, because TractVR takes mouse movement.
+- The session log column is renamed "Keyboard+Mouse" and counts every key and mouse action of the mode.

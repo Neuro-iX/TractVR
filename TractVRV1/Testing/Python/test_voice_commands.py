@@ -70,6 +70,12 @@ class ParseTest(unittest.TestCase):
             speed = voice_commands.rotationSpeed(command, speed)
         self.assertEqual(speed, voice_commands.ROTATION_MAX_DEG_PER_S)
 
+    def test_fix_unfix_and_zoom_parse(self):
+        self.assertEqual(voice_commands.parse("fix un fix zoom in zoom out"), (["fix", "unfix", "zoom in", "zoom out"], 0))
+
+    def test_zoom_in_times_repeats(self):
+        self.assertEqual(voice_commands.parse("zoom in three times"), (["zoom in"] * 3, 0))
+
     def test_mode_commands_parse(self):
         self.assertEqual(voice_commands.parse("keyboard mode mouse mode remotes mode"),
                          (["keyboard mode", "mouse mode", "remotes mode"], 0))

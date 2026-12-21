@@ -74,6 +74,7 @@ TOOL_COLOR = (1.0, 0.0, 0.0)
 TOOL_KEEP_COLOR = (0.0, 1.0, 0.0)
 UNDO_FLASH_COLOR = (1.0, 0.9, 0.1)
 MENU_AHEAD_M = 0.9
+ZOOM_STEP = 0.8
 MENU_BELOW_GAZE_DEG = 35.0
 MENU_LIFT_M = 0.10
 FIBER_WIDTH_PX = 1.0
@@ -1115,6 +1116,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._kmWanted = True
         self._kmHeld = set()
         self._kmLateralMm = 0.0
+        self._kmFixed = False
         self._frameTimer = None
         self._hookRetryAt = 0.0
         self.mouseKeyboardCount = 0
@@ -2923,6 +2925,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._kmMode = on
         self._resetHeldInput()
         self._kmLateralMm = 0.0
+        self._kmFixed = False
         self._showControllers(not on)
         if self.inputHook.setMode(self._wantedHookMode()) and on:
             print("[VR][keys] the PC keyboard and mouse now do every remote action. Pause or F12 switches back.")
@@ -3011,6 +3014,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         move = km.parseMove(event)
         if move is not None:
             if self._kmMode:
+                self._setToolFixed(False)
                 self._moveToolWithMouse(*move)
             return
         if event == "ready" or event.startswith("error"):
@@ -3078,6 +3082,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         elif action == km.SELECTION:
             self._toggleKeepMode()
         elif action == km.CENTRE_TOOL:
+            self._setToolFixed(False)
             self._kmLateralMm = 0.0
             print("[VR][keys] tool back on the centre line")
 
@@ -3363,11 +3368,15 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "no tool": self._deactivateTool,
             "bigger": lambda: self._resizeActiveTool(TOOL_SIZE_STEP_MM),
             "smaller": lambda: self._resizeActiveTool(-TOOL_SIZE_STEP_MM),
-            "further": lambda: self._voiceToolStep("Distance", 1),
-            "closer": lambda: self._voiceToolStep("Distance", -1),
+            "further": lambda: (self._setToolFixed(False), self._voiceToolStep("Distance", 1)),
+            "closer": lambda: (self._setToolFixed(False), self._voiceToolStep("Distance", -1)),
             "left": lambda: self._voiceSide(-1),
             "right": lambda: self._voiceSide(1),
             "recentre": self._voiceRecentre,
+            "fix": lambda: self._setToolFixed(True),
+            "unfix": lambda: self._setToolFixed(False),
+            "zoom in": lambda: self._zoom(ZOOM_STEP),
+            "zoom out": lambda: self._zoom(1.0 / ZOOM_STEP),
             "keyboard mode": lambda: self._voiceInputMode(True),
             "mouse mode": lambda: self._voiceInputMode(True),
             "remotes mode": lambda: self._voiceInputMode(False),
@@ -3532,13 +3541,47 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if not self._kmMode:
             print("[VR][voice] left, right: the tool moves sideways in Keyboard+Mouse mode only. In Remotes mode it follows the remote.")
             return
+        self._setToolFixed(False)
         self._kmLateralMm = max(-km.LATERAL_MAX_MM, min(km.LATERAL_MAX_MM, self._kmLateralMm + step * km.VOICE_SIDE_STEP_MM))
 
     def _voiceRecentre(self):
         if not self._kmMode:
             print("[VR][voice] recentre: the tool is on the remote's line in Remotes mode.")
             return
+        self._setToolFixed(False)
         self._kmLateralMm = 0.0
+
+    def _setToolFixed(self, fixed):
+        if fixed == self._kmFixed:
+            return
+        if fixed and not self._kmMode:
+            print("[VR][voice] fix: the tool stays in place in Keyboard+Mouse mode only. In Remotes mode it follows the remote.")
+            return
+        self._kmFixed = fixed
+        print(f"[VR][keys] tool {'fixed in space' if fixed else 'follows the view again'}")
+
+    def _zoom(self, factor):
+        pivot = self._getFiberPivotWorld()
+        head = self._headTransformNode
+        if pivot is None or head is None:
+            print("[VR][voice] zoom: load a fiber bundle first.")
+            return
+        renderWindow = slicer.modules.virtualreality.viewWidget().renderWindow()
+        if renderWindow is None:
+            return
+        m = vtk.vtkMatrix4x4()
+        head.GetMatrixTransformToParent(m)
+        headPos = (m.GetElement(0, 3), m.GetElement(1, 3), m.GetElement(2, 3))
+        delta = [(p - h) * (1.0 - factor) for p, h in zip(pivot, headPos)]
+        shift = vtk.vtkTransform()
+        shift.Translate(*delta)
+        currentMatrix = vtk.vtkMatrix4x4()
+        renderWindow.GetPhysicalToWorldMatrix(currentMatrix)
+        newMatrix = vtk.vtkMatrix4x4()
+        vtk.vtkMatrix4x4.Multiply4x4(shift.GetMatrix(), currentMatrix, newMatrix)
+        renderWindow.SetPhysicalToWorldMatrix(newMatrix)
+        distance = _norm([p - h for p, h in zip(pivot, headPos)])
+        print(f"[VR][voice] zoom: the bundle centre goes from {distance:.0f} mm to {distance * factor:.0f} mm.")
 
     def _voiceInputMode(self, on):
         self._kmWanted = on
@@ -4214,6 +4257,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if tool is None or self.vrInteractor is None:
             return
         if self._kmMode:
+            if self._kmFixed:
+                return
             node = self._headTransformNode
         else:
             node = self._leftControllerNode

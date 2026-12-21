@@ -136,7 +136,7 @@
       <string>Hold right A in the headset and say a command. The first use installs Vosk and downloads a 40 MB English model.</string>
      </property>
      <property name="text">
-      <string>Voice commands (hold right A)</string>
+      <string>Voice commands (right A or Space switches)</string>
      </property>
     </widget>
    </item>

@@ -882,7 +882,7 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
             self.ui.voiceCheckBox.checked = False
             self.ui.voiceCheckBox.blockSignals(False)
         else:
-            self.ui.voiceStatus.text = f"Listening on {self.logic.voice.microphone}: always in Keyboard+Mouse mode, while right A is held in Remotes mode."
+            self.ui.voiceStatus.text = f"Listening on {self.logic.voice.microphone}. Right A, or Space in Keyboard+Mouse mode, switches voice off."
 
     def onLoadAnatomy(self):
         folder = qt.QFileDialog.getExistingDirectory(None, "FreeSurfer subject folder")
@@ -2267,8 +2267,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 [f"   Voice: {'on' if on else 'off'}"] + [f"   {row}" for row in recap],
                 [MENU_TEXT] + [MENU_TEXT if on else MENU_TEXT_OFF] * len(recap),
                 bandItem=0, pinned=1,
-                footer=("Say a command. Space switches voice off." if kmMode else "Hold right A and say a command.") if on
-                else ("Space switches voice on." if kmMode else "Switch Voice on, then hold right A."))
+                footer=("Say a command. Space switches voice off." if kmMode else "Say a command. Right A switches voice off.") if on
+                else ("Space switches voice on." if kmMode else "Right A switches voice on."))
             subTabs = [MENU_TAB_CHANGES if on else MENU_TAB_OFF] + [None] * len(recap)
         elif self.menu.subName == MENU_KEYS_ROW:
             self.menu.sub.setLabels(MENU_KEYS_ROW, [f"   {text}" for text, _ in km.KEY_ROWS],
@@ -3002,7 +3002,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._runHookEvent(event)
         if self._kmMode:
             self._showControllers(False)
-            self._setVoiceRecording(not self.keyboard.isOpen)
             self._applyHeldKeys()
 
     def _applyHeldKeys(self):
@@ -3282,7 +3281,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._aChord = self.keyboard.isOpen
             if self._aChord:
                 self._keyboardPress()
-        self._setVoiceRecording(self._aButtonDown and not self.keyboard.isOpen)
+        elif wasDown and not self._aButtonDown and not self._aChord:
+            self._toggleVoice("Right A")
 
     def setVoiceEnabled(self, enabled):
         if not enabled:
@@ -3897,6 +3897,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             with self.profiler.timed("PC slice views: pause while turning" if rotating else "PC slice views: catch up after turning"):
                 self.anatomy.pauseSlicerViews(rotating)
         self._sliceTick()
+        self._setVoiceRecording(not self.keyboard.isOpen)
         self._voiceTick()
         with self.profiler.timed("Right stick: fly where you look"):
             self._flyTick()

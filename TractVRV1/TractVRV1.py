@@ -128,6 +128,7 @@ VOICE_LOG_COLUMNS = ("Voice commands", "Voice unknown")
 MOUSE_KEYBOARD_LOG_COLUMN = "Keyboard+Mouse"
 OLD_MOUSE_KEYBOARD_LOG_COLUMN = "Mouse and keyboard"
 KM_TICK_MS = 11
+LEFT_POSE_IDLE_S = 0.05
 HOOK_RETRY_S = 5.0
 SAVE_EXTENSION = ".vtk"
 SLICE_REPEAT_DELAY_S = 0.35
@@ -1114,7 +1115,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._kmWanted = True
         self._kmHeld = set()
         self._kmLateralMm = 0.0
-        self._kmTimer = None
+        self._frameTimer = None
         self._hookRetryAt = 0.0
         self.mouseKeyboardCount = 0
         self._sliceHeld = 0
@@ -1616,6 +1617,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                         "LeftButton1ClickEvent", "LeftButton2ClickEvent", "LeftTriggerClickEvent",
                         "LeftMenuClickEvent")], highPriority + 1.0)
                     print("[VR] Per-control OpenXR events registered (Slicer 5.12.3+).")
+                    self._startFrameTimer()
                 except Exception as e:
                     print(f"[VR] Per-control events unavailable, falling back to Move3DEvent + QTimer (Slicer 5.12.0): {e}")
                     # Slicer 5.12.0: per-control events absent.
@@ -2922,14 +2924,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._resetHeldInput()
         self._kmLateralMm = 0.0
         self._showControllers(not on)
-        if on:
-            self._kmTimer = QTimer()
-            self._kmTimer.setInterval(KM_TICK_MS)
-            self._kmTimer.timeout.connect(self._frameTick)
-            self._kmTimer.start()
-        elif self._kmTimer is not None:
-            self._kmTimer.stop()
-            self._kmTimer = None
         if self.inputHook.setMode(self._wantedHookMode()) and on:
             print("[VR][keys] the PC keyboard and mouse now do every remote action. Pause or F12 switches back.")
         if self.keyboard.isOpen:
@@ -3804,6 +3798,23 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if not self._kmMode:
             self._frameTick()
 
+    def _startFrameTimer(self):
+        self._stopFrameTimer()
+        self._frameTimer = QTimer()
+        self._frameTimer.setInterval(KM_TICK_MS)
+        self._frameTimer.timeout.connect(self._onFrameTimer)
+        self._frameTimer.start()
+
+    def _stopFrameTimer(self):
+        if self._frameTimer is not None:
+            self._frameTimer.stop()
+            self._frameTimer = None
+
+    def _onFrameTimer(self):
+        if (self._kmMode or self._lastLeftPoseAt is None
+                or time.monotonic() - self._lastLeftPoseAt > LEFT_POSE_IDLE_S):
+            self._frameTick()
+
     def _frameTick(self):
         now = time.monotonic()
         motion = "stick turning bundle" if self._isRotating() else "bundle spinning" if self._spinning else "stick at rest"
@@ -4425,6 +4436,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
        # >>> NEW: nettoyage des observeurs VR
     def _teardownVRSensors(self):
+        self._stopFrameTimer()
         self._setKeyboardMouseMode(False, "the headset session stopped")
         self._kmWanted = True
         if self.inputHook.running:

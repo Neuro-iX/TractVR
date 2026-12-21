@@ -39,5 +39,5 @@ In passthrough, TractVR switches fully between Remotes mode and Keyboard+Mouse m
 - The mouse moves the tool 0.03 mm per screen pixel, which is one to one for an 800 dpi mouse without pointer acceleration. Windows pointer speed and display scaling change the feel, so the value is a constant to tune after the headset check.
 - The hook moves the PC cursor to the middle of its screen while the mode is on, so a cursor near an edge never stops the tool, and puts it back on leaving.
 - SlicerVR's ControllerModelsVisible acts on OpenVR only, so TractVR hides the two OpenXR controller models itself. VTK draws each ray inside its model, so the rays go with them.
-- A timer drives the frame work in the mode every 11 ms, because the left controller pose event stops when the remotes rest.
+- A session timer drives the frame work every 11 ms in Keyboard+Mouse mode, and in Remotes mode whenever the left remote sends no pose for 50 ms. The left controller pose event stops when the remotes rest or are off. Before this, a session that started with the remotes resting never entered Keyboard+Mouse mode, never ran heard voice commands, and left the cube where it was created (2026-12-21).
 - Alt and Windows key shortcuts still reach the PC, so Alt+Tab and the Start menu keep working.

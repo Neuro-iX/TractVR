@@ -76,6 +76,9 @@ TOOL_KEEP_COLOR = (0.0, 1.0, 0.0)
 UNDO_FLASH_COLOR = (1.0, 0.9, 0.1)
 MENU_AHEAD_M = 0.9
 ZOOM_STEP = 0.8
+HEAD_POSE_WAIT_S = 3.0
+HEAD_POSE_MOVED = 1e-4
+KM_PASS_EVENTS = ("LeftMenuClickEvent",)
 MENU_BELOW_GAZE_DEG = 35.0
 MENU_LIFT_M = 0.10
 FIBER_WIDTH_PX = 1.0
@@ -1119,6 +1122,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._kmLateralMm = 0.0
         self._kmFixed = False
         self._savedBackgroundAlpha = None
+        self._firstHeadPose = None
+        self._headPoseLive = False
+        self._gateLogged = set()
         self._installHandMenu()
         self._frameTimer = None
         self._hookRetryAt = 0.0
@@ -1350,6 +1356,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._armFreezeWatchdog()
         with self.profiler.timed("Headset tracking"):
             self._trackHMDPose(caller)
+        if ((self._tablePending or self._recentrePending) and isinstance(caller, slicer.vtkMRMLTransformNode)
+                and not self._headPoseTracked(caller)):
+            return
         if self._tablePending and isinstance(caller, slicer.vtkMRMLTransformNode):
             with self.profiler.timed("Table placement"):
                 self._placeTable(caller)
@@ -1359,6 +1368,24 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._recentrePending = False
             with self.profiler.timed("Passthrough start: recentre bundle"):
                 self._recenterFiberBundleInView()
+
+    def _headPoseTracked(self, node):
+        if self._headPoseLive:
+            return True
+        m = vtk.vtkMatrix4x4()
+        node.GetMatrixTransformToParent(m)
+        pose = [m.GetElement(r, c) for r in range(3) for c in range(4)]
+        now = time.monotonic()
+        if self._firstHeadPose is None:
+            self._firstHeadPose = (pose, now)
+            return False
+        first, at = self._firstHeadPose
+        moved = max(abs(a - b) for a, b in zip(pose, first)) > HEAD_POSE_MOVED
+        if moved or now - at >= HEAD_POSE_WAIT_S:
+            self._headPoseLive = True
+            print(f"[VR] Head tracking live {now - at:.1f} s after the first pose"
+                  f"{'' if moved else ', the pose never moved'}: the bundle and room are placed now.")
+        return self._headPoseLive
 
     def _trackHMDPose(self, caller):
          # On lit la pose depuis le node qui a changé (caller) sinon depuis le HMD connu
@@ -1615,7 +1642,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                     ):
                         self._buttonObserversIds.append(self.vrInteractor.AddObserver(eventId, handler, highPriority))
 
-                    self._gateRemotes([vtk.vtkCommand.Menu3DEvent] + [getattr(ControllerEvents, name) for name in (
+                    self._gateRemotes([(vtk.vtkCommand.Menu3DEvent, "Menu3DEvent")] + [(getattr(ControllerEvents, name), name) for name in (
                         "RightButton1ClickEvent", "RightButton2ClickEvent", "RightThumbstickClickEvent",
                         "LeftThumbstickClickEvent", "LeftThumbstickEvent", "RightThumbstickEvent",
                         "LeftGripClickEvent", "RightGripClickEvent", "RightTriggerClickEvent",
@@ -1643,6 +1670,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._initHMDTracking()
 
     def _updateRoom(self, vr):
+        self._firstHeadPose = None
+        self._headPoseLive = False
         if self._passthroughMode():
             print("[VR] Passthrough on: no virtual room or table. The bundle comes in front of you. Right stick click recentres it.")
             self._recentrePending = True
@@ -2979,12 +3008,16 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         return changed
 
     def _gateRemotes(self, eventIds, priority):
-        def gate(caller, event, tag):
-            if self._kmMode:
+        def gate(caller, eventId, name, tag):
+            if self._kmMode and name not in KM_PASS_EVENTS:
                 caller.GetCommand(tag[0]).AbortFlagOn()
-        for eventId in eventIds:
+                if name not in self._gateLogged:
+                    self._gateLogged.add(name)
+                    print(f"[VR][input] Keyboard+Mouse mode ignores {name}")
+        for eventId, name in eventIds:
             tag = []
-            tag.append(self.vrInteractor.AddObserver(eventId, lambda c, e, tag=tag: gate(c, e, tag), priority))
+            tag.append(self.vrInteractor.AddObserver(
+                eventId, lambda c, e, eventId=eventId, name=name, tag=tag: gate(c, eventId, name, tag), priority))
             self._buttonObserversIds.append(tag[0])
 
     def _inputTick(self):

@@ -1,6 +1,6 @@
 date: 2026-12-22
 sources: grill of 2026-12-22, answers Q1 to Q12; Slicer_5.12.3_34627_20261222_161554_291.log; TractVRV1/TractVRV1Lib/vr_menu.py
-status: built on feat/controller-grip, frame time passed in the headset, sharpness fix pending a headset check
+status: built on feat/controller-grip, frame time and sharp tiles passed in the headset
 
 # Menu pages painted by Qt
 
@@ -48,4 +48,16 @@ The menu and hints looked soft. The first build painted 4 px per mm of the menu'
 
 Each page is now stacked tiles of 8 rows, each its own texture, so a row change re-uploads one tile and not the whole list. A long list paints a row the first time it scrolls into view, and never again. Offscreen, the render right after a row change fell from 3.5 ms to 0.89 ms, and a row repaint takes about 2 ms.
 
-The hints are 1.5 times larger, bold, and on an opaque card. The 80 % card drew over its own text and dimmed white to 46 % grey.
+The hints are bold, on an opaque card, with 15 mm letters. At hand distance, about 0.45 m, those look as large as the menu's 24 mm letters at 0.7 m. The 80 % card drew over its own text and dimmed white to 46 % grey.
+
+## Before and after, passthrough
+
+Render of both eyes, then the average frame interval, from the 16:15 session (VTK text), the 16:48 session (first Qt build) and the 17:01 session (sharp tiles).
+
+| State | VTK text | Qt, first build | Qt, sharp tiles |
+|---|---|---|---|
+| Menu closed, hints on | 3.0 ms | 2.9 ms, 14.8 to 15.7 ms | 2.6 to 3.0 ms, 15.3 to 16.8 ms |
+| Menu open, hints off | 5.1 ms, 21 ms | 1.7 to 1.8 ms, 13.9 to 14.3 ms | 1.7 ms, 13.9 to 14.0 ms |
+| Menu open, hints on | 6.7 to 7.8 ms, 24 to 28 ms | 3.6 to 3.7 ms, 15.9 to 16.1 ms | 3.2 ms, 14.0 to 14.3 ms |
+
+The sharp tiles cost no render time. A press repainted its row in 2.3 to 6.7 ms in the headset.

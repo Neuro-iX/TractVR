@@ -1,6 +1,6 @@
 date: 2026-12-22
 sources: grill of 2026-12-22, answers Q1 to Q14; TractVRV1/TractVRV1.py (_placeMenu, MENU_AHEAD_M, MENU_BELOW_GAZE_DEG, MENU_LIFT_M); SlicerVirtualReality meta_quest_touch_plus right.orig.glb
-status: settled, not built
+status: built on feat/controller-grip, headset check pending
 
 # Menu at eye level, command hints on the remotes and hands
 

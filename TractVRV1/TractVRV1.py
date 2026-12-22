@@ -36,6 +36,8 @@ from TractVRV1Lib import command_hints
 from TractVRV1Lib import stall_dump
 from TractVRV1Lib import hand_model
 from TractVRV1Lib import input_source
+from TractVRV1Lib import vr_wrappers
+from TractVRV1Lib import controller_actors
 from TractVRV1Lib.stage_placement import stagePlacement, zoomShift
 from TractVRV1Lib import hand_menu
 from TractVRV1Lib import file_browser
@@ -1116,6 +1118,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.hints = command_hints.CommandHints()
         self.sources = input_source.InputSources()
         self._modelNames = {}
+        self._modelsUnreachable = False
+        self.controllers = controller_actors.ControllerActors()
+        try:
+            folder = vr_wrappers.load()
+            print(f"[VR][input] VR model wrappers loaded from {folder}" if folder else "[VR][input] VR model wrappers not found: remotes and hand models stay as VTK draws them")
+        except ImportError as error:
+            print(f"[VR][input] VR model wrappers failed to load: {error}")
         self._hintsOn = True
         self.voice = None
         self._voiceHud = voice.VoiceHud()
@@ -1318,10 +1327,14 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             return False
         try:
             if hand_model.install(folder):
-                print("[VR][controllers] hand triangle model added for bare hands, so SlicerVirtualReality swaps "
-                      "it in when the headset switches from remotes to hands.")
+                print("[VR][controllers] hand triangle model added for bare hands.")
         except (OSError, ValueError) as error:
             print(f"[VR][controllers] hand model not added: {error}")
+        try:
+            if not self.controllers.build(folder):
+                print("[VR][controllers] Quest remote models not found: TractVR draws only the hand triangles")
+        except (OSError, ValueError, AttributeError) as error:
+            print(f"[VR][controllers] TractVR controller models not built: {error}")
         if changed:
             print(f"[VR][controllers] Quest controller models pitched up {degrees:g} degrees, moved {downMm:g} mm down, "
                   f"{backMm:g} mm back and sized {sizePct:g}% in {(time.perf_counter() - started) * 1000.0:.0f} ms.")
@@ -1785,6 +1798,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         ]
         self._vrRenderer = renderer
         self.hints.attach(renderer)
+        self.controllers.attach(renderer)
         self._rayWidthTag = renderer.AddObserver(vtk.vtkCommand.EndEvent, self._resetRayLineWidth)
         vrViewNode = slicer.modules.virtualreality.logic().GetVirtualRealityViewNode()
         if vrViewNode is not None and vrViewNode.GetUseDepthPeeling():
@@ -1850,6 +1864,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _detachFrameObservers(self):
         self.menu.close()
         self.hints.detach()
+        self.controllers.detach()
         if self._frameRenderWindow is not None:
             for tag in self._frameObserverTags:
                 self._frameRenderWindow.RemoveObserver(tag)
@@ -3490,23 +3505,42 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if not hasattr(slicer.modules, "virtualreality") or slicer.modules.virtualreality.viewWidget() is None:
             return 0
         renderWindow = slicer.modules.virtualreality.viewWidget().renderWindow()
-        if renderWindow is None or not hasattr(renderWindow, "GetModelForDevice"):
+        if renderWindow is None:
+            return 0
+        if not hasattr(renderWindow, "GetModelForDevice"):
+            if not self._modelsUnreachable:
+                self._modelsUnreachable = True
+                print(f"[VR][input] controller models out of reach: the VR window is a {renderWindow.GetClassName()} in Python")
             return 0
         changed = 0
         for side, device in (("left", vtk.vtkEventDataDevice.LeftController), ("right", vtk.vtkEventDataDevice.RightController)):
             model = renderWindow.GetModelForDevice(device)
             if model is None:
                 continue
-            name = model.GetName() or ""
-            if self._modelNames.get(side) != name:
-                self._modelNames[side] = name
-                print(f"[VR][input] {side} hand now drawn with model '{name}'")
-            isHand = hand_model.HAND_FOLDER in name
-            visible = not self._kmMode and (isHand or self.sources.mode[side] == input_source.REMOTES)
-            if bool(model.GetVisibility()) != visible:
-                model.SetVisibility(visible)
+            asset = model.GetAssetPath() if hasattr(model, "GetAssetPath") else (model.GetName() or "")
+            if self._modelNames.get(side) != asset:
+                self._modelNames[side] = asset
+                print(f"[VR][input] {side} hand: SlicerVirtualReality loaded model '{asset}', hidden so TractVR draws the hand mode's model")
+            if model.GetVisibility():
+                model.SetVisibility(False)
                 changed += 1
         return changed
+
+    def _controllersTick(self):
+        renderWindow = self._frameRenderWindow
+        if renderWindow is None:
+            return
+        physicalToWorld = vtk.vtkMatrix4x4()
+        renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
+        worldPerMeter = _norm([physicalToWorld.GetElement(r, 0) for r in range(3)])
+        poses = {}
+        for side, name in (("left", LEFT_CONTROLLER_NODE_NAME), ("right", RIGHT_CONTROLLER_NODE_NAME)):
+            node = slicer.mrmlScene.GetFirstNodeByName(name)
+            if node is not None:
+                pose = vtk.vtkMatrix4x4()
+                node.GetMatrixTransformToWorld(pose)
+                poses[side] = pose
+        self.controllers.update(controller_actors.wantedKinds(self.sources.mode, self._kmMode), poses, worldPerMeter)
 
     def _sourcesTick(self, now):
         if not self.sources.checkDue(now) or self._kmMode or self._frameRenderWindow is None:
@@ -4530,6 +4564,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._inputTick()
         with self.profiler.timed("Remotes or hands: stillness check"):
             self._sourcesTick(now)
+        with self.profiler.timed("Remotes or hands: controller models"):
+            self._controllersTick()
         if self.menu.isOpen:
             with self.profiler.timed("Menu open: stick and placement"):
                 self._menuTick()

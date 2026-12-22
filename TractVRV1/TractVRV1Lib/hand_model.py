@@ -107,3 +107,4 @@ def install(modelsFolder):
             json.dump(wanted, f, indent=2)
         changed.append(mappingPath)
     return changed
+

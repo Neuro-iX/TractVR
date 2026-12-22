@@ -70,7 +70,7 @@ SlicerVirtualReality draws the Quest controllers at the pointing pose, which Que
 
 The `Render, both eyes` line shows where a frame's time goes. It and the frame interval lines name the scene: room or passthrough, the MRI plane and the structures, so one log compares them. It is the time Slicer takes to draw one frame for both eyes. A Quest 3 at 72 Hz needs it under 13.9 ms. Above that, Slicer delivers every second refresh at best, and the Quest fills the gaps with shifted old images. Fine wall patterns shimmer during those gaps.
 
-`Between frames, outside render` is the time from the end of one frame's drawing to the start of the next. Twenty seconds after headset frames first flow in each mode, TractVR samples Slicer's main thread every 10 ms for 10 s. It writes where the thread spent its time to `TractVR_frame_profile_<mode>_*.txt` in the same folder, and copies the top lines to the log as `[VR][perf][profile]`. The same log line gives the VR view's desired update rate.
+`Between frames, outside render` is the time from the end of one frame's drawing to the start of the next. Twenty seconds after headset frames first flow in each mode, TractVR samples Slicer's main thread every 20 ms for 20 s. It writes where the thread spent its time to `TractVR_frame_profile_<mode>_*.txt` in the same folder, with every sampled stack in a matching `.stacks.txt`, and copies the top lines to the log as `[VR][perf][profile]`. The same log line gives the VR view's desired update rate.
 
 The tuning constants are at the top of `TractVRV1/TractVRV1.py`. `CUT_REFRESH_MS` sets how often the live cut may refresh. `PERF_REPORT_SECONDS` sets how often the log summary prints.
 

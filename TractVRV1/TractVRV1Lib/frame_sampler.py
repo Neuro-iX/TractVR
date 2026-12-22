@@ -35,14 +35,27 @@ def tally(samples):
     return leaves, modules, symbols
 
 
+def modulePath(frames):
+    path = []
+    for frame in reversed(frames):
+        module = moduleOf(frame)
+        if module.lower() in SYSTEM_MODULES:
+            continue
+        if not path or path[-1] != module:
+            path.append(module)
+    return " > ".join(path) if path else "no stack"
+
+
 def report(samples, seconds, label):
     n = len(samples)
     leaves, modules, symbols = tally(samples)
+    paths = Counter(modulePath(frames) for frames in samples)
     lines = [f"Main thread sampled {n} times over {seconds:.1f} s, {label}.",
              "Each line: share of samples, then the time per second it stands for."]
     for title, counter in (("Where the main thread was, first non-system frame", leaves),
                            ("Modules anywhere on the stack", modules),
-                           ("Functions anywhere on the stack", symbols)):
+                           ("Functions anywhere on the stack", symbols),
+                           ("Module paths, outermost first", paths)):
         lines.append("")
         lines.append(title)
         for name, count in counter.most_common(TOP_LINES):
@@ -80,6 +93,9 @@ def sample(pid, mainTid, seconds, intervalMs, outPath, label):
     text += f"\nThe main thread was paused {1000.0 * walkSeconds / max(len(raw), 1):.2f} ms per sample to read its stack.\n"
     with open(outPath, "w") as out:
         out.write(text)
+    with open(os.path.splitext(outPath)[0] + ".stacks.txt", "w") as out:
+        for frames in samples:
+            out.write("\n".join(frames) + "\n\n")
 
 
 if __name__ == "__main__":

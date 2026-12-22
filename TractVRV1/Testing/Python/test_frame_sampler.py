@@ -34,5 +34,13 @@ class ReportTest(unittest.TestCase):
         self.assertIn(" 75.0%     750 ms/s  LibOVRRT64_1.dll!xrWaitFrame", text)
 
 
+class ModulePathTest(unittest.TestCase):
+    def test_outermost_first_without_system_or_repeats(self):
+        self.assertEqual(fs.modulePath(WAIT), "vtkRenderingOpenXR-9.4.dll > LibOVRRT64_1.dll")
+
+    def test_report_lists_paths(self):
+        self.assertIn("vtkRenderingOpenXR-9.4.dll > nvoglv64.dll", fs.report([RENDER], 1.0, "room"))
+
+
 if __name__ == "__main__":
     unittest.main()

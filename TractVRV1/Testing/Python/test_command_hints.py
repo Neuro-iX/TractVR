@@ -56,8 +56,9 @@ class HandCardTest(unittest.TestCase):
         self.assertNotIn("Pinch + circles: slice", ch.handCards(IDLE)["right"])
         self.assertIn("Pinch + circles: slice", ch.handCards(IDLE._replace(sliceShown=True))["right"])
 
-    def test_menu_adds_point_and_pinch(self):
-        self.assertEqual(ch.handCards(IDLE._replace(menuOpen=True))["right"][0], "Point + pinch: pick row")
+    def test_menu_turns_the_right_pinch_into_menu_control(self):
+        right = ch.handCards(IDLE._replace(menuOpen=True, sliceShown=True))["right"]
+        self.assertEqual(right, ["Pinch: select row", "Pinch + circles: move, change value"])
 
 
 class LayoutTest(unittest.TestCase):

@@ -80,5 +80,12 @@ def facingRotation(plane, dataToWorld, centre, head, up):
     return _frameToFrame((face, top, _cross(face, top)), (target, up, _cross(target, up)))
 
 
+def eyeSideNormal(origin, normal, eye):
+    unit = _normalize(normal)
+    if unit is None:
+        return None
+    return unit if _dot(_sub(eye, origin), unit) >= 0.0 else _scale(unit, -1.0)
+
+
 def apply(rotation, vector):
     return tuple(_dot(rotation[r], vector) for r in range(3))

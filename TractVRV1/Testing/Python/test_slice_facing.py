@@ -109,5 +109,14 @@ class FacingTest(unittest.TestCase):
         self.assertIsNotNone(rot)
 
 
+class EyeSideTest(unittest.TestCase):
+    def test_normal_points_toward_the_eye(self):
+        self.assertEqual(sf.eyeSideNormal((0, 0, 0), (0, 0, 2), (0, 0, 5)), (0.0, 0.0, 1.0))
+        self.assertEqual(sf.eyeSideNormal((0, 0, 0), (0, 0, 2), (1, 0, -5)), (-0.0, -0.0, -1.0))
+
+    def test_degenerate_normal_gives_no_plane(self):
+        self.assertIsNone(sf.eyeSideNormal((0, 0, 0), (0, 0, 0), (0, 0, 5)))
+
+
 if __name__ == "__main__":
     unittest.main()

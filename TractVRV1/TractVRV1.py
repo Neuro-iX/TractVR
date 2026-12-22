@@ -76,7 +76,7 @@ TOOL_CYCLE = ("cube", "sphere", None)
 TOOL_COLOR = (1.0, 0.0, 0.0)
 TOOL_KEEP_COLOR = (0.0, 1.0, 0.0)
 UNDO_FLASH_COLOR = (1.0, 0.9, 0.1)
-MENU_AHEAD_M = 0.9
+MENU_AHEAD_M = 0.7
 ZOOM_STEP = 0.8
 MENU_SCALE = 2.0
 PINCH_ZOOM_MAX_STEP = 1.25
@@ -91,8 +91,6 @@ FIBER_PICK_STEP_MM = 5.0
 HEAD_POSE_WAIT_S = 3.0
 HEAD_POSE_MOVED = 1e-4
 KM_PASS_EVENTS = ("LeftMenuClickEvent", "RightSystemClickEvent")
-MENU_BELOW_GAZE_DEG = 35.0
-MENU_LIFT_M = 0.10
 FIBER_WIDTH_PX = 1.0
 FIBER_FEATURES = ("Thickness", "Opacity", "Darkness")
 FIBER_FEATURE_RANGE = {"Thickness": (1, 10), "Opacity": (1, 10), "Darkness": (0, 9)}
@@ -3662,10 +3660,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         headPos = [head.GetElement(r, 3) for r in range(3)]
         look = _normalize([-head.GetElement(r, 2) for r in range(3)])
         headUp = _normalize([head.GetElement(r, 1) for r in range(3)])
-        angle = math.radians(MENU_BELOW_GAZE_DEG)
-        down = _normalize([look[r] * math.cos(angle) - headUp[r] * math.sin(angle) for r in range(3)])
         up = _normalize(renderWindow.GetPhysicalViewUp())
-        centre = [headPos[r] + (down[r] * MENU_AHEAD_M + up[r] * MENU_LIFT_M) * worldPerMeter for r in range(3)]
+        centre = vr_menu.menuCentre(headPos, look, headUp, up, MENU_AHEAD_M * worldPerMeter)
+        if centre is None:
+            return
         self.menu.place(centre, headPos, up, worldPerMeter * MENU_SCALE)
 
     def _vrStartError(self, vr):

@@ -64,6 +64,22 @@ EXPLORER_PICK_WORD_M = 0.034
 EXPLORER_GROUP_GAP_M = 0.008
 
 
+def menuCentre(headPos, look, headUp, up, ahead):
+    def level(v):
+        along = sum(v[i] * up[i] for i in range(3))
+        flat = [v[i] - along * up[i] for i in range(3)]
+        n = math.sqrt(sum(c * c for c in flat))
+        return None if n < 1e-6 else [c / n for c in flat]
+
+    facing = level(look)
+    if facing is None:
+        lookingDown = sum(look[i] * up[i] for i in range(3)) < 0.0
+        facing = level(headUp if lookingDown else [-c for c in headUp])
+    if facing is None:
+        return None
+    return [headPos[i] + facing[i] * ahead for i in range(3)]
+
+
 def _box(width, height, depth, center, color):
     source = vtk.vtkCubeSource()
     source.SetXLength(width)

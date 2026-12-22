@@ -38,6 +38,7 @@ from TractVRV1Lib import hand_model
 from TractVRV1Lib import input_source
 from TractVRV1Lib import vr_wrappers
 from TractVRV1Lib import controller_actors
+from TractVRV1Lib import scene_text
 from TractVRV1Lib.stage_placement import stagePlacement, zoomShift
 from TractVRV1Lib import hand_menu
 from TractVRV1Lib import file_browser
@@ -138,6 +139,7 @@ MENU_STICK_RELEASE = 0.3
 MENU_REPEAT_DELAY_S = 0.4
 MENU_REPEAT_EVERY_S = 0.1
 FILE_MODEL_SCAN_S = 10.0
+TEXT_COUNT_EVERY_S = 0.5
 OUTSIDE_SHELL_RADIUS_M = 12.0
 OUTSIDE_SHELL_COLOR = (0.04, 0.04, 0.05)
 SLICE_STEP_MM = 1.0
@@ -1088,6 +1090,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._profileModeAt = None
         self._profiledModes = set()
         self._vrRenderer = None
+        self._textCount = 0
+        self._textCountAt = 0.0
         self._lastFrameAt = None
         self._lastHeadsetPoseAt = None
         self._lastLeftPoseAt = None
@@ -4555,6 +4559,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _frameTick(self):
         now = time.monotonic()
         motion = "stick turning bundle" if self._isRotating() else "bundle spinning" if self._spinning else "stick at rest"
+        if now >= self._textCountAt:
+            self._textCountAt = now + TEXT_COUNT_EVERY_S
+            with self.profiler.timed("Text label count"):
+                self._textCount = scene_text.visibleTextCount(self._vrRenderer)
         self.profiler.frame(f"{self._sceneLabel()}, {motion}")
         if now >= self._fileModelScanAt:
             self._fileModelScanAt = now + FILE_MODEL_SCAN_S
@@ -4601,7 +4609,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         return (f"{'passthrough' if self._passthroughMode() else 'room'}, "
                 f"MRI {a.plane.lower() if a.plane else 'off'}, "
                 f"structures {a.structureMode.lower() if a.loaded() else 'off'} ({len(a.shownLabels())}), "
-                f"surfaces {len(a.shownSurfaces()) if a.loaded() else 0}")
+                f"surfaces {len(a.shownSurfaces()) if a.loaded() else 0}, "
+                f"text labels {self._textCount}")
 
     def _isRotating(self):
         if self.menu.isOpen:

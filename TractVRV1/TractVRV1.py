@@ -34,6 +34,7 @@ from TractVRV1Lib import network_drives
 from TractVRV1Lib import vr_menu
 from TractVRV1Lib import command_hints
 from TractVRV1Lib import stall_dump
+from TractVRV1Lib import hand_model
 from TractVRV1Lib.stage_placement import stagePlacement, zoomShift
 from TractVRV1Lib import hand_menu
 from TractVRV1Lib import file_browser
@@ -1312,6 +1313,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         except (OSError, ValueError) as error:
             print(f"[VR][controllers] models left as installed: {error}")
             return False
+        try:
+            if hand_model.install(folder):
+                print("[VR][controllers] hand triangle model added for bare hands, so SlicerVirtualReality swaps "
+                      "it in when the headset switches from remotes to hands.")
+        except (OSError, ValueError) as error:
+            print(f"[VR][controllers] hand model not added: {error}")
         if changed:
             print(f"[VR][controllers] Quest controller models pitched up {degrees:g} degrees, moved {downMm:g} mm down, "
                   f"{backMm:g} mm back and sized {sizePct:g}% in {(time.perf_counter() - started) * 1000.0:.0f} ms.")

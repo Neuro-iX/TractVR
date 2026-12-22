@@ -45,6 +45,9 @@ class RemoteLabelTest(unittest.TestCase):
     def test_keyboard_turns_a_into_typing(self):
         self.assertEqual(buttons(ch.remoteLabels(IDLE._replace(keyboardOpen=True)), "right")["A"], "type key")
 
+    def test_a_alone_has_no_hint_outside_the_keyboard(self):
+        self.assertNotIn("A", buttons(ch.remoteLabels(IDLE), "right"))
+
     def test_no_side_has_more_labels_than_the_pool(self):
         busy = IDLE._replace(menuOpen=True, browserOpen=True, tool=True, sliceShown=True)
         for side, labels in ch.remoteLabels(busy).items():

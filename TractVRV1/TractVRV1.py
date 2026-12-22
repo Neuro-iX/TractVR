@@ -40,6 +40,7 @@ from TractVRV1Lib import vr_wrappers
 from TractVRV1Lib import controller_actors
 from TractVRV1Lib import scene_text
 from TractVRV1Lib import menu_page
+from TractVRV1Lib import start_placement
 from TractVRV1Lib.stage_placement import stagePlacement, zoomShift
 from TractVRV1Lib import hand_menu
 from TractVRV1Lib import file_browser
@@ -837,7 +838,6 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.ui.startVR.clicked.connect(self.logic.onStartVR)
         self.ui.passthroughCheckBox.toggled.connect(self.logic.onPassthroughToggled)
         self.ui.voiceCheckBox.toggled.connect(self.onVoiceToggled)
-        QTimer.singleShot(0, lambda: self.ui.voiceCheckBox.setChecked(True))
         self.ui.cubeButton.clicked.connect(self.logic.onCubeCreate)
         self.ui.sphereButton.clicked.connect(self.logic.onSphereCreate)
         self.ui.sizeCube.valueChanged.connect(self.logic.onToolSizeChanged)
@@ -1145,6 +1145,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._savedBackgroundAlpha = None
         self._firstHeadPose = None
         self._headPoseLive = False
+        self.startPlacement = start_placement.StartPlacement()
         self._gateLogged = set()
         self._leftPinch = False
         self._rightPinch = False
@@ -1416,8 +1417,40 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._followHeadWithShell(caller)
         if self._recentrePending and isinstance(caller, slicer.vtkMRMLTransformNode):
             self._recentrePending = False
-            with self.profiler.timed("Passthrough start: recentre bundle"):
-                self._recenterFiberBundleInView()
+        if self.startPlacement.active and isinstance(caller, slicer.vtkMRMLTransformNode):
+            self._watchStartPlacement(caller)
+
+    def _headPhysical(self, node):
+        renderWindow = slicer.modules.virtualreality.viewWidget().renderWindow()
+        if renderWindow is None:
+            return None
+        world = vtk.vtkMatrix4x4()
+        node.GetMatrixTransformToParent(world)
+        worldToPhysical = vtk.vtkMatrix4x4()
+        renderWindow.GetPhysicalToWorldMatrix(worldToPhysical)
+        worldToPhysical.Invert()
+        physical = vtk.vtkMatrix4x4()
+        vtk.vtkMatrix4x4.Multiply4x4(worldToPhysical, world, physical)
+        position = [physical.GetElement(r, 3) for r in range(3)]
+        forward = _normalize([-physical.GetElement(r, 2) for r in range(3)])
+        return position, forward, time.monotonic()
+
+    def _watchStartPlacement(self, node):
+        sample = self._headPhysical(node)
+        if sample is None:
+            return
+        result = self.startPlacement.sample(*sample)
+        if result is None:
+            return
+        if result[0] == "jump":
+            print(f"[VR] Passthrough start: the headset's tracking origin jumped {result[1] * 100:.0f} cm and "
+                  f"{result[2]:.0f} deg in one frame, the bundle comes in front again.")
+            self._recenterFiberBundleInView()
+            return
+        print(f"[VR] Passthrough start: bundle placed in front {result[1]:.1f} s after tracking went live, "
+              f"{'head steady' if result[0] == 'steady' else 'head never steady, placed anyway'}.")
+        with self.profiler.timed("Passthrough start: recentre bundle"):
+            self._recenterFiberBundleInView()
 
     def _headPoseTracked(self, node):
         if self._headPoseLive:
@@ -1729,9 +1762,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _updateRoom(self, vr):
         self._firstHeadPose = None
         self._headPoseLive = False
+        self.startPlacement.reset()
         if self._passthroughMode():
             print("[VR] Passthrough on: no virtual room or table. The bundle comes in front of you. Right stick click recentres it.")
             self._recentrePending = True
+            self.startPlacement.arm()
             return
         if not VirtualRoom.available():
             print("[VR] Virtual room needs the VRStage module of SlicerVirtualReality. It is not installed.")
@@ -3925,12 +3960,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _onAButtonEvent(self, caller, event, calldata):
         wasDown = self._aButtonDown
         self._aButtonDown = self._isButtonPress("a", calldata)
-        if self._aButtonDown and not wasDown:
-            self._aChord = self.keyboard.isOpen
-            if self._aChord:
-                self._keyboardPress()
-        elif wasDown and not self._aButtonDown and not self._aChord:
-            self._toggleVoice("Right A")
+        if self._aButtonDown and not wasDown and self.keyboard.isOpen:
+            self._keyboardPress()
 
     def setVoiceEnabled(self, enabled):
         if not enabled:

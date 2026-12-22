@@ -71,7 +71,8 @@ def remoteLabels(state):
     right.append(("stickClick", "recentre"))
     if state.tool:
         right.append(("B", "apply cut"))
-    right.append(("A", "type key" if state.keyboardOpen else "voice on/off"))
+    if state.keyboardOpen:
+        right.append(("A", "type key"))
     if state.menuOpen:
         right.append(("trigger", "pick row" + (", away: slice up" if state.sliceShown else "")))
     elif state.sliceShown:

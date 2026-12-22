@@ -133,10 +133,10 @@
    <item>
     <widget class="QCheckBox" name="voiceCheckBox">
      <property name="toolTip">
-      <string>Hold right A in the headset and say a command. The first use installs Vosk and downloads a 40 MB English model.</string>
+      <string>Say a command in the headset while this is ticked. The first use installs Vosk and downloads a 40 MB English model.</string>
      </property>
      <property name="text">
-      <string>Voice commands (right A or Space switches)</string>
+      <string>Voice commands (Space switches)</string>
      </property>
     </widget>
    </item>

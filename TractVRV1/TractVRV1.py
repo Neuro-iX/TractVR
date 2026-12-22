@@ -146,6 +146,10 @@ OLD_MOUSE_KEYBOARD_LOG_COLUMN = "Mouse and keyboard"
 KM_TICK_MS = 11
 LEFT_POSE_IDLE_S = 0.05
 HOOK_RETRY_S = 5.0
+FRAME_PROFILE_AFTER_S = 20.0
+FRAME_PROFILE_SECONDS = 10.0
+FRAME_PROFILE_INTERVAL_MS = 10.0
+FRAME_PROFILE_LOG_LINES = 8
 SAVE_EXTENSION = ".vtk"
 SLICE_REPEAT_DELAY_S = 0.35
 SLICE_REPEAT_EVERY_S = 0.06
@@ -1106,6 +1110,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._frameRenderWindow = None
         self._frameObserverTags = []
         self._frameStartedAt = None
+        self._frameEndedAt = None
+        self._profileMode = None
+        self._profileModeAt = None
+        self._profiledModes = set()
         self._vrRenderer = None
         self._lastFrameAt = None
         self._lastHeadsetPoseAt = None
@@ -1882,6 +1890,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _onFrameStart(self, caller, event):
         self._frameStartedAt = time.perf_counter()
+        if self._frameEndedAt is not None:
+            self.profiler.add(f"Between frames, outside render, {self._sceneLabel()}",
+                              (self._frameStartedAt - self._frameEndedAt) * 1000.0)
 
     def _onFrameEnd(self, caller, event):
         self._lastFrameAt = time.monotonic()
@@ -1889,6 +1900,49 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self._frameStartedAt is not None:
             self.profiler.add(f"Render, both eyes, {self._sceneLabel()}", (time.perf_counter() - self._frameStartedAt) * 1000.0)
             self._frameStartedAt = None
+        self._frameEndedAt = time.perf_counter()
+        self._profileFramesOnce()
+
+    def _profileFramesOnce(self):
+        mode = "passthrough" if self._passthroughMode() else "room"
+        now = time.monotonic()
+        if mode != self._profileMode:
+            self._profileMode, self._profileModeAt = mode, now
+            return
+        if mode in self._profiledModes or now - self._profileModeAt < FRAME_PROFILE_AFTER_S or os.name != "nt":
+            return
+        self._profiledModes.add(mode)
+        folder = os.path.join(tempfile.gettempdir(), "Slicer")
+        path = os.path.join(folder, f"TractVR_frame_profile_{mode}_{datetime.now():%Y%m%d_%H%M%S}.txt")
+        script = os.path.join(os.path.dirname(__file__), "TractVRV1Lib", "frame_sampler.py")
+        python = os.path.join(os.path.dirname(sys.executable), "python-real.exe")
+        if not os.path.exists(python):
+            python = sys.executable
+        label = self._sceneLabel()
+        try:
+            subprocess.Popen([python, script, str(os.getpid()), str(threading.get_native_id()), str(FRAME_PROFILE_SECONDS),
+                              str(FRAME_PROFILE_INTERVAL_MS), path, label],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+        except OSError as error:
+            print(f"[VR][perf] frame profile not started: {error}")
+            return
+        vrViewNode = slicer.modules.virtualreality.logic().GetVirtualRealityViewNode()
+        rate = vrViewNode.GetDesiredUpdateRate() if vrViewNode is not None else None
+        print(f"[VR][perf] sampling the main thread for {FRAME_PROFILE_SECONDS:.0f} s, {label}. "
+              f"VR view desired update rate {rate}. Result in {path}")
+        QTimer.singleShot(int((FRAME_PROFILE_SECONDS + 5.0) * 1000), lambda: self._logFrameProfile(path))
+
+    def _logFrameProfile(self, path):
+        try:
+            with open(path) as profile:
+                lines = profile.read().splitlines()
+        except OSError:
+            print(f"[VR][perf] frame profile missing: {path}")
+            return
+        for line in lines[:FRAME_PROFILE_LOG_LINES + 4]:
+            if line.strip():
+                print(f"[VR][perf][profile] {line.strip()}")
 
     def _teardownRoom(self):
         self._roomViewWidget = None

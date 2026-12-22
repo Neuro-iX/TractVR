@@ -35,6 +35,7 @@ from TractVRV1Lib import vr_menu
 from TractVRV1Lib import command_hints
 from TractVRV1Lib import stall_dump
 from TractVRV1Lib import hand_model
+from TractVRV1Lib import input_source
 from TractVRV1Lib.stage_placement import stagePlacement, zoomShift
 from TractVRV1Lib import hand_menu
 from TractVRV1Lib import file_browser
@@ -1113,6 +1114,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._subjectFolder = None
         self.keyboard = VRKeyboard()
         self.hints = command_hints.CommandHints()
+        self.sources = input_source.InputSources()
+        self._modelNames = {}
         self._hintsOn = True
         self.voice = None
         self._voiceHud = voice.VoiceHud()
@@ -1502,6 +1505,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
             if resetSession:
                 self._warnSilentNetworkDrives()
+            self.sources.reset()
+            self.hints.kind = command_hints.HANDS
             vr = slicer.modules.virtualreality
             self._applyPassthrough(vr)
             vr.logic().SetVirtualRealityConnected(True)
@@ -3451,7 +3456,10 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._resetHeldInput()
         self._kmLateralMm = 0.0
         self._kmFixed = False
-        self._showControllers(not on)
+        if not on:
+            self.sources.reset()
+            self.hints.kind = command_hints.HANDS
+        self._showControllers()
         if self.inputHook.setMode(self._wantedHookMode()) and on:
             print("[VR][keys] the PC keyboard and mouse now do every remote action. Pause or F12 switches back.")
         if self.keyboard.isOpen:
@@ -3478,19 +3486,53 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._leftButtonDown.clear()
         self._setVoiceRecording(False)
 
-    def _showControllers(self, visible):
+    def _showControllers(self):
         if not hasattr(slicer.modules, "virtualreality") or slicer.modules.virtualreality.viewWidget() is None:
             return 0
         renderWindow = slicer.modules.virtualreality.viewWidget().renderWindow()
         if renderWindow is None or not hasattr(renderWindow, "GetModelForDevice"):
             return 0
         changed = 0
-        for device in (vtk.vtkEventDataDevice.LeftController, vtk.vtkEventDataDevice.RightController):
+        for side, device in (("left", vtk.vtkEventDataDevice.LeftController), ("right", vtk.vtkEventDataDevice.RightController)):
             model = renderWindow.GetModelForDevice(device)
-            if model is not None and bool(model.GetVisibility()) != visible:
+            if model is None:
+                continue
+            name = model.GetName() or ""
+            if self._modelNames.get(side) != name:
+                self._modelNames[side] = name
+                print(f"[VR][input] {side} hand now drawn with model '{name}'")
+            isHand = hand_model.HAND_FOLDER in name
+            visible = not self._kmMode and (isHand or self.sources.mode[side] == input_source.REMOTES)
+            if bool(model.GetVisibility()) != visible:
                 model.SetVisibility(visible)
                 changed += 1
         return changed
+
+    def _sourcesTick(self, now):
+        if not self.sources.checkDue(now) or self._kmMode or self._frameRenderWindow is None:
+            return
+        worldToPhysical = vtk.vtkMatrix4x4()
+        self._frameRenderWindow.GetPhysicalToWorldMatrix(worldToPhysical)
+        worldToPhysical.Invert()
+        for side, name in (("left", LEFT_CONTROLLER_NODE_NAME), ("right", RIGHT_CONTROLLER_NODE_NAME)):
+            if self.sources.mode[side] != input_source.REMOTES:
+                continue
+            node = slicer.mrmlScene.GetFirstNodeByName(name)
+            if node is None:
+                continue
+            world = vtk.vtkMatrix4x4()
+            node.GetMatrixTransformToWorld(world)
+            pose = vtk.vtkMatrix4x4()
+            vtk.vtkMatrix4x4.Multiply4x4(worldToPhysical, world, pose)
+            position = [pose.GetElement(r, 3) * 1000.0 for r in range(3)]
+            forward = [-pose.GetElement(r, 2) for r in range(3)]
+            if self.sources.onPose(side, position, forward, now):
+                self._sourcesChanged(side, "remote still for 5 s")
+
+    def _sourcesChanged(self, side, why):
+        self.hints.kind = command_hints.REMOTES if self.sources.anyRemotes() else command_hints.HANDS
+        print(f"[VR][input] {side} hand: {self.sources.mode[side]} mode ({why})")
+        self._showControllers()
 
     def _gateRemotes(self, eventIds, priority):
         def gate(caller, eventId, name, tag):
@@ -3507,10 +3549,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._buttonObserversIds.append(tag[0])
 
     def _noteInput(self, name):
-        if name == "RightSystemClickEvent":
-            self.hints.kind = command_hints.HANDS
-        elif name != "LeftMenuClickEvent":
-            self.hints.kind = command_hints.REMOTES
+        if self._kmMode:
+            return
+        side = self.sources.onEvent(name)
+        if side is not None:
+            self._sourcesChanged(side, name)
 
     def _hintsTick(self):
         renderWindow = self._frameRenderWindow
@@ -3566,8 +3609,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             except queue.Empty:
                 break
             self._runHookEvent(event)
+        self._showControllers()
         if self._kmMode:
-            self._showControllers(False)
             self._applyHeldKeys()
 
     def _applyHeldKeys(self):
@@ -4485,6 +4528,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self._logFileModels()
         with self.profiler.timed("Keyboard+Mouse: hook events"):
             self._inputTick()
+        with self.profiler.timed("Remotes or hands: stillness check"):
+            self._sourcesTick(now)
         if self.menu.isOpen:
             with self.profiler.timed("Menu open: stick and placement"):
                 self._menuTick()

@@ -1,6 +1,6 @@
 date: 2026-12-22
 sources: grill of 2026-12-22, answers Q1 to Q12; Slicer_5.12.3_34627_20261222_135732_227.log; xr_controller_models/openxr_controllermodels.json in SlicerVirtualReality
-status: agreed, not built
+status: built, headset check pending
 
 # Switching between remotes and hands
 
@@ -27,4 +27,6 @@ In the 13:57 session of 2026-12-22, the remote models stayed drawn on the hands 
 
 - After Q8, a lifted remote shows no model until a remote-only event, unless the Q2 entry makes VTK swap the model itself. The Q2 headset run settles whether this gap is visible.
 - If the runtime keeps reporting a resting remote, a bare hand on that side sends no pinch. Hiding the model then makes the hand look free when it is not. Only the Quest's own auto switch setting, or a build from the ideas list, removes this.
-- Q7's "resumes in remotes mode" predates Q8's hands mode at start. The build resumes in hands mode for consistency, unless the user says otherwise.
+- Q7's "resumes in remotes mode" predates Q8's hands mode at start. The build resumes in hands mode, so both match.
+- The left pinch and the left remote menu button reach TractVR as the same event, so only stillness moves the left hand back to hands mode.
+- TractVR tells the triangle from a remote by the model name VTK gives. If VTK gives no name, hands mode hides the triangle too. The `[VR][input] ... drawn with model` log lines settle it.

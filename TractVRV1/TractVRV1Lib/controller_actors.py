@@ -25,7 +25,19 @@ def _readGlb(path):
     merge.SetInputConnection(reader.GetOutputPort())
     merge.Update()
     texture = reader.GetTexture(0).GetVTKTexture() if reader.GetNumberOfTextures() else None
-    return merge.GetOutput(), texture
+    poly = merge.GetOutput()
+    flipTextureV(poly)
+    return poly, texture
+
+
+def flipTextureV(poly):
+    tcoords = poly.GetPointData().GetTCoords()
+    if tcoords is None:
+        return
+    for i in range(tcoords.GetNumberOfTuples()):
+        u, v = tcoords.GetTuple2(i)
+        tcoords.SetTuple2(i, u, 1.0 - v)
+    tcoords.Modified()
 
 
 def _triangle():

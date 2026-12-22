@@ -30,3 +30,9 @@ In the 13:57 session of 2026-12-22, the remote models stayed drawn on the hands 
 - Q7's "resumes in remotes mode" predates Q8's hands mode at start. The build resumes in hands mode, so both match.
 - The left pinch and the left remote menu button reach TractVR as the same event, so only stillness moves the left hand back to hands mode.
 - Settled by the 14:50 headset session: VTK keeps the first model it loads for each hand and never swaps it when the profile changes. Python cannot reach the profile or the device handles to force a reload. TractVR now hides VTK's models and draws its own remote or triangle for each hand, following its mode. This needs the extension's own vtkmodules wrappers, which Slicer leaves off the Python path, so TractVR adds them at start.
+
+## Remote texture
+
+Before ffd919f, SlicerVirtualReality handed the Quest .glb file to the OpenXR render window of VTK. That window loads the controller model itself, uploads its texture once and draws it with its own shader in each eye, outside the scene's actors. It showed the texture the right way up.
+
+Since ffd919f, TractVR reads the same file with vtkGLTFReader and draws it as an ordinary textured actor. The reader stores the 2048 x 2048 texture with its bottom row first, as VTK images are. It keeps the file's texture coordinates, which count rows from the top. Every point therefore read the mirrored row of the texture. The black face landed on the grip and the white grip on the face, which looked like an offset. TractVR now flips each point's V coordinate to 1 - V when it loads the model. An offscreen render shows the black face with A, B and the Meta button, and a white grip.

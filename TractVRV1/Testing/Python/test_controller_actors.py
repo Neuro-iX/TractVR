@@ -50,6 +50,21 @@ class ControllerActorsTest(unittest.TestCase):
     def test_remote_model_has_its_texture(self):
         self.assertIsNotNone(self.actors.actors["left"][ca.REMOTES].GetTexture())
 
+    def test_remote_texture_rows_are_flipped_to_vtk_image_order(self):
+        path = ca.remoteModelPath(self.tmp.name, "right")
+        reader = vtk.vtkGLTFReader()
+        reader.SetFileName(path)
+        merge = vtk.vtkCompositeDataGeometryFilter()
+        merge.SetInputConnection(reader.GetOutputPort())
+        merge.Update()
+        raw = merge.GetOutput().GetPointData().GetTCoords()
+        drawn = ca._readGlb(path)[0].GetPointData().GetTCoords()
+        self.assertGreater(raw.GetNumberOfTuples(), 0)
+        for i in range(raw.GetNumberOfTuples()):
+            u, v = raw.GetTuple2(i)
+            self.assertAlmostEqual(drawn.GetTuple2(i)[0], u)
+            self.assertAlmostEqual(drawn.GetTuple2(i)[1], 1.0 - v)
+
     def test_rebuild_while_attached_swaps_the_drawn_actors(self):
         renderer = vtk.vtkRenderer()
         self.actors.attach(renderer)

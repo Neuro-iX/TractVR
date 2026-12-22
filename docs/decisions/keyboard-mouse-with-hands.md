@@ -1,6 +1,6 @@
 date: 2026-12-22
 sources: grill of 2026-12-22, answers Q1 to Q14; supersedes parts of keyboard-mouse-mode.md and remote-hand-switching.md
-status: settled, not built
+status: built on feat/controller-grip, headset check pending
 
 # Keyboard+Mouse with hands, one input mode, and pointing back in the menu
 

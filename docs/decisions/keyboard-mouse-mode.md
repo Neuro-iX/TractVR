@@ -1,6 +1,6 @@
 date: 2026-12-21
 sources: grill of 2026-12-21, answers Q1 to Q18; docs/decisions/mouse-keyboard.md; vtkMRMLVirtualRealityViewNode ControllerModelsVisible in SlicerVirtualReality
-status: built on feat/controller-grip, headset check pending
+status: built on feat/controller-grip; the remotes/Keyboard+Mouse switch and hidden controllers are superseded by keyboard-mouse-with-hands.md
 
 # Keyboard+Mouse mode
 

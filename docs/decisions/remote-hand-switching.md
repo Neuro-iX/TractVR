@@ -1,6 +1,6 @@
 date: 2026-12-22
 sources: grill of 2026-12-22, answers Q1 to Q12; Slicer_5.12.3_34627_20261222_135732_227.log; xr_controller_models/openxr_controllermodels.json in SlicerVirtualReality
-status: built, headset check pending
+status: built; the per hand mode is superseded by keyboard-mouse-with-hands.md, where both hands switch together
 
 # Switching between remotes and hands
 

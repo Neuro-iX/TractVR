@@ -32,6 +32,7 @@ from TractVRV1Lib import slice_facing
 from TractVRV1Lib import fiber_colouring
 from TractVRV1Lib import network_drives
 from TractVRV1Lib import vr_menu
+from TractVRV1Lib import command_hints
 from TractVRV1Lib import stall_dump
 from TractVRV1Lib import hand_menu
 from TractVRV1Lib import file_browser
@@ -1124,6 +1125,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._loadStatus = {}
         self._subjectFolder = None
         self.keyboard = VRKeyboard()
+        self.hints = command_hints.CommandHints()
+        self._hintsOn = True
         self.voice = None
         self._voiceHud = voice.VoiceHud()
         self.voiceCommandCount = 0
@@ -1783,6 +1786,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             renderWindow.AddObserver(vtk.vtkCommand.EndEvent, self._onFrameEnd),
         ]
         self._vrRenderer = renderer
+        self.hints.attach(renderer)
         self._rayWidthTag = renderer.AddObserver(vtk.vtkCommand.EndEvent, self._resetRayLineWidth)
         vrViewNode = slicer.modules.virtualreality.logic().GetVirtualRealityViewNode()
         if vrViewNode is not None and vrViewNode.GetUseDepthPeeling():
@@ -1847,6 +1851,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _detachFrameObservers(self):
         self.menu.close()
+        self.hints.detach()
         if self._frameRenderWindow is not None:
             for tag in self._frameObserverTags:
                 self._frameRenderWindow.RemoveObserver(tag)
@@ -2664,6 +2669,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Load": "   Load",
             "Save fiber bundle": "   Save fiber bundle",
             "Voice commands": f"   Voice commands: {'on' if self.voice is not None else 'off'}",
+            "Hints": f"   Hints: {'on' if self._hintsOn else 'off'}",
             "Stop session": "   Stop session: confirm" if self._voiceSequence.stopArmed(time.monotonic()) else "   Stop session",
         }
         rows = self._mainRows()
@@ -2683,6 +2689,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Tool features": MENU_TAB_OPENS,
             "Fiber features": MENU_TAB_OPENS,
             "Voice commands": MENU_TAB_OPENS,
+            "Hints": MENU_TAB_CHANGES if self._hintsOn else MENU_TAB_OFF,
             "Stop session": MENU_TAB_OFF,
         }
         subTabs = []
@@ -2892,6 +2899,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         row = self.menu.mainRows[self.menu.main.highlight]
         if row == "Passthrough":
             QTimer.singleShot(0, lambda: self._togglePassthrough("Menu"))
+        elif row == "Hints":
+            self._toggleHints("Menu")
         elif row == "Input mode":
             self._kmWanted = not self._kmMode
             self._setKeyboardMouseMode(self._kmWanted, "Menu")
@@ -3445,6 +3454,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _gateRemotes(self, eventIds, priority):
         def gate(caller, eventId, name, tag):
+            self._noteInput(name)
             if self._kmMode and name not in KM_PASS_EVENTS:
                 caller.GetCommand(tag[0]).AbortFlagOn()
                 if name not in self._gateLogged:
@@ -3455,6 +3465,42 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             tag.append(self.vrInteractor.AddObserver(
                 eventId, lambda c, e, eventId=eventId, name=name, tag=tag: gate(c, eventId, name, tag), priority))
             self._buttonObserversIds.append(tag[0])
+
+    def _noteInput(self, name):
+        if name == "RightSystemClickEvent":
+            self.hints.kind = command_hints.HANDS
+        elif name != "LeftMenuClickEvent":
+            self.hints.kind = command_hints.REMOTES
+
+    def _hintsTick(self):
+        renderWindow = self._frameRenderWindow
+        eye = self._eyeWorld()
+        if not self._hintsOn or self._kmMode or renderWindow is None or eye is None:
+            self.hints.hide()
+            return
+        physicalToWorld = vtk.vtkMatrix4x4()
+        renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
+        worldPerMeter = _norm([physicalToWorld.GetElement(r, 0) for r in range(3)])
+        poses = {}
+        for side, name in (("left", LEFT_CONTROLLER_NODE_NAME), ("right", RIGHT_CONTROLLER_NODE_NAME)):
+            node = slicer.mrmlScene.GetFirstNodeByName(name)
+            if node is not None:
+                pose = vtk.vtkMatrix4x4()
+                node.GetMatrixTransformToWorld(pose)
+                poses[side] = pose
+        state = command_hints.HintState(
+            menuOpen=self.menu.isOpen, browserOpen=self.menu.isOpen and self._browserOpen(),
+            keyboardOpen=self.keyboard.isOpen, tool=self.activeTool is not None,
+            sliceShown=self.anatomy.plane is not None)
+        self.hints.update(state, poses, eye, _normalize(renderWindow.GetPhysicalViewUp()), worldPerMeter)
+
+    def _toggleHints(self, source):
+        self._hintsOn = not self._hintsOn
+        print(f"[VR][hints] {source}: command hints {'on' if self._hintsOn else 'off'}")
+        if not self._hintsOn:
+            self.hints.hide()
+        if self.menu.isOpen:
+            self._updateMenuLabels()
 
     def _inputTick(self):
         hook = self.inputHook
@@ -3897,6 +3943,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "slower rotation": lambda: self._voiceRotation("slower rotation"),
             "stop rotation": lambda: self._stopSpin("voice"),
             "menu": self._toggleMenu,
+            "hints": lambda: self._toggleHints("Voice"),
             "passthrough on": lambda: self._passthroughMode() or self._togglePassthrough("Voice"),
             "passthrough off": lambda: self._passthroughMode() and self._togglePassthrough("Voice"),
             "thicker": lambda: self._voiceFiberStep("Thickness", 1),
@@ -4423,6 +4470,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._rightPinchTick()
         self._setVoiceRecording(not self.keyboard.isOpen)
         self._voiceTick()
+        with self.profiler.timed("Command hints: follow the controllers"):
+            self._hintsTick()
         with self.profiler.timed("Right stick: fly where you look"):
             self._flyTick()
         with self.profiler.timed("Tool follows the head" if self._kmMode else "Tool follows left controller"):

@@ -25,6 +25,7 @@ COMMAND_GROUPS = (
     ("Structures", ("structures all", "structures none", "structures some")),
     ("Surfaces", ("surfaces all", "surfaces none", "surfaces some")),
     ("View", ("centre", "menu")),
+    ("Hints", ("hints",)),
     ("Zoom", ("zoom in", "zoom out")),
     ("Passthrough", ("passthrough on", "passthrough off")),
     ("Mode", ("keyboard mode", "mouse mode")),

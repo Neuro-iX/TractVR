@@ -34,7 +34,7 @@ KEY_ROWS = (
     ("Ctrl+Z: undo the last cut", False),
     ("C: bundle to the centre of the view", False),
     ("F: face the MRI slice", False),
-    ("Pause or F12: switch to Remotes", False),
+    ("Pause or F12: Keyboard+Mouse off", False),
     ("Menu open", True),
     ("Arrows: move in the menu", False),
     ("Enter or left click: pick", False),

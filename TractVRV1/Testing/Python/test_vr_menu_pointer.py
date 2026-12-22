@@ -51,5 +51,43 @@ class PanelPointTest(unittest.TestCase):
         self.assertEqual(panel.scrollEdge(9), 0)
 
 
+
+class BackDwellTest(unittest.TestCase):
+    def test_resting_on_a_main_row_while_a_submenu_is_open_goes_back_after_the_dwell(self):
+        dwell = vr_menu.BackDwell()
+        self.assertIsNone(dwell.update("main", 2, "sub", 0.0))
+        self.assertIsNone(dwell.update("main", 2, "sub", vr_menu.MENU_BACK_DWELL_S - 0.01))
+        self.assertEqual(dwell.update("main", 2, "sub", vr_menu.MENU_BACK_DWELL_S), ("main", 2))
+
+    def test_a_ray_sweeping_across_rows_does_not_go_back(self):
+        dwell = vr_menu.BackDwell()
+        for k in range(10):
+            self.assertIsNone(dwell.update("main", k % 5, "sub", k * 0.1))
+
+    def test_leaving_the_panel_restarts_the_dwell(self):
+        dwell = vr_menu.BackDwell()
+        dwell.update("main", 2, "sub", 0.0)
+        dwell.update(None, None, "sub", 0.2)
+        self.assertIsNone(dwell.update("main", 2, "sub", 0.4))
+        self.assertEqual(dwell.update("main", 2, "sub", 0.7), ("main", 2))
+
+    def test_a_value_panel_goes_back_to_its_submenu(self):
+        dwell = vr_menu.BackDwell()
+        dwell.update("sub", 1, "detail", 0.0)
+        self.assertEqual(dwell.update("sub", 1, "detail", 0.3), ("sub", 1))
+
+    def test_the_active_panel_and_titles_never_go_back(self):
+        dwell = vr_menu.BackDwell()
+        for now in (0.0, 1.0):
+            self.assertIsNone(dwell.update("sub", 1, "sub", now))
+            self.assertIsNone(dwell.update("main", 1, "main", now))
+            self.assertIsNone(dwell.update("main", None, "sub", now))
+
+    def test_going_back_fires_once(self):
+        dwell = vr_menu.BackDwell()
+        dwell.update("main", 2, "sub", 0.0)
+        dwell.update("main", 2, "sub", 0.3)
+        self.assertIsNone(dwell.update("main", 2, "sub", 0.4))
+
 if __name__ == "__main__":
     unittest.main()

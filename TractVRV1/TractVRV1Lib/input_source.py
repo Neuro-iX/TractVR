@@ -6,6 +6,7 @@ STILL_S = 5.0
 STILL_MM = 5.0
 STILL_DEG = 3.0
 CHECK_EVERY_S = 0.5
+PINCH_AFTER_REMOTE_S = 5.0
 PINCH_EVENTS = {"RightSystemClickEvent": "right"}
 AMBIGUOUS_EVENTS = {"LeftMenuClickEvent"}
 
@@ -33,45 +34,60 @@ class InputSources:
         self.reset()
 
     def reset(self):
-        self.mode = {side: HANDS for side in SIDES}
+        self.current = HANDS
         self._anchor = {side: None for side in SIDES}
+        self._used = set()
+        self._lastRemoteAt = None
         self._checkAt = 0.0
 
-    def onEvent(self, name):
-        side = PINCH_EVENTS.get(name)
-        if side is not None:
-            return self._set(side, HANDS)
+    @property
+    def mode(self):
+        return {side: self.current for side in SIDES}
+
+    def anyRemotes(self):
+        return self.current == REMOTES
+
+    def watchedSides(self):
+        return tuple(side for side in SIDES if side in self._used)
+
+    def onEvent(self, name, now):
+        if name in PINCH_EVENTS:
+            if self.current != REMOTES or now - self._lastRemoteAt < PINCH_AFTER_REMOTE_S:
+                return False
+            return self._set(HANDS)
         side = eventSide(name)
-        if side is not None:
-            return self._set(side, REMOTES)
-        return None
+        if side is None:
+            return False
+        self._lastRemoteAt = now
+        self._used.add(side)
+        self._anchor[side] = None
+        return self._set(REMOTES)
 
     def checkDue(self, now):
-        if REMOTES not in self.mode.values() or now < self._checkAt:
+        if self.current != REMOTES or now < self._checkAt:
             return False
         self._checkAt = now + CHECK_EVERY_S
         return True
 
     def onPose(self, side, positionMm, forward, now):
-        if self.mode[side] != REMOTES or positionMm is None:
-            return None
+        if self.current != REMOTES or side not in self._used or positionMm is None:
+            return False
         anchor = self._anchor[side]
         if anchor is None or _moved(anchor, positionMm, forward):
             self._anchor[side] = (tuple(positionMm), tuple(forward), now)
-            return None
-        if now - anchor[2] >= STILL_S:
-            return self._set(side, HANDS)
-        return None
+            return False
+        if any(self._anchor[s] is None or now - self._anchor[s][2] < STILL_S for s in self._used):
+            return False
+        return self._set(HANDS)
 
-    def anyRemotes(self):
-        return REMOTES in self.mode.values()
-
-    def _set(self, side, mode):
-        self._anchor[side] = None
-        if self.mode[side] == mode:
-            return None
-        self.mode[side] = mode
-        return side
+    def _set(self, mode):
+        if self.current == mode:
+            return False
+        self.current = mode
+        if mode == HANDS:
+            self._used = set()
+            self._anchor = {side: None for side in SIDES}
+        return True
 
 
 def _moved(anchor, positionMm, forward):

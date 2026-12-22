@@ -43,7 +43,7 @@ class ControllerActorsTest(unittest.TestCase):
         self.assertEqual((matrix.GetElement(0, 3), matrix.GetElement(0, 0)), (250, 1000.0))
 
     def test_hidden_or_untracked_hands_draw_nothing(self):
-        self.actors.update(ca.wantedKinds({"left": ca.HANDS, "right": ca.REMOTES}, True), {"left": pose(1), "right": pose(2)}, 1.0)
+        self.actors.update({"left": None, "right": None}, {"left": pose(1), "right": pose(2)}, 1.0)
         self.actors.update({"left": ca.HANDS, "right": ca.HANDS}, {}, 1.0)
         self.assertEqual(self.visible(), {"left": [], "right": []})
 

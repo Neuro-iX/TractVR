@@ -33,6 +33,8 @@ MENU_RAY_COLOR = (0.9, 0.9, 1.0)
 MENU_RAY_LENGTH_M = 1.5
 MENU_RAY_WIDTH_PX = 3.0
 MENU_BACK_ZONE_M = 0.004
+MENU_BACK_DWELL_S = 0.3
+MENU_PANEL_DEPTH = {"main": 0, "sub": 1, "detail": 2}
 MENU_PAGE_Z_M = 0.0018
 MENU_TEXT_LEFT_M = 0.008
 MENU_VALUE_GAP_M = 0.004
@@ -186,6 +188,28 @@ def _cross(center, half, z, color):
     actor.GetProperty().SetLineWidth(EXPLORER_ICON_LINE_PX)
     return actor
 
+
+
+class BackDwell:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self._target = None
+        self._since = None
+
+    def update(self, panel, item, activeName, now):
+        if item is None or panel not in MENU_PANEL_DEPTH or MENU_PANEL_DEPTH[panel] >= MENU_PANEL_DEPTH[activeName]:
+            self.reset()
+            return None
+        if (panel, item) != self._target:
+            self._target = (panel, item)
+            self._since = now
+            return None
+        if now - self._since < MENU_BACK_DWELL_S - 1e-9:
+            return None
+        self.reset()
+        return (panel, item)
 
 class _ExplorerMarks:
     def __init__(self, width):

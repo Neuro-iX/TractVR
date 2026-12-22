@@ -100,6 +100,8 @@ FIBER_PICK_STEP_MM = 5.0
 HEAD_POSE_WAIT_S = 3.0
 HEAD_POSE_MOVED = 1e-4
 KM_PASS_EVENTS = ("LeftMenuClickEvent", "RightSystemClickEvent")
+REMOTE_SWALLOW_CLICK_S = 3.0
+REMOTE_SWALLOW_STICK_S = 0.5
 FIBER_WIDTH_PX = 1.0
 FIBER_FEATURES = ("Thickness", "Opacity", "Darkness")
 FIBER_FEATURE_RANGE = {"Thickness": (1, 10), "Opacity": (1, 10), "Darkness": (0, 9)}
@@ -1139,6 +1141,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self.inputHook = input_hook.InputHook()
         self._kmMode = False
         self._kmWanted = False
+        self._remoteSwallow = None
+        self._menuBackDwell = vr_menu.BackDwell()
         self._kmHeld = set()
         self._kmLateralMm = 0.0
         self._kmFixed = False
@@ -1146,7 +1150,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._firstHeadPose = None
         self._headPoseLive = False
         self.startPlacement = start_placement.StartPlacement()
-        self._gateLogged = set()
         self._leftPinch = False
         self._rightPinch = False
         self._pinchChorded = False
@@ -2633,12 +2636,18 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.keyboard.isOpen or node is None:
             self.menu.hideRay()
             self._menuPoint = None
+            self._menuBackDwell.reset()
             return
         m = vtk.vtkMatrix4x4()
         node.GetMatrixTransformToWorld(m)
         point = self.menu.point([m.GetElement(r, 3) for r in range(3)], [-m.GetElement(r, 2) for r in range(3)],
                                 _norm([m.GetElement(r, 0) for r in range(3)]))
         self._menuPoint = point
+        back = self._menuBackDwell.update(point.panel if point else None, point.item if point else None,
+                                          self.menu.activeName, time.monotonic())
+        if back is not None:
+            self._menuPointBack(*back)
+            return
         if point is None or point.item is None or point.panel != self.menu.activeName or self._menuValueOpen():
             self._menuHoverItem = None
             self._menuScrollAt = None
@@ -2655,6 +2664,22 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._menuScrollAt = time.monotonic() + MENU_POINT_SCROLL_S
             self._menuStickUpDown(edge, wrap=False)
             self._menuHoverItem = self.menu.active.highlight
+
+    def _menuPointBack(self, panel, item):
+        if self._browserOpen():
+            self._closeBrowser()
+        if panel == "main":
+            name = self.menu.subName
+            self.menu.closeSub()
+            print(f"[VR][menu] pointer rested on the main menu: {name} submenu closed")
+        else:
+            self.menu.closeDetail()
+            print(f"[VR][menu] pointer rested on the {self.menu.subName} submenu: its panel closed")
+        active = self.menu.active
+        if item != active.highlight:
+            self.menu.move(item - active.highlight)
+        self._menuHoverItem = item
+        self._menuScrollAt = None
 
     def _menuValueOpen(self):
         return self.menu.detailOpen and not self._browserOpen() and not self._colourListOpen()
@@ -2763,6 +2788,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             mri = "off" if a.plane is None else a.sliceLabel()
             structures = a.structureMode.lower()
         passthrough = self._passthroughMode()
+        kmAvailable = passthrough and not self.sources.anyRemotes()
         mainLabels = {
             "MRI": f"   MRI: {mri}",
             "Structures": f"   Structures: {structures}",
@@ -2770,7 +2796,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             "Tool features": "   Tool features",
             "Fiber features": "   Fiber features",
             "Passthrough": f"   Passthrough: {'on' if passthrough else 'off'}",
-            "Input mode": f"   Switch to: {'Remotes' if self._kmMode else 'Keyboard+Mouse'}",
+            "Input mode": f"   Keyboard+Mouse: {'on' if self._kmMode else 'off'}",
             MENU_KEYS_ROW: f"   {MENU_KEYS_ROW}",
             "Load": "   Load",
             "Save fiber bundle": "   Save fiber bundle",
@@ -2781,12 +2807,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         rows = self._mainRows()
         self.menu.mainRows = rows
         self.menu.main.setLabels("Menu", [mainLabels[row] for row in rows],
-                                 [MENU_TEXT if passthrough or row != "Input mode" else MENU_TEXT_OFF
+                                 [MENU_TEXT if kmAvailable or row != "Input mode" else MENU_TEXT_OFF
                                   for row in rows])
         mainTabs = {
             "MRI": MENU_TAB_OPENS,
             "Passthrough": MENU_TAB_CHANGES if passthrough else MENU_TAB_OFF,
-            "Input mode": (MENU_TAB_CHANGES if self._kmMode else MENU_TAB_OFF) if passthrough else None,
+            "Input mode": (MENU_TAB_CHANGES if self._kmMode else MENU_TAB_OFF) if kmAvailable else None,
             MENU_KEYS_ROW: MENU_TAB_OPENS,
             "Structures": MENU_TAB_OPENS,
             "Surfaces": MENU_TAB_OPENS if self._surfacesAvailable() else None,
@@ -2847,7 +2873,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 [f"   Voice: {'on' if on else 'off'}"] + [f"   {row}" for row in recap],
                 [MENU_TEXT] + [MENU_TEXT if on else MENU_TEXT_OFF] * len(recap),
                 bandItem=0, pinned=1,
-                footer=("Say a command. Space switches voice off." if kmMode else "Say a command. Right A switches voice off.") if on
+                footer=("Say a command. Space switches voice off." if kmMode else "Say a command. This row switches voice off.") if on
                 else ("Space switches voice on." if kmMode else "Right A switches voice on."))
             subTabs = [MENU_TAB_CHANGES if on else MENU_TAB_OFF] + [None] * len(recap)
         elif self.menu.subName == MENU_KEYS_ROW:
@@ -3511,21 +3537,23 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if on == self._kmMode:
             return
         if on and not self._passthroughMode():
-            print("[VR][keys] Keyboard+Mouse mode works in passthrough only. Switch Passthrough on first.")
+            print("[VR][keys] Keyboard+Mouse works in passthrough only. Switch Passthrough on first.")
+            return
+        if on and self.sources.anyRemotes():
+            self._kmWanted = False
+            print(f"[VR][keys] Keyboard+Mouse stays off ({why}): it works in hands mode only. Put the remotes down. "
+                  "Hands mode comes back after 5 s with the remotes still, or with a right pinch 5 s after the last remote press.")
             return
         self._kmMode = on
         self._resetHeldInput()
         self._kmLateralMm = 0.0
         self._kmFixed = False
-        if not on:
-            self.sources.reset()
-            self.hints.kind = command_hints.HANDS
         self._showControllers()
         if self.inputHook.setMode(self._wantedHookMode()) and on:
-            print("[VR][keys] the PC keyboard and mouse now do every remote action. Pause or F12 switches back.")
+            print("[VR][keys] the PC keyboard and mouse now do every remote action, beside the hand pinches. Pause or F12 turns it off.")
         if self.keyboard.isOpen:
             self.keyboard.showFieldOnly(on)
-        print(f"[VR][keys] {'Keyboard+Mouse' if on else 'Remotes'} mode ({why})")
+        print(f"[VR][keys] Keyboard+Mouse {'on' if on else 'off'} ({why})")
         if on and self.menu.isOpen:
             self._closeMenu()
         if self.menu.isOpen:
@@ -3586,7 +3614,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 pose = vtk.vtkMatrix4x4()
                 node.GetMatrixTransformToWorld(pose)
                 poses[side] = pose
-        self.controllers.update(controller_actors.wantedKinds(self.sources.mode, self._kmMode), poses, worldPerMeter)
+        self.controllers.update(controller_actors.wantedKinds(self.sources.mode), poses, worldPerMeter)
 
     def _sourcesTick(self, now):
         if not self.sources.checkDue(now) or self._kmMode or self._frameRenderWindow is None:
@@ -3595,7 +3623,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._frameRenderWindow.GetPhysicalToWorldMatrix(worldToPhysical)
         worldToPhysical.Invert()
         for side, name in (("left", LEFT_CONTROLLER_NODE_NAME), ("right", RIGHT_CONTROLLER_NODE_NAME)):
-            if self.sources.mode[side] != input_source.REMOTES:
+            if side not in self.sources.watchedSides():
                 continue
             node = slicer.mrmlScene.GetFirstNodeByName(name)
             if node is None:
@@ -3607,21 +3635,27 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             position = [pose.GetElement(r, 3) * 1000.0 for r in range(3)]
             forward = [-pose.GetElement(r, 2) for r in range(3)]
             if self.sources.onPose(side, position, forward, now):
-                self._sourcesChanged(side, "remote still for 5 s")
+                self._sourcesChanged(f"{side} remote still for 5 s")
+                return
 
-    def _sourcesChanged(self, side, why):
+    def _sourcesChanged(self, why):
         self.hints.kind = command_hints.REMOTES if self.sources.anyRemotes() else command_hints.HANDS
-        print(f"[VR][input] {side} hand: {self.sources.mode[side]} mode ({why})")
+        print(f"[VR][input] both hands: {self.sources.current} mode ({why})")
         self._showControllers()
+        if self.menu.isOpen:
+            self._updateMenuLabels()
 
     def _gateRemotes(self, eventIds, priority):
         def gate(caller, eventId, name, tag):
-            self._noteInput(name)
             if self._kmMode and name not in KM_PASS_EVENTS:
                 caller.GetCommand(tag[0]).AbortFlagOn()
-                if name not in self._gateLogged:
-                    self._gateLogged.add(name)
-                    print(f"[VR][input] Keyboard+Mouse mode ignores {name}")
+                if input_source.eventSide(name) is not None:
+                    self._remoteEndsKeyboardMouse(name)
+                return
+            if self._swallowedRemote(name):
+                caller.GetCommand(tag[0]).AbortFlagOn()
+                return
+            self._noteInput(name)
         for eventId, name in eventIds:
             tag = []
             tag.append(self.vrInteractor.AddObserver(
@@ -3631,14 +3665,34 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _noteInput(self, name):
         if self._kmMode:
             return
-        side = self.sources.onEvent(name)
-        if side is not None:
-            self._sourcesChanged(side, name)
+        if self.sources.onEvent(name, time.monotonic()):
+            self._sourcesChanged(name)
+
+    def _remoteEndsKeyboardMouse(self, name):
+        now = time.monotonic()
+        self._kmWanted = False
+        self._setKeyboardMouseMode(False, f"remote {name}")
+        if self.sources.onEvent(name, now):
+            self._sourcesChanged(f"{name} ended Keyboard+Mouse")
+        self._remoteSwallow = (name, now + (REMOTE_SWALLOW_CLICK_S if "Click" in name else REMOTE_SWALLOW_STICK_S))
+
+    def _swallowedRemote(self, name):
+        if self._remoteSwallow is None:
+            return False
+        swallowName, until = self._remoteSwallow
+        if time.monotonic() >= until:
+            self._remoteSwallow = None
+            return False
+        if name != swallowName:
+            return False
+        if "Click" in name:
+            self._remoteSwallow = None
+        return True
 
     def _hintsTick(self):
         renderWindow = self._frameRenderWindow
         eye = self._eyeWorld()
-        if not self._hintsOn or self._kmMode or renderWindow is None or eye is None:
+        if not self._hintsOn or renderWindow is None or eye is None:
             self.hints.hide()
             return
         physicalToWorld = vtk.vtkMatrix4x4()
@@ -4242,7 +4296,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             print("[VR][voice] left, right: create the cube or the sphere first.")
             return
         if not self._kmMode:
-            print("[VR][voice] left, right: the tool moves sideways in Keyboard+Mouse mode only. In Remotes mode it follows the remote.")
+            print("[VR][voice] left, right: the tool moves sideways in Keyboard+Mouse mode only. With Keyboard+Mouse off it follows the left hand.")
             return
         self._setToolFixed(False)
         self._kmLateralMm = max(-km.LATERAL_MAX_MM, min(km.LATERAL_MAX_MM, self._kmLateralMm + step * km.VOICE_SIDE_STEP_MM))
@@ -4283,7 +4337,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if fixed == self._kmFixed:
             return
         if fixed and not self._kmMode:
-            print("[VR][voice] fix: the tool stays in place in Keyboard+Mouse mode only. In Remotes mode it follows the remote.")
+            print("[VR][voice] fix: the tool stays in place in Keyboard+Mouse mode only. With Keyboard+Mouse off it follows the left hand.")
             return
         self._kmFixed = fixed
         print(f"[VR][keys] tool {'fixed in space' if fixed else 'follows the view again'}")

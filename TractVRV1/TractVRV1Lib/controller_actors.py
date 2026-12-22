@@ -13,8 +13,8 @@ def remoteModelPath(modelsFolder, side):
     return os.path.join(modelsFolder, REMOTE_FOLDER, f"{side}.glb")
 
 
-def wantedKinds(modes, hidden):
-    return {side: (None if hidden else mode) for side, mode in modes.items()}
+def wantedKinds(modes):
+    return dict(modes)
 
 
 def _readGlb(path):

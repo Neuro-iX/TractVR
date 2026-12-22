@@ -1,6 +1,6 @@
 date: 2026-12-22
 sources: grill of 2026-12-22, answers Q1 to Q12; Slicer_5.12.3_34627_20261222_161554_291.log; TractVRV1/TractVRV1Lib/vr_menu.py
-status: agreed, not built
+status: built on feat/controller-grip, headset check pending
 
 # Menu pages painted by Qt
 
@@ -25,3 +25,13 @@ In the headset on 2026-12-22, each text label cost about 0.3 ms of render per fr
 ## Done when
 
 A headset session shows the open menu with no text labels of its own, its render within 0.5 ms of the closed menu, and no visible stutter on a press that changes a value (Q11). The 16:15 session of 2026-12-22 is the baseline: 5.1 ms with the menu open and hints off, 3.0 ms with the menu closed.
+
+## Built
+
+TractVRV1Lib/menu_page.py paints each row with QPainter into one RGBA image per panel. Three textured quads show the title and pinned rows, the scroll window and the footer. A list longer than 48 rows keeps a band of 48 painted rows, and the band shifts by copying pixels, so only rows new to the band are painted. The page is transparent outside the text, so the background box, band and blue bar stay VTK shapes behind it.
+
+Values split at the first ": " and sit on the right, except in the Voice commands and Keyboard+Mouse keys lists and in detail panels. Panel widths stay as they were, and a value that does not fit is cut with an ellipsis.
+
+Offscreen in Slicer at 1400 x 1000: a 13-row main page paints in about 7 to 16 ms the first time, and one row repaints in about 0.5 ms. With nothing changed, a render with the main menu and a 43-row Structures list takes 0.43 ms. The render right after a row change takes 3.5 ms, because VTK re-uploads the whole 960 x 3960 Structures image and rebuilds its mipmaps.
+
+The log prints "Menu page: full paint", "Menu page: row repaint" and "Menu page: explorer folder paint" lines. Upload time is not in them. It shows in the max of the "Render, both eyes" line.

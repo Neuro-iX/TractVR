@@ -39,6 +39,7 @@ from TractVRV1Lib import input_source
 from TractVRV1Lib import vr_wrappers
 from TractVRV1Lib import controller_actors
 from TractVRV1Lib import scene_text
+from TractVRV1Lib import menu_page
 from TractVRV1Lib.stage_placement import stagePlacement, zoomShift
 from TractVRV1Lib import hand_menu
 from TractVRV1Lib import file_browser
@@ -1104,7 +1105,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._tablePending = False
         self._recentrePending = False
         self.anatomy = AnatomyOverlay()
-        self.menu = VRMenu()
+        self.menu = VRMenu(menu_page.QtRowPainter(), self.profiler.add)
         self.saveFolders = []
         self._structureOrder = []
         self._saveFolderIndex = 0

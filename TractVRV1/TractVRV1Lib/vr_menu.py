@@ -3,9 +3,10 @@ from collections import namedtuple
 
 import vtk
 
+from TractVRV1Lib import menu_page
+
 MENU_MAIN_ROWS = ("MRI", "Structures", "Surfaces", "Tool features", "Fiber features", "Passthrough", "Input mode", "Load", "Save fiber bundle", "Voice commands", "Hints", "Stop session")
 MENU_KEYS_ROW = "Keyboard+Mouse keys"
-MENU_RIGHT_TEXT_M = 0.024
 MENU_WIDTH_M = 0.19
 MENU_SUB_WIDTHS_M = {"MRI": 0.17, "Structures": 0.24, "Surfaces": 0.17, "Save fiber bundle": 0.27, "Load": 0.27, "Tool features": 0.19, "Fiber features": 0.18, "Voice commands": 0.34, MENU_KEYS_ROW: 0.30}
 MENU_SUB_VISIBLE_ROWS = {"MRI": 2, "Structures": 12, "Surfaces": 5, "Save fiber bundle": 3, "Load": 2, "Tool features": 6, "Fiber features": 5, "Voice commands": 10, MENU_KEYS_ROW: 12}
@@ -32,6 +33,10 @@ MENU_RAY_COLOR = (0.9, 0.9, 1.0)
 MENU_RAY_LENGTH_M = 1.5
 MENU_RAY_WIDTH_PX = 3.0
 MENU_BACK_ZONE_M = 0.004
+MENU_PAGE_Z_M = 0.0018
+MENU_TEXT_LEFT_M = 0.008
+MENU_VALUE_GAP_M = 0.004
+MENU_PLAIN_SUBS = ("Voice commands", MENU_KEYS_ROW)
 
 MenuPoint = namedtuple("MenuPoint", "panel item back upper")
 MENU_TAB_INSET_RATIO = 0.2
@@ -95,18 +100,6 @@ def _box(width, height, depth, center, color):
     actor.GetProperty().SetDiffuse(0.0)
     actor.PickableOff()
     return actor, source
-
-
-def _text(position, color):
-    actor = vtk.vtkTextActor3D()
-    prop = actor.GetTextProperty()
-    prop.SetFontSize(MENU_TEXT_FONT_PX)
-    prop.SetColor(*color)
-    prop.SetVerticalJustificationToCentered()
-    actor.SetScale(MENU_TEXT_M / MENU_TEXT_FONT_PX)
-    actor.SetPosition(position)
-    actor.PickableOff()
-    return actor
 
 
 def _tabOutline(edgeX, direction, height):
@@ -217,12 +210,10 @@ class _ExplorerMarks:
             _cross((closeX, 0.0), EXPLORER_ICON_RADIUS_M * 0.45, EXPLORER_ICON_Z_M + 0.0002, MENU_BACKGROUND),
         ]
         wordX = EXPLORER_ICON_RADIUS_M + EXPLORER_WORD_GAP_M
-        self.pickWord = _text((stickX + wordX, 0.0, 0.002), MENU_TEXT_OFF)
-        self.closeWord = _text((closeX + wordX, 0.0, 0.002), MENU_TEXT_OFF)
-        self.closeWord.SetInput("close")
-        for word in (self.pickWord, self.closeWord):
-            word.SetScale(MENU_TEXT_M * MENU_FOOTER_SCALE / MENU_TEXT_FONT_PX)
-        self.actors = [self.contour] + self.icons + [self.pickWord, self.closeWord]
+        self.pickText = ""
+        self.pickX = stickX + wordX
+        self.closeX = closeX + wordX
+        self.actors = [self.contour] + self.icons
         self.setVisible(False)
 
     def setVisible(self, visible):
@@ -279,8 +270,13 @@ class _Tab:
 
 
 class _Panel:
-    def __init__(self, width, visibleRows):
+    def __init__(self, width, visibleRows, painter=None, split=False):
         self.width = width
+        self.split = split
+        self.onPaint = None
+        self.titleText = ""
+        self.footerText = None
+        self._bandStart = 0
         self.visibleRows = visibleRows
         self.highlight = 0
         self.first = 0
@@ -288,7 +284,8 @@ class _Panel:
         self.rowCount = 0
         self.height = 0.0
         self.matrix = vtk.vtkMatrix4x4()
-        self._left = -width / 2.0 + 0.008
+        self._left = -width / 2.0 + MENU_TEXT_LEFT_M
+        self.page = menu_page.Page(width, MENU_ROW_M, MENU_PAGE_Z_M, painter)
         self.background, self._backgroundSource = _box(
             width, MENU_ROW_M, 0.004, (0.0, 0.0, -0.002), MENU_BACKGROUND)
         self.highlightBar, self._highlightSource = _box(
@@ -300,16 +297,9 @@ class _Panel:
         self.colors = []
         self.bandItem = None
         self.pinned = 0
-        self.title = _text((self._left, 0.0, 0.002), MENU_TITLE_TEXT)
-        self.rows = [_text((self._left, 0.0, 0.002), MENU_TEXT) for _ in range(visibleRows)]
-        self.footer = _text((self._left, 0.0, 0.002), MENU_TEXT_OFF)
-        self.footer.SetScale(MENU_TEXT_M * MENU_FOOTER_SCALE / MENU_TEXT_FONT_PX)
-        self.footer.SetVisibility(False)
         barEdge = width / 2.0 - MENU_HIGHLIGHT_INSET_M
         self.leftTab = _Tab(-barEdge, 1.0, MENU_ROW_M * 0.9)
         self.rightTab = _Tab(barEdge, -1.0, MENU_ROW_M * 0.9)
-        self.rightText = _text((barEdge - MENU_RIGHT_TEXT_M, 0.0, 0.002), MENU_TEXT)
-        self.rightText.SetVisibility(False)
         arrowX = barEdge - MENU_TAB_WIDTH_M - MENU_ARROW_FROM_TAB_M
         self.upArrow = _arrow(arrowX, 1.0)
         self.downArrow = _arrow(arrowX, -1.0)
@@ -317,18 +307,15 @@ class _Panel:
         for actor in self.arrows:
             actor.SetVisibility(False)
         self.explorer = _ExplorerMarks(width)
-        self.actors = ([self.background, self.band, self.highlightBar, self.divider, self.title, self.rightText]
-                       + self.leftTab.actors + self.rightTab.actors + self.arrows + self.rows + [self.footer]
+        self.actors = ([self.background, self.band, self.highlightBar, self.divider]
+                       + self.leftTab.actors + self.rightTab.actors + self.arrows + [self.page.actor]
                        + self.explorer.actors)
         for actor in self.actors:
             actor.SetUserMatrix(self.matrix)
 
     def setOpacity(self, opacity):
         for actor in self.actors:
-            if isinstance(actor, vtk.vtkTextActor3D):
-                actor.GetTextProperty().SetOpacity(opacity)
-            else:
-                actor.GetProperty().SetOpacity(opacity)
+            actor.GetProperty().SetOpacity(opacity)
 
     def _rowY(self, row):
         return self.height / 2.0 - (row + 0.5) * MENU_ROW_M
@@ -368,11 +355,8 @@ class _Panel:
         shown = min(self.rowCount, self.visibleRows)
         self.height = (shown + 1 + (1 if footer else 0)) * MENU_ROW_M
         self._backgroundSource.SetYLength(self.height)
-        self.title.SetInput(title)
-        self.title.SetPosition(self._left, self._rowY(0), 0.002)
-        self.footer.SetVisibility(bool(footer))
-        self.footer.SetInput(footer or "")
-        self.footer.SetPosition(self._left, self._rowY(shown + 1), 0.002)
+        self.titleText = title
+        self.footerText = footer or None
         self.explorer.fit(self.width, self.height, self._rowY(0))
         self.setHighlight(self.highlight)
 
@@ -392,13 +376,7 @@ class _Panel:
                 self.first = self.highlight - window + 1
         self.first = max(pinned, min(self.first, self.rowCount - window))
         slots = self._slots()
-        for i, actor in enumerate(self.rows):
-            visible = i < shown
-            item = slots[i] if visible else 0
-            actor.SetVisibility(visible)
-            actor.SetInput(self.items[item] if visible else "")
-            actor.GetTextProperty().SetColor(*(self.colors[item] if visible else MENU_TEXT))
-            actor.SetPosition(self._left, self._rowY(i + 1), 0.002)
+        self._refreshPage(shown, pinned, window)
         bandShown = self.bandItem is not None and self.bandItem in slots
         self.band.SetVisibility(bandShown)
         if bandShown:
@@ -412,18 +390,71 @@ class _Panel:
         self.rightTab.setY(y)
         for actor in self.arrows:
             actor.SetPosition(0.0, y, 0.0)
-        self.rightText.SetPosition(self.width / 2.0 - MENU_HIGHLIGHT_INSET_M - MENU_RIGHT_TEXT_M, y, 0.002)
+
+    def _row(self, text, color, split, scale=1.0, bold=False, rightM=None, words=()):
+        if rightM is None:
+            rightM = self.width / 2.0 - MENU_HIGHLIGHT_INSET_M
+            if split:
+                rightM -= MENU_TAB_WIDTH_M + MENU_VALUE_GAP_M
+        return menu_page.Row(text, tuple(color), menu_page.px(MENU_TEXT_M * scale),
+                             menu_page.px(MENU_TEXT_LEFT_M), menu_page.px(rightM + self.width / 2.0),
+                             split, bold, tuple(words))
+
+    def _titleRow(self):
+        marks = self.explorer
+        if not marks.visible():
+            return self._row(self.titleText, MENU_TITLE_TEXT, False, bold=True)
+        size = menu_page.px(MENU_TEXT_M * MENU_FOOTER_SCALE)
+        words = [menu_page.Word(menu_page.px(x + self.width / 2.0), text, tuple(MENU_TEXT_OFF), size)
+                 for x, text in ((marks.pickX, marks.pickText), (marks.closeX, "close"))]
+        return self._row(self.titleText, MENU_TITLE_TEXT, False, bold=True,
+                         rightM=marks.left - MENU_VALUE_GAP_M, words=words)
+
+    def _itemRow(self, item):
+        return self._row(self.items[item], self.colors[item], self.split)
+
+    def _refreshPage(self, shown, pinned, window):
+        scrolled = self.rowCount - pinned
+        capacity = min(scrolled, max(menu_page.PAGE_BAND_ROWS, window))
+        full = self.page.resize(pinned + 2 + capacity)
+        start = self._bandStart
+        if self.first < start or self.first + window > start + capacity:
+            start = self.first - (capacity - window) // 2
+        start = max(pinned, min(start, self.rowCount - capacity))
+        band = pinned + 2
+        if not full and start != self._bandStart:
+            self.page.move(band, capacity, start - self._bandStart)
+        self._bandStart = start
+        rows = {0: self._titleRow(), pinned + 1: None if self.footerText is None else self._row(
+            self.footerText, MENU_TEXT_OFF, False, MENU_FOOTER_SCALE)}
+        for item in range(pinned):
+            rows[1 + item] = self._itemRow(item)
+        for k in range(capacity):
+            rows[band + k] = self._itemRow(start + k)
+        count, ms = self.page.update(rows)
+        if count and self.onPaint is not None:
+            kind = "full paint" if full else "explorer folder paint" if self.explorer.visible() else "row repaint"
+            self.onPaint(f"Menu page: {kind}", ms)
+        top = self.height / 2.0
+        segments = [(0, 1 + pinned, top), (band + self.first - start, window, top - (1 + pinned) * MENU_ROW_M)]
+        if self.footerText is not None:
+            segments.append((pinned + 1, 1, top - (1 + shown) * MENU_ROW_M))
+        self.page.show(segments)
 
 
 class VRMenu:
-    def __init__(self):
+    def __init__(self, painter=None, onPaint=None):
         self.isOpen = False
         self.subName = None
         self.pose = vtk.vtkMatrix4x4()
         self.mainRows = MENU_MAIN_ROWS
-        self.main = _Panel(MENU_WIDTH_M, len(MENU_MAIN_ROWS) + 1)
-        self.subs = {name: _Panel(width, MENU_SUB_VISIBLE_ROWS[name]) for name, width in MENU_SUB_WIDTHS_M.items()}
-        self.details = {name: _Panel(MENU_DETAIL_WIDTHS_M.get(name, width), MENU_DETAIL_VISIBLE_ROWS.get(name, 1)) for name, width in MENU_SUB_WIDTHS_M.items()}
+        self.main = _Panel(MENU_WIDTH_M, len(MENU_MAIN_ROWS) + 1, painter, split=True)
+        self.subs = {name: _Panel(width, MENU_SUB_VISIBLE_ROWS[name], painter, split=name not in MENU_PLAIN_SUBS)
+                     for name, width in MENU_SUB_WIDTHS_M.items()}
+        self.details = {name: _Panel(MENU_DETAIL_WIDTHS_M.get(name, width), MENU_DETAIL_VISIBLE_ROWS.get(name, 1), painter)
+                        for name, width in MENU_SUB_WIDTHS_M.items()}
+        for panel in [self.main, *self.subs.values(), *self.details.values()]:
+            panel.onPaint = onPaint
         self.detailRightTabs = None
         self.detailLeftTab = MENU_TAB_BACK
         self.detailOpen = False
@@ -485,12 +516,8 @@ class VRMenu:
     def _updateTabs(self):
         self.main.leftTab.setVisible(not self.subOpen)
         right = self.mainRightTabs.get(self.mainRows[self.main.highlight % len(self.mainRows)], MENU_TAB_OFF)
-        isText = isinstance(right, str)
-        self.main.rightTab.setVisible(not self.subOpen and not isText and right is not None)
-        self.main.rightText.SetVisibility(not self.subOpen and isText)
-        if isText:
-            self.main.rightText.SetInput(right)
-        elif right is not None:
+        self.main.rightTab.setVisible(not self.subOpen and right is not None)
+        if right is not None:
             self.main.rightTab.setColor(right)
         sub = self.sub
         if sub is None:
@@ -609,7 +636,7 @@ class VRMenu:
         self.detailRightTabs = None if rightTabs is None else list(rightTabs)
         self.detailLeftTab = leftTab
         self.detail.explorer.setVisible(explorerWord is not None)
-        self.detail.explorer.pickWord.SetInput(explorerWord or "")
+        self.detail.explorer.pickText = explorerWord or ""
         self.sub.setOpacity(MENU_FADED_OPACITY)
         self.detail.setArrows(False)
         self.detail.first = 0

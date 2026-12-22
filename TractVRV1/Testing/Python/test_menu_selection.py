@@ -4,6 +4,7 @@ import sys
 import types
 import unittest
 
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 _LIB = os.path.join(os.path.dirname(__file__), "..", "..", "TractVRV1Lib")
 sys.modules.setdefault("slicer", types.ModuleType("slicer"))
 

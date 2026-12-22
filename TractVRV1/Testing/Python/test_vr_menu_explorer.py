@@ -35,7 +35,7 @@ class ExplorerMarksTest(unittest.TestCase):
         marks = menu.detail.explorer
         self.assertTrue(marks.visible())
         self.assertTrue(all(actor.GetVisibility() for actor in marks.actors))
-        self.assertEqual(marks.pickWord.GetInput(), "choose")
+        self.assertEqual(marks.pickText, "choose")
         self.assertEqual(tuple(menu.detail.leftTab.color()), tuple(vr_menu.MENU_TAB_OPENS))
 
     def test_contour_follows_the_panel_size(self):
@@ -50,7 +50,7 @@ class ExplorerMarksTest(unittest.TestCase):
         _openSaveDetail(menu, explorerWord="choose")
         marks = menu.detail.explorer
         self.assertGreater(marks.left, menu.detail._left)
-        self.assertLessEqual(marks.closeWord.GetPosition()[0] + vr_menu.EXPLORER_CLOSE_WORD_M,
+        self.assertLessEqual(marks.closeX + vr_menu.EXPLORER_CLOSE_WORD_M,
                              menu.detail.width / 2.0)
 
     def test_no_left_tab_hides_it(self):

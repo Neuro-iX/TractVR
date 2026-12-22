@@ -55,4 +55,6 @@ Since the khr_simple_controller binding of feat/controller-grip, each hand reach
 5. **Body zones and dwell.** A hand raised to the ear starts voice. Both hands dropped out of view pauses. A hand held still on a target for 1 s clicks it. This works today. It is slow, and a dwell can fire while the user is only thinking.
 6. **A separate hand sensor.** An Ultraleap on the desk, or a PC webcam running MediaPipe, sends gestures to Slicer over a socket. It does not depend on the runtime or VTK. It needs extra hardware, and its tracking space must be lined up with the headset.
 
+The eye-line fiber pick of docs/decisions/pinch-dial-and-eye-line-pick.md searches only outward from the pinch. It could also search between the eyes and the hand, for a bundle the user holds in front of the hand. A fiber there would hide the fingers, so this waits for a case that needs it.
+
 Options 1 and 5 can start now. Option 2 fits passthrough work best once VTK turns the extension on.

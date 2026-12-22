@@ -9,7 +9,7 @@ In passthrough, TractVR switches fully between Remotes mode and Keyboard+Mouse m
 ## Settled
 
 - The two modes are Remotes mode and Keyboard+Mouse mode. In Keyboard+Mouse mode every remote button, stick and hand pose does nothing, the left menu button included (Q1, Q7).
-- The main-menu row reads **Switch to: Keyboard+Mouse** in Remotes mode and **Switch to: Remotes** in Keyboard+Mouse mode. A right push switches. Keyboard+Mouse mode is the default in passthrough, changed by the user on 2026-12-21 from Remotes. Switching to it closes the menu. In the virtual room the row is grey and does nothing (Q6).
+- The main-menu row reads **Switch to: Keyboard+Mouse** in Remotes mode and **Switch to: Remotes** in Keyboard+Mouse mode. A right push switches. Remotes mode is the default again, changed back by the user on 2026-12-22, after Keyboard+Mouse as default hid the drawn hands and remotes. Switching to it closes the menu. In the virtual room the row is grey and does nothing (Q6).
 - Turning passthrough off returns to Remotes mode. Passthrough coming back returns to the mode last picked in the session, Keyboard+Mouse by default. Q13 had it stay in Remotes before the default changed.
 - Pause or F12 switches between the modes in passthrough, both ways. In Remotes mode TractVR takes only those two keys and passes every other key and the mouse to the PC (Q5, Q14, Q16).
 - Keyboard+Mouse mode hides the drawn controllers and their rays (Q8).

@@ -1133,7 +1133,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._voiceSequence = voice_commands.Sequencer()
         self.inputHook = input_hook.InputHook()
         self._kmMode = False
-        self._kmWanted = True
+        self._kmWanted = False
         self._kmHeld = set()
         self._kmLateralMm = 0.0
         self._kmFixed = False
@@ -3623,7 +3623,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         hook = self.inputHook
         if (self._kmWanted and not self._kmMode and self.timeRunning and self._vrRenderer is not None
                 and self._passthroughMode()):
-            self._setKeyboardMouseMode(True, "default in passthrough")
+            self._setKeyboardMouseMode(True, "picked earlier in this session")
         wanted = self._wantedHookMode()
         now = time.monotonic()
         if hook.mode != wanted and now >= self._hookRetryAt:
@@ -5204,7 +5204,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     def _teardownVRSensors(self):
         self._stopFrameTimer()
         self._setKeyboardMouseMode(False, "the headset session stopped")
-        self._kmWanted = True
+        self._kmWanted = False
         if self.inputHook.running:
             self.inputHook.stop()
             print("[VR][keys] hook off, the headset session stopped")

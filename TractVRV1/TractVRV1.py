@@ -34,6 +34,7 @@ from TractVRV1Lib import network_drives
 from TractVRV1Lib import vr_menu
 from TractVRV1Lib import command_hints
 from TractVRV1Lib import stall_dump
+from TractVRV1Lib.stage_placement import stagePlacement, zoomShift
 from TractVRV1Lib import hand_menu
 from TractVRV1Lib import file_browser
 from TractVRV1Lib import voice
@@ -121,8 +122,6 @@ TOOL_NUMBER_WHITEN = 0.4
 FIBER_CHUNK_POINTS = 16
 PERF_REPORT_SECONDS = 10
 PERF_FRAME_GAP_MAX_MS = 250
-TABLE_DISTANCE_M = 0.6
-TABLE_BELOW_HEAD_M = 0.6
 STEP_TOP_RADIUS_M = 0.3
 STEP_BOTTOM_RADIUS_M = 2 * STEP_TOP_RADIUS_M
 STEP_MIDDLE_RADIUS_M = (STEP_TOP_RADIUS_M + STEP_BOTTOM_RADIUS_M) / 2.0
@@ -130,7 +129,6 @@ STEP_THICKNESS_M = 0.04
 STEP_BORDER_WIDTH_M = 0.024
 STEP_BORDER_COLOR = (0.24, 0.14, 0.07)
 STEP_RESOLUTION = 128
-BUNDLE_CLEARANCE_M = 0.05
 MENU_STICK_PRESS = 0.6
 MENU_STICK_RELEASE = 0.3
 MENU_REPEAT_DELAY_S = 0.4
@@ -322,35 +320,6 @@ def _releaseLastError():
 
 def _transformPoint(matrix, point):
     return matrix.MultiplyPoint((point[0], point[1], point[2], 1.0))[:3]
-
-
-def _stagePlacement(physicalToWorld, headWorld, pivotWorld, bundleRadiusWorld):
-    worldToPhysical = vtk.vtkMatrix4x4()
-    vtk.vtkMatrix4x4.Invert(physicalToWorld, worldToPhysical)
-    headPos = [headWorld.GetElement(r, 3) for r in range(3)]
-    headPhysical = _transformPoint(worldToPhysical, headPos)
-    forwardWorld = [-headWorld.GetElement(r, 2) for r in range(3)]
-    forwardPhysical = [sum(worldToPhysical.GetElement(r, c) * forwardWorld[c] for c in range(3)) for r in range(3)]
-    forwardPhysical[1] = 0.0
-    if _norm(forwardPhysical) < 1e-6:
-        forwardPhysical = [0.0, 0.0, -1.0]
-    forwardPhysical = _normalize(forwardPhysical)
-    stage = vtk.vtkTransform()
-    stage.Translate(headPhysical[0], 0.0, headPhysical[2])
-    stage.RotateY(math.degrees(math.atan2(-forwardPhysical[0], -forwardPhysical[2])))
-    tableLocal = (0.0, headPhysical[1] - TABLE_BELOW_HEAD_M, -TABLE_DISTANCE_M)
-    stageMatrix = vtk.vtkMatrix4x4()
-    stageMatrix.DeepCopy(stage.GetMatrix())
-    if pivotWorld is None:
-        return stageMatrix, tableLocal, None
-    worldPerMeter = _norm([physicalToWorld.GetElement(r, 0) for r in range(3)])
-    targetLocal = (0.0, tableLocal[1] + bundleRadiusWorld / worldPerMeter + BUNDLE_CLEARANCE_M, tableLocal[2])
-    targetWorld = _transformPoint(physicalToWorld, _transformPoint(stageMatrix, targetLocal))
-    shift = vtk.vtkTransform()
-    shift.Translate(*[p - t for p, t in zip(pivotWorld, targetWorld)])
-    placed = vtk.vtkMatrix4x4()
-    vtk.vtkMatrix4x4.Multiply4x4(shift.GetMatrix(), physicalToWorld, placed)
-    return stageMatrix, tableLocal, placed
 
 
 def _clampToolSize(size):
@@ -1763,7 +1732,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if pivot is not None:
             b = self.fbn.GetPolyData().GetBounds()
             radius = _norm([b[1] - b[0], b[3] - b[2], b[5] - b[4]]) / 2.0
-        stage, tableLocal, placed = _stagePlacement(physicalToWorld, headWorld, pivot, radius)
+        stage, tableLocal, placed = stagePlacement(physicalToWorld, headWorld, pivot, radius)
         if placed is not None:
             physicalToWorld = placed
         self.room.build(renderer, physicalToWorld, stage)
@@ -2533,7 +2502,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if abs(factor - 1.0) > 1e-4:
             self._zoom(factor, quiet=True)
         self._turnBundleBetween(lastVector, vector)
-        self._moveBundleWithHands()
+        if self._passthroughMode():
+            self._moveBundleWithHands()
 
     def _physicalMatrices(self):
         renderWindow = slicer.modules.virtualreality.viewWidget().renderWindow()
@@ -4204,11 +4174,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         m = vtk.vtkMatrix4x4()
         head.GetMatrixTransformToParent(m)
         headPos = (m.GetElement(0, 3), m.GetElement(1, 3), m.GetElement(2, 3))
-        delta = [(p - h) * (1.0 - factor) for p, h in zip(pivot, headPos)]
-        if not self._passthroughMode():
-            up = _normalize(renderWindow.GetPhysicalViewUp())
-            rise = sum(d * u for d, u in zip(delta, up))
-            delta = [d - rise * u for d, u in zip(delta, up)]
+        delta = zoomShift(pivot, headPos, [-m.GetElement(r, 2) for r in range(3)], factor, self._passthroughMode())
         shift = vtk.vtkTransform()
         shift.Translate(*delta)
         currentMatrix = vtk.vtkMatrix4x4()

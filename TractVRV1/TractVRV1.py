@@ -802,6 +802,14 @@ class TractVRParameterNode:
 #
 
 
+def _stopTerminalOutput():
+    model = slicer.app.errorLogModel()
+    if model.terminalOutputs:
+        model.terminalOutputs = 0
+        print("[VR][log] Slicer's terminal copy of the log is off, so a blocked output pipe cannot stall the main thread. "
+              "The session log file and the Python console keep every line.")
+
+
 class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
     """Uses ScriptedLoadableModuleWidget base class, available at:
     https://github.com/Slicer/Slicer/blob/main/Base/Python/slicer/ScriptedLoadableModule.py
@@ -818,6 +826,7 @@ class TractVRV1Widget(ScriptedLoadableModuleWidget, VTKObservationMixin):
     def setup(self) -> None:
         """Called when the user opens the module the first time and the widget is initialized."""
         ScriptedLoadableModuleWidget.setup(self)
+        _stopTerminalOutput()
 
         # Load widget from .ui file (created by Qt Designer).
         # Additional widgets can be instantiated manually and added to self.layout.
@@ -3518,6 +3527,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self.keyboard.showFieldOnly(self._kmMode)
         if not hook.running:
             return
+        hook.beat(now)
         hook.setTyping(self._kmMode and self.keyboard.isOpen)
         while True:
             try:
@@ -3543,7 +3553,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 self._setToolFixed(False)
                 self._moveToolWithMouse(*move)
             return
-        if event == "ready" or event.startswith("error"):
+        if event in ("ready", input_hook.RELEASED, input_hook.RESUMED) or event.startswith("error"):
             print(f"[VR][keys] hook {event}")
             return
         if not self._kmMode and event != input_hook.TOGGLE:

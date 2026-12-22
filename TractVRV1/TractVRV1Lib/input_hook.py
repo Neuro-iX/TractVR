@@ -3,6 +3,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 
 LEFT_CLICK, RIGHT_CLICK, MIDDLE_CLICK = "left click", "right click", "middle click"
 WHEEL_UP, WHEEL_DOWN = "wheel up", "wheel down"
@@ -12,11 +13,16 @@ MOVE_PREFIX = "move "
 TOGGLE = "toggle"
 TYPING_ON, TYPING_OFF = "typing 1", "typing 0"
 MODE_PREFIX = "mode "
+ALIVE = "alive"
+RELEASED, RESUMED = "released", "resumed"
 OFF, WATCH, FULL = "off", "watch", "full"
 BACK, DONE, CANCEL = "Back", "Done", "Cancel"
 WHEEL_NOTCH = 120
 MOVE_EVERY_S = 0.01
 STOP_WAIT_S = 0.5
+SILENT_RELEASE_S = 1.0
+BEAT_EVERY_S = 0.2
+SILENCE_CHECK_S = 0.1
 
 WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP = 0x0100, 0x0101, 0x0104, 0x0105
 WM_MOUSEMOVE = 0x0200
@@ -79,6 +85,8 @@ class KeyState:
         self.held = set()
         self.typing = False
         self.mode = OFF
+        self.wanted = OFF
+        self.heardAt = 0.0
 
     def key(self, message, vk, caps):
         down = message in (WM_KEYDOWN, WM_SYSKEYDOWN)
@@ -111,15 +119,27 @@ class KeyState:
             return wheelSteps(mouseData), True
         return [], True
 
-    def command(self, line):
+    def command(self, line, now=None):
+        if now is not None:
+            self.heardAt = now
         line = line.strip()
         if line in (TYPING_ON, TYPING_OFF):
             self.typing = line == TYPING_ON
         elif line.startswith(MODE_PREFIX):
             mode = line[len(MODE_PREFIX):]
             if mode in (OFF, WATCH, FULL):
-                self.mode = mode
+                self.mode = self.wanted = mode
                 return mode
+        return None
+
+    def checkSilence(self, now):
+        silent = now - self.heardAt > SILENT_RELEASE_S
+        if silent and self.mode != OFF:
+            self.mode = OFF
+            return RELEASED
+        if not silent and self.mode != self.wanted:
+            self.mode = self.wanted
+            return RESUMED
         return None
 
 
@@ -129,6 +149,7 @@ class InputHook:
         self._process = None
         self._typing = False
         self._mode = OFF
+        self._beatAt = 0.0
 
     @property
     def running(self):
@@ -182,6 +203,11 @@ class InputHook:
             self._mode = mode
             self._send(MODE_PREFIX + mode)
         return True
+
+    def beat(self, now):
+        if self.running and self._mode != OFF and now - self._beatAt >= BEAT_EVERY_S:
+            self._beatAt = now
+            self._send(ALIVE)
 
     def setTyping(self, typing):
         if typing == self._typing or not self.running:
@@ -322,14 +348,25 @@ def _run():
 
     def listen():
         for line in sys.stdin:
-            mode = state.command(line)
+            with lock:
+                mode = state.command(line, time.monotonic())
             if mode is not None:
                 holdCursor(mode == FULL)
         holdCursor(False)
+
+    def watchSilence():
+        while True:
+            time.sleep(SILENCE_CHECK_S)
+            with lock:
+                change = state.checkSilence(time.monotonic())
+            if change is not None:
+                holdCursor(state.mode == FULL)
+                out.put(change)
         user32.PostThreadMessageW(thread, 0x0012, 0, 0)
 
     threading.Thread(target=write, daemon=True).start()
     threading.Thread(target=listen, daemon=True).start()
+    threading.Thread(target=watchSilence, daemon=True).start()
     out.put("ready")
     msg = wintypes.MSG()
     while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:

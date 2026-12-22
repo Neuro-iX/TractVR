@@ -137,5 +137,32 @@ class CommandTest(unittest.TestCase):
         self.assertFalse(s.typing)
 
 
+class SilenceTest(unittest.TestCase):
+    def test_full_mode_lets_go_when_slicer_goes_silent(self):
+        s = ih.KeyState()
+        s.command("mode full", now=10.0)
+        self.assertIsNone(s.checkSilence(10.0 + ih.SILENT_RELEASE_S - 0.1))
+        self.assertEqual(s.checkSilence(10.0 + ih.SILENT_RELEASE_S + 0.1), ih.RELEASED)
+        self.assertEqual(s.mode, ih.OFF)
+        self.assertEqual(s.mouse(ih.WM_MOUSEMOVE), ([], False))
+        self.assertEqual(s.key(ih.WM_KEYDOWN, 0x57, False), ([], False))
+
+    def test_takes_back_the_wanted_mode_on_the_next_beat(self):
+        s = ih.KeyState()
+        s.command("mode full", now=10.0)
+        s.checkSilence(20.0)
+        s.command(ih.ALIVE, now=21.0)
+        self.assertEqual(s.checkSilence(21.1), ih.RESUMED)
+        self.assertEqual(s.mode, ih.FULL)
+
+    def test_off_stays_off(self):
+        s = ih.KeyState()
+        s.command("mode off", now=10.0)
+        self.assertIsNone(s.checkSilence(30.0))
+        s.command(ih.ALIVE, now=31.0)
+        self.assertIsNone(s.checkSilence(31.0))
+        self.assertEqual(s.mode, ih.OFF)
+
+
 if __name__ == "__main__":
     unittest.main()

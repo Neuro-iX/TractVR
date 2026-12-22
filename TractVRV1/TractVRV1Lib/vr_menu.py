@@ -33,7 +33,9 @@ MENU_RAY_COLOR = (0.9, 0.9, 1.0)
 MENU_RAY_LENGTH_M = 1.5
 MENU_RAY_WIDTH_PX = 3.0
 MENU_BACK_ZONE_M = 0.004
-MENU_BACK_DWELL_S = 0.3
+MENU_TAB_FIRE_SEEN_M = 0.005
+MENU_TAB_GROW_SEEN_M = 0.03
+MENU_TAB_GROW_MAX = 1.3
 MENU_PANEL_DEPTH = {"main": 0, "sub": 1, "detail": 2}
 MENU_PAGE_Z_M = 0.0018
 MENU_TEXT_LEFT_M = 0.008
@@ -190,26 +192,49 @@ def _cross(center, half, z, color):
 
 
 
-class BackDwell:
-    def __init__(self):
+class TabCross:
+    def __init__(self, seenPerLocal=1.0):
+        self.fireM = MENU_TAB_FIRE_SEEN_M / seenPerLocal
+        self.growM = MENU_TAB_GROW_SEEN_M / seenPerLocal
         self.reset()
 
     def reset(self):
-        self._target = None
-        self._since = None
+        self.panel = None
+        self.armed = False
 
-    def update(self, panel, item, activeName, now):
-        if item is None or panel not in MENU_PANEL_DEPTH or MENU_PANEL_DEPTH[panel] >= MENU_PANEL_DEPTH[activeName]:
-            self.reset()
-            return None
-        if (panel, item) != self._target:
-            self._target = (panel, item)
-            self._since = now
-            return None
-        if now - self._since < MENU_BACK_DWELL_S - 1e-9:
-            return None
-        self.reset()
-        return (panel, item)
+    def update(self, panelName, hit, halfWidth, halfHeight):
+        if panelName != self.panel:
+            self.panel = panelName
+            self.armed = False
+        if hit is None:
+            self.armed = False
+            return None, (1.0, 1.0)
+        x, y = hit
+        if abs(y) > halfHeight:
+            self.armed = False
+        elif abs(x) <= halfWidth:
+            self.armed = True
+        if not self.armed:
+            return None, (1.0, 1.0)
+        if abs(x) >= halfWidth + self.fireM - 1e-12:
+            self.armed = False
+            return ("left" if x < 0 else "right"), (1.0, 1.0)
+        grow = []
+        for sign in (-1.0, 1.0):
+            t = (sign * x - halfWidth + self.growM) / (self.growM + self.fireM)
+            grow.append(1.0 + (MENU_TAB_GROW_MAX - 1.0) * min(max(t, 0.0), 1.0))
+        return None, tuple(grow)
+
+
+def backTarget(point, activeName, highlights):
+    if point is None or point.item is None or point.panel not in MENU_PANEL_DEPTH:
+        return None
+    if MENU_PANEL_DEPTH[point.panel] >= MENU_PANEL_DEPTH[activeName]:
+        return None
+    if point.item == highlights.get(point.panel):
+        return None
+    return (point.panel, point.item)
+
 
 class _ExplorerMarks:
     def __init__(self, width):
@@ -270,6 +295,8 @@ def _arrow(centerX, direction):
 class _Tab:
     def __init__(self, edgeX, direction, height):
         outline = _tabOutline(edgeX, direction, height)
+        self.edgeX = edgeX
+        self.scale = 1.0
         self.fill = _flatActor(_outlinePolyData(outline, MENU_TAB_Z_M, False), MENU_BACKGROUND)
         self.contour = _flatActor(_outlinePolyData(outline, MENU_TAB_CONTOUR_Z_M, True), MENU_TAB_CONTOUR)
         self.contour.GetProperty().SetLineWidth(MENU_TAB_CONTOUR_PX)
@@ -291,6 +318,14 @@ class _Tab:
     def setY(self, y):
         for actor in self.actors:
             actor.SetPosition(0.0, y, 0.0)
+
+    def setScale(self, scale):
+        if scale == self.scale:
+            return
+        self.scale = scale
+        for actor in self.actors:
+            actor.SetOrigin(self.edgeX, 0.0, 0.0)
+            actor.SetScale(scale, scale, 1.0)
 
 
 class _Panel:
@@ -470,6 +505,7 @@ class VRMenu:
     def __init__(self, painter=None, onPaint=None):
         self.isOpen = False
         self.subName = None
+        self.activeHit = None
         self.pose = vtk.vtkMatrix4x4()
         self.mainRows = MENU_MAIN_ROWS
         self.main = _Panel(MENU_WIDTH_M, len(MENU_MAIN_ROWS) + 1, painter, split=True)
@@ -581,6 +617,8 @@ class VRMenu:
 
     def point(self, origin, direction, worldPerMeter):
         best = None
+        self.activeHit = None
+        activeName = self.activeName
         for name, panel in self.openPanels():
             toLocal = vtk.vtkMatrix4x4()
             vtk.vtkMatrix4x4.Invert(panel.matrix, toLocal)
@@ -591,6 +629,8 @@ class VRMenu:
                 continue
             s = -o[2] / d[2]
             x, y = o[0] + s * d[0], o[1] + s * d[1]
+            if name == activeName:
+                self.activeHit = (x, y)
             if abs(x) <= panel.width / 2.0 and abs(y) <= panel.height / 2.0 and (best is None or s < best[0]):
                 best = (s, name, panel, x, y)
         norm = math.sqrt(sum(c * c for c in direction)) or 1.0

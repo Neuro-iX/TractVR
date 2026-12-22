@@ -1142,7 +1142,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._kmMode = False
         self._kmWanted = False
         self._remoteSwallow = None
-        self._menuBackDwell = vr_menu.BackDwell()
+        self._menuTabCross = vr_menu.TabCross(MENU_SCALE)
         self._kmHeld = set()
         self._kmLateralMm = 0.0
         self._kmFixed = False
@@ -2636,17 +2636,23 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if self.keyboard.isOpen or node is None:
             self.menu.hideRay()
             self._menuPoint = None
-            self._menuBackDwell.reset()
+            self._menuTabCross.reset()
             return
         m = vtk.vtkMatrix4x4()
         node.GetMatrixTransformToWorld(m)
         point = self.menu.point([m.GetElement(r, 3) for r in range(3)], [-m.GetElement(r, 2) for r in range(3)],
                                 _norm([m.GetElement(r, 0) for r in range(3)]))
         self._menuPoint = point
-        back = self._menuBackDwell.update(point.panel if point else None, point.item if point else None,
-                                          self.menu.activeName, time.monotonic())
+        back = vr_menu.backTarget(point, self.menu.activeName, {"main": self.menu.main.highlight, "sub": self.menu.sub.highlight})
         if back is not None:
             self._menuPointBack(*back)
+            return
+        active = self.menu.active
+        side, grow = self._menuTabCross.update(self.menu.activeName, self.menu.activeHit, active.width / 2.0, active.height / 2.0)
+        active.leftTab.setScale(grow[0])
+        active.rightTab.setScale(grow[1])
+        if side is not None:
+            self._menuTabFire(side)
             return
         if point is None or point.item is None or point.panel != self.menu.activeName or self._menuValueOpen():
             self._menuHoverItem = None
@@ -2671,15 +2677,29 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if panel == "main":
             name = self.menu.subName
             self.menu.closeSub()
-            print(f"[VR][menu] pointer rested on the main menu: {name} submenu closed")
+            print(f"[VR][menu] pointer on another main menu row: {name} submenu closed")
         else:
             self.menu.closeDetail()
-            print(f"[VR][menu] pointer rested on the {self.menu.subName} submenu: its panel closed")
+            print(f"[VR][menu] pointer on another {self.menu.subName} row: its panel closed")
         active = self.menu.active
         if item != active.highlight:
             self.menu.move(item - active.highlight)
         self._menuHoverItem = item
         self._menuScrollAt = None
+
+    def _menuTabFire(self, side):
+        active = self.menu.active
+        tab = active.leftTab if side == "left" else active.rightTab
+        if not tab.visible():
+            return
+        row = active.items[active.highlight] if 0 <= active.highlight < len(active.items) else ""
+        print(f"[VR][menu] ray left the {self.menu.activeName} panel on the {side} at {row.strip()!r}")
+        self._menuHoverItem = None
+        self._menuScrollAt = None
+        if side == "left":
+            self._menuStickLeft()
+        else:
+            self._menuStickRight()
 
     def _menuValueOpen(self):
         return self.menu.detailOpen and not self._browserOpen() and not self._colourListOpen()
@@ -4675,6 +4695,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 with self.profiler.timed("Keyboard: right controller ray"):
                     self._keyboardTick()
         else:
+            self._menuTabCross.reset()
             with self.profiler.timed("Left stick: turn bundle"):
                 self._applyTurntableRotation(self._leftStickX, self._leftStickY)
         with self.profiler.timed("Voice rotation: spin bundle"):

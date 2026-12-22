@@ -52,42 +52,114 @@ class PanelPointTest(unittest.TestCase):
 
 
 
-class BackDwellTest(unittest.TestCase):
-    def test_resting_on_a_main_row_while_a_submenu_is_open_goes_back_after_the_dwell(self):
-        dwell = vr_menu.BackDwell()
-        self.assertIsNone(dwell.update("main", 2, "sub", 0.0))
-        self.assertIsNone(dwell.update("main", 2, "sub", vr_menu.MENU_BACK_DWELL_S - 0.01))
-        self.assertEqual(dwell.update("main", 2, "sub", vr_menu.MENU_BACK_DWELL_S), ("main", 2))
 
-    def test_a_ray_sweeping_across_rows_does_not_go_back(self):
-        dwell = vr_menu.BackDwell()
-        for k in range(10):
-            self.assertIsNone(dwell.update("main", k % 5, "sub", k * 0.1))
+HALF_W, HALF_H = 0.1, 0.05
+FIRE = vr_menu.MENU_TAB_FIRE_SEEN_M / 2.0
+GROW = vr_menu.MENU_TAB_GROW_SEEN_M / 2.0
 
-    def test_leaving_the_panel_restarts_the_dwell(self):
-        dwell = vr_menu.BackDwell()
-        dwell.update("main", 2, "sub", 0.0)
-        dwell.update(None, None, "sub", 0.2)
-        self.assertIsNone(dwell.update("main", 2, "sub", 0.4))
-        self.assertEqual(dwell.update("main", 2, "sub", 0.7), ("main", 2))
 
-    def test_a_value_panel_goes_back_to_its_submenu(self):
-        dwell = vr_menu.BackDwell()
-        dwell.update("sub", 1, "detail", 0.0)
-        self.assertEqual(dwell.update("sub", 1, "detail", 0.3), ("sub", 1))
+def _cross():
+    return vr_menu.TabCross(seenPerLocal=2.0)
 
-    def test_the_active_panel_and_titles_never_go_back(self):
-        dwell = vr_menu.BackDwell()
-        for now in (0.0, 1.0):
-            self.assertIsNone(dwell.update("sub", 1, "sub", now))
-            self.assertIsNone(dwell.update("main", 1, "main", now))
-            self.assertIsNone(dwell.update("main", None, "sub", now))
 
-    def test_going_back_fires_once(self):
-        dwell = vr_menu.BackDwell()
-        dwell.update("main", 2, "sub", 0.0)
-        dwell.update("main", 2, "sub", 0.3)
-        self.assertIsNone(dwell.update("main", 2, "sub", 0.4))
+class TabCrossTest(unittest.TestCase):
+    def test_leaving_the_side_fires_past_half_a_seen_centimetre(self):
+        cross = _cross()
+        cross.update("main", (0.0, 0.0), HALF_W, HALF_H)
+        self.assertIsNone(cross.update("main", (HALF_W + FIRE * 0.9, 0.0), HALF_W, HALF_H)[0])
+        self.assertEqual(cross.update("main", (HALF_W + FIRE, 0.0), HALF_W, HALF_H)[0], "right")
+
+    def test_left_side_fires_left(self):
+        cross = _cross()
+        cross.update("sub", (0.0, 0.0), HALF_W, HALF_H)
+        self.assertEqual(cross.update("sub", (-HALF_W - FIRE, 0.01), HALF_W, HALF_H)[0], "left")
+
+    def test_fires_once_until_the_ray_comes_back(self):
+        cross = _cross()
+        cross.update("main", (0.0, 0.0), HALF_W, HALF_H)
+        cross.update("main", (HALF_W + FIRE, 0.0), HALF_W, HALF_H)
+        self.assertIsNone(cross.update("main", (HALF_W + 2 * FIRE, 0.0), HALF_W, HALF_H)[0])
+        cross.update("main", (HALF_W - 0.01, 0.0), HALF_W, HALF_H)
+        self.assertEqual(cross.update("main", (HALF_W + FIRE, 0.0), HALF_W, HALF_H)[0], "right")
+
+    def test_leaving_through_the_top_never_fires(self):
+        cross = _cross()
+        cross.update("main", (0.05, 0.0), HALF_W, HALF_H)
+        cross.update("main", (0.05, HALF_H + 0.01), HALF_W, HALF_H)
+        self.assertIsNone(cross.update("main", (HALF_W + FIRE, HALF_H + 0.01), HALF_W, HALF_H)[0])
+        self.assertIsNone(cross.update("main", (HALF_W + FIRE, 0.0), HALF_W, HALF_H)[0])
+
+    def test_a_ray_that_never_was_on_the_panel_does_not_fire(self):
+        cross = _cross()
+        self.assertIsNone(cross.update("sub", (HALF_W + FIRE, 0.0), HALF_W, HALF_H)[0])
+
+    def test_a_new_panel_in_front_needs_the_ray_on_it_first(self):
+        cross = _cross()
+        cross.update("main", (0.0, 0.0), HALF_W, HALF_H)
+        self.assertIsNone(cross.update("sub", (-HALF_W - FIRE, 0.0), HALF_W, HALF_H)[0])
+
+    def test_reset_disarms(self):
+        cross = _cross()
+        cross.update("main", (0.0, 0.0), HALF_W, HALF_H)
+        cross.reset()
+        self.assertIsNone(cross.update("main", (HALF_W + FIRE, 0.0), HALF_W, HALF_H)[0])
+
+    def test_the_near_tab_grows_from_three_seen_centimetres_to_the_firing_line(self):
+        cross = _cross()
+        cross.update("main", (0.0, 0.0), HALF_W, HALF_H)
+        self.assertEqual(cross.update("main", (HALF_W - GROW - 0.001, 0.0), HALF_W, HALF_H)[1], (1.0, 1.0))
+        left, right = cross.update("main", (HALF_W + FIRE * 0.999, 0.0), HALF_W, HALF_H)[1]
+        self.assertEqual(left, 1.0)
+        self.assertAlmostEqual(right, vr_menu.MENU_TAB_GROW_MAX, places=2)
+        left, right = cross.update("main", (-(HALF_W - GROW / 2.0), 0.0), HALF_W, HALF_H)[1]
+        self.assertTrue(1.0 < left < vr_menu.MENU_TAB_GROW_MAX)
+        self.assertEqual(right, 1.0)
+
+
+class BackTargetTest(unittest.TestCase):
+    def test_another_main_row_closes_the_submenu(self):
+        point = vr_menu.MenuPoint("main", 2, False, True)
+        self.assertEqual(vr_menu.backTarget(point, "sub", {"main": 5, "sub": 0}), ("main", 2))
+
+    def test_the_row_that_opened_the_submenu_keeps_it_open(self):
+        point = vr_menu.MenuPoint("main", 5, False, True)
+        self.assertIsNone(vr_menu.backTarget(point, "sub", {"main": 5, "sub": 0}))
+
+    def test_another_submenu_row_closes_a_value_panel(self):
+        point = vr_menu.MenuPoint("sub", 1, False, True)
+        self.assertEqual(vr_menu.backTarget(point, "detail", {"main": 5, "sub": 3}), ("sub", 1))
+        self.assertIsNone(vr_menu.backTarget(vr_menu.MenuPoint("sub", 3, False, True), "detail", {"main": 5, "sub": 3}))
+
+    def test_another_main_row_closes_both_panels(self):
+        point = vr_menu.MenuPoint("main", 0, False, True)
+        self.assertEqual(vr_menu.backTarget(point, "detail", {"main": 5, "sub": 3}), ("main", 0))
+
+    def test_the_active_panel_titles_and_empty_space_close_nothing(self):
+        highlights = {"main": 5, "sub": 3}
+        self.assertIsNone(vr_menu.backTarget(vr_menu.MenuPoint("sub", 1, False, True), "sub", highlights))
+        self.assertIsNone(vr_menu.backTarget(vr_menu.MenuPoint("main", None, False, True), "sub", highlights))
+        self.assertIsNone(vr_menu.backTarget(None, "sub", highlights))
+
+
+class TabGrowTest(unittest.TestCase):
+    def test_a_grown_tab_keeps_its_panel_edge(self):
+        tab = vr_menu._Tab(0.09, -1.0, vr_menu.MENU_ROW_M)
+        tab.setY(0.01)
+        tab.setScale(1.3)
+        matrix = tab.fill.GetMatrix()
+        edge = matrix.MultiplyPoint((0.09, 0.0, 0.0, 1.0))
+        self.assertAlmostEqual(edge[0], 0.09)
+        self.assertAlmostEqual(edge[1], 0.01)
+        self.assertAlmostEqual(matrix.GetElement(0, 0), 1.3)
+
+
+class ActiveHitTest(unittest.TestCase):
+    def test_a_ray_beside_the_panel_still_gives_its_spot_on_the_panel_plane(self):
+        menu = vr_menu.VRMenu()
+        menu.main.setLabels("Menu", list(vr_menu.MENU_MAIN_ROWS))
+        self.assertIsNone(menu.point((0.2, 0.01, 1.0), (0.0, 0.0, -1.0), 1.0))
+        self.assertAlmostEqual(menu.activeHit[0], 0.2)
+        self.assertAlmostEqual(menu.activeHit[1], 0.01)
 
 if __name__ == "__main__":
     unittest.main()

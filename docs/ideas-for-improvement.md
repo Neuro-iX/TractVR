@@ -41,3 +41,18 @@ Three ways to get there, best first:
 3. **A binding file alone.** Adding a `hand_interaction_ext` binding without the VTK change should fail, because the runtime rejects a profile whose extension the app did not turn on. This is untested in the headset.
 
 Hand tracking must also be on in the headset, under Settings > Movement tracking.
+
+VTK master was checked again on 2026-12-22. It still turns on only `XR_EXT_hand_tracking` and `XR_MSFT_hand_interaction`, and still ships only the Microsoft hand binding file. No VTK merge request about hand input turned up. So route 1 still needs someone to write the change.
+
+### Gestures beyond the pinch
+
+Since the khr_simple_controller binding of feat/controller-grip, each hand reaches Slicer as an aim pose, a grip pose and one button. The right pinch is the right button. The left pinch arrives as the menu button. No finger joint reaches TractVR. Each new gesture comes either from how the hands move or from a new way into the runtime. Ranked by fit, best first:
+
+1. **Movement gestures from the pose and the pinch.** Pinch and flick in a direction, double pinch, turn the wrist like a dial while pinching, push forward. This works today in TractVR's Python with no build. The set is small, and a fast flick can fire by accident.
+2. **Meta thumb microgestures.** `XR_META_hand_tracking_microgestures` gives a thumb tap on the side of the index and thumb swipes left, right, forward and back. That makes five small gestures per hand and suits long sessions. VTK must turn the extension on when it creates the OpenXR instance. Python cannot turn it on later, so this needs a VTK change.
+3. **Finger joints through VTK's session.** Route 2 above. With 26 joints per hand, TractVR could recognise hand shapes: fist, open palm, pointing, thumbs-up, finger count. It needs no build, but it is unproven and tied to one VTK build.
+4. **Hand input sent upstream to VTK.** Route 1 above, widened with `XR_FB_hand_tracking_aim`. It gives grasp (fist), a pinch strength from 0 to 1, and separate index, middle, ring and little-finger pinches. Every Slicer VR user gains from it. It costs a VTK and SlicerVirtualReality build, or a wait for a release.
+5. **Body zones and dwell.** A hand raised to the ear starts voice. Both hands dropped out of view pauses. A hand held still on a target for 1 s clicks it. This works today. It is slow, and a dwell can fire while the user is only thinking.
+6. **A separate hand sensor.** An Ultraleap on the desk, or a PC webcam running MediaPipe, sends gestures to Slicer over a socket. It does not depend on the runtime or VTK. It needs extra hardware, and its tracking space must be lined up with the headset.
+
+Options 1 and 5 can start now. Option 2 fits passthrough work best once VTK turns the extension on.

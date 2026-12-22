@@ -607,6 +607,9 @@ class VRMenu:
             return "detail"
         return "sub" if self.subOpen else "main"
 
+    def highlights(self):
+        return {name: panel.highlight for name, panel in self.openPanels()}
+
     def openPanels(self):
         panels = [("main", self.main)]
         if self.subOpen:

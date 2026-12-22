@@ -161,5 +161,22 @@ class ActiveHitTest(unittest.TestCase):
         self.assertAlmostEqual(menu.activeHit[0], 0.2)
         self.assertAlmostEqual(menu.activeHit[1], 0.01)
 
+
+class HighlightsTest(unittest.TestCase):
+    def test_only_open_panels_give_a_highlight(self):
+        menu = vr_menu.VRMenu()
+        menu.main.setLabels("Menu", list(vr_menu.MENU_MAIN_ROWS))
+        menu.main.setHighlight(3)
+        self.assertEqual(menu.highlights(), {"main": 3})
+        self.assertIsNone(vr_menu.backTarget(vr_menu.MenuPoint("main", 1, False, True), menu.activeName, menu.highlights()))
+
+    def test_an_open_submenu_adds_its_highlight(self):
+        menu = vr_menu.VRMenu()
+        menu.main.setLabels("Menu", list(vr_menu.MENU_MAIN_ROWS))
+        menu.openSub("MRI", 1)
+        menu.sub.setLabels("MRI", ["a", "b"])
+        menu.sub.setHighlight(1)
+        self.assertEqual(menu.highlights(), {"main": menu.main.highlight, "sub": 1})
+
 if __name__ == "__main__":
     unittest.main()

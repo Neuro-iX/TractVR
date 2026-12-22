@@ -2643,7 +2643,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         point = self.menu.point([m.GetElement(r, 3) for r in range(3)], [-m.GetElement(r, 2) for r in range(3)],
                                 _norm([m.GetElement(r, 0) for r in range(3)]))
         self._menuPoint = point
-        back = vr_menu.backTarget(point, self.menu.activeName, {"main": self.menu.main.highlight, "sub": self.menu.sub.highlight})
+        back = vr_menu.backTarget(point, self.menu.activeName, self.menu.highlights())
         if back is not None:
             self._menuPointBack(*back)
             return

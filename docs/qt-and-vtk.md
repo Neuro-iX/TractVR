@@ -16,13 +16,13 @@ Everything the headset shows comes from VTK. Everything on the PC screen around 
 
 A Qt widget can appear in the headset only as a texture. Qt paints it off screen, then VTK uploads the image to a flat panel each time it changes. A changing panel pays that copy at each change, on top of the quads VTK draws every frame.
 
-TractVR's menu already draws each row as a texture: `vtkTextActor3D` renders its string to an image once per text change, and VTK then draws a textured quad each frame. A Qt panel would change how those images are painted, not what the frame costs. Moving a headset part to Qt saves no frame time. The headset frame costs about 28 ms for both eyes against a 13.9 ms budget at 72 Hz. VTK's drawing of the scene takes almost all of it. The controllers take about 0.2 ms, and TractVR's own code about 5 ms. [controls-and-performance.md](controls-and-performance.md) gives the measures.
+TractVR's menu already draws each row as a texture: `vtkTextActor3D` renders its string to an image once per text change, and VTK then draws a textured quad each frame. A Qt panel would change how those images are painted, not what the frame costs. Moving a headset part to Qt saves no frame time. In the 15:10 session of 2026-12-22, drawing both eyes took 3.3 to 6.7 ms on average, against a 13.9 ms budget at 72 Hz. Frames still arrived every 13 to 36 ms, so most of the frame goes to the time between renders, not to VTK's drawing. The controllers take about 0.2 ms. [controls-and-performance.md](controls-and-performance.md) gives the measures.
 
 ## What a headset frame faster than VTK would take
 
 Bypassing VTK means a separate headset program with its own renderer, such as Unity, Godot or Qt 6 Quick 3D XR, fed with the fibers, MRI and surfaces from Slicer through files or a network link. Such a renderer could draw both eyes in one pass, sharpen only where the eye looks and keep rendering off Slicer's Python thread. That could bring a frame under 13.9 ms. It is a rewrite: the fiber drawing, the cut preview, the MRI planes, the wall views, the surfaces, the tool and the menu would all be rebuilt outside Slicer. The gain would come from a renderer built for headsets, not from Qt.
 
-Cheaper levers stay inside VTK: fewer or simplified fiber lines, a lower render resolution, and the wall views, which cost 6 to 13 ms each when they redraw.
+Text is one lever inside VTK. Offscreen, ten or more `vtkTextActor3D` labels cost about 3.4 to 3.8 ms per render, against 0.3 to 0.75 ms for the same rows drawn as text baked once into textured planes. The headset gain is not measured yet. Other levers stay inside VTK: fewer or simplified fiber lines, a lower render resolution, and the wall views, which cost 6 to 13 ms each when they redraw.
 
 ## The Qt version
 

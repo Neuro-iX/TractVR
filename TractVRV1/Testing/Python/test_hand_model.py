@@ -54,6 +54,21 @@ class GlbTest(unittest.TestCase):
         self.assertEqual(binKind, hand_model.BIN_CHUNK)
         self.assertEqual(20 + jsonLength + 8 + binLength, len(data))
 
+    def test_has_the_texture_parts_vtk_openxr_reads(self):
+        data = hand_model.triangleGlb()
+        jsonLength, _ = struct.unpack_from("<II", data, 12)
+        document = json.loads(data[20:20 + jsonLength])
+        binary = data[20 + jsonLength + 8:]
+        primitive = document["meshes"][0]["primitives"][0]
+        coords = document["accessors"][primitive["attributes"]["TEXCOORD_0"]]
+        self.assertEqual((coords["count"], coords["type"], coords["componentType"]), (3, "VEC2", 5126))
+        texture = document["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+        image = document["images"][document["textures"][texture]["source"]]
+        view = document["bufferViews"][image["bufferView"]]
+        png = binary[view.get("byteOffset", 0):view.get("byteOffset", 0) + view["byteLength"]]
+        self.assertEqual(image["mimeType"], "image/png")
+        self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+
 
 if __name__ == "__main__":
     unittest.main()

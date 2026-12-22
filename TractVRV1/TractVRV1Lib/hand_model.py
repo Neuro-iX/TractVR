@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import struct
+import zlib
 
 from TractVRV1Lib.controller_models import GLB_MAGIC, JSON_CHUNK
 
@@ -15,27 +16,58 @@ TIP_M = 0.04
 HALF_BASE_M = 0.012
 COLOR = (0.85, 0.9, 1.0, 1.0)
 TRIANGLE = ((-HALF_BASE_M, 0.0, 0.0), (HALF_BASE_M, 0.0, 0.0), (0.0, 0.0, -TIP_M))
+TEXTURE_COORDS = ((0.0, 1.0), (1.0, 1.0), (0.5, 0.0))
+TEXTURE_SIZE = 4
+
+
+def _pad4(data):
+    return data + b"\0" * (-len(data) % 4)
+
+
+def _pngChunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+
+def colorPng(color=COLOR, size=TEXTURE_SIZE):
+    pixel = bytes(round(c * 255) for c in color[:3])
+    rows = b"".join(b"\0" + pixel * size for _ in range(size))
+    header = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + _pngChunk(b"IHDR", header) + _pngChunk(b"IDAT", zlib.compress(rows))
+            + _pngChunk(b"IEND", b""))
 
 
 def triangleGlb():
     positions = b"".join(struct.pack("<3f", *p) for p in TRIANGLE)
-    indices = struct.pack("<3H", 0, 1, 2) + b"\0\0"
-    binary = positions + indices
+    coords = b"".join(struct.pack("<2f", *t) for t in TEXTURE_COORDS)
+    indices = _pad4(struct.pack("<3H", 0, 1, 2))
+    png = _pad4(colorPng())
+    views, binary = [], b""
+    for part, length, target in ((positions, len(positions), 34962), (coords, len(coords), 34962),
+                                 (indices, 6, 34963), (png, len(colorPng()), None)):
+        view = {"buffer": 0, "byteOffset": len(binary), "byteLength": length}
+        if target:
+            view["target"] = target
+        views.append(view)
+        binary += part
     document = {
         "asset": {"version": "2.0", "generator": "TractVR"},
         "scene": 0,
         "scenes": [{"nodes": [0]}],
         "nodes": [{"mesh": 0, "name": "TractVR hand"}],
-        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]}],
-        "materials": [{"pbrMetallicRoughness": {"baseColorFactor": list(COLOR), "metallicFactor": 0.0,
-                                                "roughnessFactor": 1.0}, "doubleSided": True}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2,
+                                    "mode": 4, "material": 0}]}],
+        "images": [{"bufferView": 3, "mimeType": "image/png"}],
+        "textures": [{"source": 0}],
+        "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+                                                "metallicFactor": 0.0, "roughnessFactor": 1.0},
+                       "alphaMode": "OPAQUE", "doubleSided": True}],
         "buffers": [{"byteLength": len(binary)}],
-        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(positions), "target": 34962},
-                        {"buffer": 0, "byteOffset": len(positions), "byteLength": 6, "target": 34963}],
+        "bufferViews": views,
         "accessors": [
             {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
              "min": [min(p[i] for p in TRIANGLE) for i in range(3)], "max": [max(p[i] for p in TRIANGLE) for i in range(3)]},
-            {"bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR"}],
+            {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"},
+            {"bufferView": 2, "componentType": 5123, "count": 3, "type": "SCALAR"}],
     }
     body = json.dumps(document, separators=(",", ":")).encode()
     body += b" " * (-len(body) % 4)

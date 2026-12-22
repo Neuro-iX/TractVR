@@ -1,6 +1,6 @@
 date: 2026-12-22
 sources: grill of 2026-12-22, answers Q1 to Q12; Slicer_5.12.3_34627_20261222_161554_291.log; TractVRV1/TractVRV1Lib/vr_menu.py
-status: built on feat/controller-grip, frame time and sharp tiles passed in the headset
+status: built on feat/controller-grip, frame time passed in the headset with the sharp tiles, hint size pending a headset check
 
 # Menu pages painted by Qt
 

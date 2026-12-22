@@ -195,6 +195,8 @@ Clicking **End** appends one row to `Resources/Logs/tractvrV1_log.csv`. The row 
 
 [docs/controls-and-performance.md](docs/controls-and-performance.md) lists each control with its computation time per frame.
 
+[docs/qt-and-vtk.md](docs/qt-and-vtk.md) explains what Qt and VTK each draw, why the headset parts stay in VTK, and which Qt version Slicer ships.
+
 ## Virtual room
 With passthrough off, TractVR places you in a 6 m virtual room with a floor grid, walls and a lit ceiling. TractVR borrows the room from the VR Stage module of SlicerVirtualReality. Without that module, the background stays empty.
 

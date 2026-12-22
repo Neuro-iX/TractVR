@@ -130,3 +130,9 @@ def moveTool(distanceMm, lateralMm, dx, dy, minMm, maxMm):
     distance = max(minMm, min(maxMm, distanceMm - dy * MOUSE_MM_PER_PIXEL))
     lateral = max(-LATERAL_MAX_MM, min(LATERAL_MAX_MM, lateralMm + dx * MOUSE_MM_PER_PIXEL))
     return distance, lateral
+
+
+def hookMode(sessionReady, passthrough, kmMode, framesFlowing):
+    if not (sessionReady and passthrough and framesFlowing):
+        return ih.OFF
+    return ih.FULL if kmMode else ih.WATCH

@@ -103,5 +103,19 @@ class KeyRowsTest(unittest.TestCase):
         self.assertEqual(headers, ["Menu closed", "Menu open"])
 
 
+
+class HookModeTest(unittest.TestCase):
+    def test_full_while_headset_frames_flow(self):
+        self.assertEqual(km.hookMode(sessionReady=True, passthrough=True, kmMode=True, framesFlowing=True), ih.FULL)
+        self.assertEqual(km.hookMode(sessionReady=True, passthrough=True, kmMode=False, framesFlowing=True), ih.WATCH)
+
+    def test_off_when_headset_frames_stop(self):
+        self.assertEqual(km.hookMode(sessionReady=True, passthrough=True, kmMode=True, framesFlowing=False), ih.OFF)
+
+    def test_off_without_session_or_passthrough(self):
+        self.assertEqual(km.hookMode(sessionReady=False, passthrough=True, kmMode=True, framesFlowing=True), ih.OFF)
+        self.assertEqual(km.hookMode(sessionReady=True, passthrough=False, kmMode=True, framesFlowing=True), ih.OFF)
+
+
 if __name__ == "__main__":
     unittest.main()

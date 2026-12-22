@@ -3397,9 +3397,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         return MENU_MAIN_ROWS[:at] + (MENU_KEYS_ROW,) + MENU_MAIN_ROWS[at:]
 
     def _wantedHookMode(self):
-        if not self.timeRunning or self._vrRenderer is None or not self._passthroughMode():
-            return input_hook.OFF
-        return input_hook.FULL if self._kmMode else input_hook.WATCH
+        framesFlowing = self._framesSinceAttach > 0 and self._stallSince is None
+        return km.hookMode(self.timeRunning and self._vrRenderer is not None, self._passthroughMode(),
+                           self._kmMode, framesFlowing)
 
     def _setKeyboardMouseMode(self, on, why):
         if on == self._kmMode:
@@ -3510,7 +3510,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         wanted = self._wantedHookMode()
         now = time.monotonic()
         if hook.mode != wanted and now >= self._hookRetryAt:
-            if not hook.setMode(wanted):
+            starting = hook.mode == input_hook.OFF
+            if not hook.setMode(wanted) or starting:
                 self._hookRetryAt = now + HOOK_RETRY_S
             print(f"[VR][keys] PC keyboard and mouse hook: {hook.mode}")
         if self.keyboard.isOpen and self.keyboard.fieldOnly != self._kmMode:

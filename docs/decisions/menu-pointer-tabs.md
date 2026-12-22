@@ -1,6 +1,6 @@
 date: 2026-12-22
 sources: grill of 2026-12-22, answers Q1 to Q12; TractVRV1.py _menuPointTick and _menuPointBack; vr_menu.py BackDwell and _Tab
-status: settled, not built; replaces the 0.3 s back dwell of keyboard-mouse-with-hands.md
+status: built on feat/controller-grip, headset check pending; replaces the 0.3 s back dwell of keyboard-mouse-with-hands.md
 
 # Menu pointer fires the tabs
 

@@ -17,7 +17,7 @@ Keyboard+Mouse becomes an on/off row that works only in hands mode, with pinches
 - Keyboard+Mouse leaves hands mode on. The triangles stay drawn, and pinches keep working beside the keyboard and mouse (Q6).
 - The pinch hints show in Keyboard+Mouse mode, as in plain hands mode (Q9).
 - With the menu open, the right-hand pointer and pinch and the mouse wheel and keys all drive it. The last input wins (Q10).
-- When the ray rests 0.3 s on a main-menu row while a submenu is open, the submenu closes, also on the row that opened it. That row is then highlighted. Resting on a submenu row closes a value, colour list or file browser panel the same way. The rule holds with remotes and hands (Q11 to Q14).
+- Superseded by [menu-pointer-tabs.md](menu-pointer-tabs.md): the ray now closes the panel in front at once, and the row that opened it keeps it open. Before: when the ray rests 0.3 s on a main-menu row while a submenu is open, the submenu closes, also on the row that opened it. That row is then highlighted. Resting on a submenu row closes a value, colour list or file browser panel the same way. The rule holds with remotes and hands (Q11 to Q14).
 
 ## Rejected
 

@@ -28,13 +28,11 @@ def _panel(rows, visible, pinned=0, painter=None):
 
 
 def _slotValue(page, slot):
-    low, high = page._block(slot)
-    return int(page._pixels[low:high].max())
+    return int(page.pixels(slot).max())
 
 
-def _windowTop(panel):
-    tcoords = panel.page.polyData.GetPointData().GetTCoords()
-    return tcoords.GetTuple2(7)[1]
+def _windowSlot(panel):
+    return panel.page.segments[1][0]
 
 
 class SplitValueTest(unittest.TestCase):
@@ -68,37 +66,52 @@ class RowRepaintTest(unittest.TestCase):
 
 
 class ScrollTest(unittest.TestCase):
-    def test_list_within_the_band_scrolls_without_painting(self):
+    def test_rows_paint_once_when_first_shown_and_scrolling_back_paints_nothing(self):
         painter = FakePainter()
         panel = _panel(43, 12, pinned=1, painter=painter)
+        self.assertEqual(len(painter.painted), 1 + 12)
         painter.painted.clear()
         tops = []
         for row in range(43):
             panel.setHighlight(row)
-            tops.append(_windowTop(panel))
+            tops.append(_windowSlot(panel))
+        self.assertEqual(sorted(row.text for row in painter.painted), sorted(f"row {i}" for i in range(12, 43)))
+        painter.painted.clear()
+        for row in reversed(range(43)):
+            panel.setHighlight(row)
         self.assertEqual(painter.painted, [])
         self.assertEqual(len(set(tops)), 43 - 11 - 1 + 1)
 
     def test_window_shows_the_rows_it_names(self):
         panel = _panel(43, 12, pinned=1)
         panel.setHighlight(30)
-        page = panel.page
-        height = page.slots * page.rowPx
-        slot = round((1.0 - _windowTop(panel)) * height / page.rowPx)
-        self.assertEqual(_slotValue(page, slot), panel.first % 250 + 1)
+        self.assertEqual(_slotValue(panel.page, _windowSlot(panel)), panel.first % 250 + 1)
 
-    def test_long_list_moves_the_band_and_paints_only_new_rows(self):
+    def test_window_quads_cover_the_window_across_tiles(self):
+        panel = _panel(43, 12, pinned=1)
+        panel.setHighlight(30)
+        cells = sum(tile.quads.GetNumberOfCells() for tile in panel.page.tiles)
+        heights = []
+        for tile in panel.page.tiles:
+            points = tile.points
+            for k in range(0, points.GetNumberOfPoints(), 4):
+                heights.append(points.GetPoint(k + 3)[1] - points.GetPoint(k)[1])
+        self.assertGreater(cells, 2)
+        self.assertAlmostEqual(sum(heights), 13 * vr_menu.MENU_ROW_M)
+
+    def test_long_list_moves_the_band_and_paints_each_row_once(self):
         painter = FakePainter()
         panel = _panel(200, 12, painter=painter)
-        capacity = menu_page.PAGE_BAND_ROWS
         painter.painted.clear()
-        panel.setHighlight(capacity)
-        shift = panel._bandStart
-        self.assertGreater(shift, 0)
-        self.assertEqual(len(painter.painted), shift)
-        self.assertEqual(panel.paints[-1], "Menu page: row repaint")
-        for k in range(capacity):
-            self.assertEqual(_slotValue(panel.page, 2 + k), (shift + k) % 250 + 1)
+        for row in range(150):
+            panel.setHighlight(row)
+        texts = [row.text for row in painter.painted]
+        self.assertGreater(panel._bandStart, 0)
+        self.assertEqual(len(texts), len(set(texts)))
+        self.assertEqual(sorted(texts), sorted(f"row {i}" for i in range(12, 150)))
+        window = panel.page.segments[1]
+        for k in range(window[1]):
+            self.assertEqual(_slotValue(panel.page, window[0] + k), (panel.first + k) % 250 + 1)
 
 
 class ExplorerTitleTest(unittest.TestCase):

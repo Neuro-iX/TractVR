@@ -308,7 +308,7 @@ class _Panel:
             actor.SetVisibility(False)
         self.explorer = _ExplorerMarks(width)
         self.actors = ([self.background, self.band, self.highlightBar, self.divider]
-                       + self.leftTab.actors + self.rightTab.actors + self.arrows + [self.page.actor]
+                       + self.leftTab.actors + self.rightTab.actors + self.arrows + self.page.actors
                        + self.explorer.actors)
         for actor in self.actors:
             actor.SetUserMatrix(self.matrix)
@@ -429,8 +429,8 @@ class _Panel:
             self.footerText, MENU_TEXT_OFF, False, MENU_FOOTER_SCALE)}
         for item in range(pinned):
             rows[1 + item] = self._itemRow(item)
-        for k in range(capacity):
-            rows[band + k] = self._itemRow(start + k)
+        for item in range(self.first, self.first + window):
+            rows[band + item - start] = self._itemRow(item)
         count, ms = self.page.update(rows)
         if count and self.onPaint is not None:
             kind = "full paint" if full else "explorer folder paint" if self.explorer.visible() else "row repaint"

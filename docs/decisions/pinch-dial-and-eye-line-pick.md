@@ -1,6 +1,6 @@
 date: 2026-12-22
 sources: grill of 2026-12-22, answers Q1 to Q12; headset session log of 10:14 on 2026-12-22
-status: settled, not built
+status: built on feat/controller-grip, headset check pending
 
 # Pinch dial for MRI slices, eye-line fiber pick
 

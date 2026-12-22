@@ -40,6 +40,7 @@ from TractVRV1Lib import voice_commands
 from TractVRV1Lib import input_hook
 from TractVRV1Lib import keyboard_mouse as km
 from TractVRV1Lib import controller_models
+from TractVRV1Lib import pinch_dial
 from TractVRV1Lib.vr_keyboard import CANCEL as KEYBOARD_CANCEL, DONE as KEYBOARD_DONE, VRKeyboard
 from TractVRV1Lib.vr_menu import (MENU_KEYS_ROW, MENU_MAIN_ROWS, MENU_TITLE_TEXT, MENU_TAB_CHANGES, MENU_TAB_CLOSES, MENU_TAB_FEW,
                                   MENU_TAB_OFF, MENU_TAB_OPENS, MENU_TEXT, MENU_TEXT_OFF, VRMenu)
@@ -85,7 +86,7 @@ PINCH_MOVE_MAX_M = 0.05
 MENU_POINT_SCROLL_S = 0.35
 LONG_PINCH_S = 0.8
 FIBER_PICK_MM = 10.0
-FIBER_PICK_REACH_MM = 100.0
+FIBER_PICK_REACH_MM = 300.0
 FIBER_PICK_STEP_MM = 5.0
 HEAD_POSE_WAIT_S = 3.0
 HEAD_POSE_MOVED = 1e-4
@@ -1156,6 +1157,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._rightPickHeld = False
         self._rightPinchAt = None
         self._rightPinchStart = None
+        self._rightDial = None
         self._fiberLocator = None
         self._fiberPin = None
         self._installHandMenu()
@@ -2203,7 +2205,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         if not pressed:
             held, self._rightPinchAt = self._rightPinchAt, None
             start, self._rightPinchStart = self._rightPinchStart, None
-            if start is not None:
+            dial, self._rightDial = self._rightDial, None
+            if dial is not None and dial.active:
+                print(f"[VR][anatomy] right hand dial ended: turned {dial.turn:+.0f}°, slice moved "
+                      f"{dial.steps * SLICE_STEP_MM:+.0f} mm, now {self.anatomy.sliceLabel()}")
+            elif start is not None:
                 print(f"[VR][input] right hand pinch held {time.monotonic() - start:.2f} s, "
                       f"{'short' if held is not None else 'long'} under a {LONG_PINCH_S:.1f} s limit")
             if self._rightPickHeld:
@@ -2215,27 +2221,59 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._rightPickHeld = True
             return
         self._rightPinchAt = self._rightPinchStart = time.monotonic()
+        axes = self._rightHandAxes()
+        self._rightDial = (pinch_dial.PinchDial(axes[1])
+                           if axes is not None and self.anatomy.plane is not None else None)
+
+    def _rightHandAxes(self):
+        node = slicer.mrmlScene.GetFirstNodeByName(RIGHT_CONTROLLER_NODE_NAME)
+        if node is None:
+            return None
+        hand = vtk.vtkMatrix4x4()
+        node.GetMatrixTransformToWorld(hand)
+        return ([hand.GetElement(r, 3) for r in range(3)],
+                _normalize([hand.GetElement(r, 1) for r in range(3)]),
+                _normalize([-hand.GetElement(r, 2) for r in range(3)]))
+
+    def _rightDialTick(self):
+        dial = self._rightDial
+        if dial is None:
+            return
+        axes = self._rightHandAxes()
+        if axes is None:
+            return
+        wasActive = dial.active
+        moved = dial.update(axes[1], axes[2])
+        if dial.active and not wasActive:
+            self._rightPinchAt = None
+            print("[VR][anatomy] right hand dial: turn right for forward, left for back")
+        if moved and self.anatomy.moveSlice(moved * SLICE_STEP_MM):
+            self._showAnatomyChange()
 
     def _rightPinchTick(self):
+        self._rightDialTick()
         at = self._rightPinchAt
         if at is not None and time.monotonic() - at >= LONG_PINCH_S:
             self._rightPinchAt = None
+            self._rightDial = None
             print("[VR][input] long right hand pinch: recentre the bundle and free the tool")
             self._unpinTool("long right hand pinch")
             self._recenterFiberBundleInView()
 
     def _pickFiberNearHand(self):
         polyData = self._currentBundlePolyData()
-        node = slicer.mrmlScene.GetFirstNodeByName(RIGHT_CONTROLLER_NODE_NAME)
+        axes = self._rightHandAxes()
         viewer = self._viewerOrigin()
-        if polyData is None or polyData.GetNumberOfLines() == 0 or node is None or viewer is None:
-            print("[VR][fiber] short right pinch: no fiber bundle or hand pose to pick from.")
+        headNode = self._headTransformNode
+        if polyData is None or polyData.GetNumberOfLines() == 0 or axes is None or viewer is None or headNode is None:
+            print("[VR][fiber] short right pinch: no fiber bundle, hand or head pose to pick from.")
             return
         worldPerMm = viewer[1] / 1000.0
-        hand = vtk.vtkMatrix4x4()
-        node.GetMatrixTransformToWorld(hand)
-        origin = [hand.GetElement(r, 3) for r in range(3)]
-        forward = _normalize([-hand.GetElement(r, 2) for r in range(3)])
+        head = vtk.vtkMatrix4x4()
+        headNode.GetMatrixTransformToWorld(head)
+        eye = [head.GetElement(r, 3) for r in range(3)]
+        samples = pinch_dial.line_samples(eye, axes[0], FIBER_PICK_REACH_MM * worldPerMm,
+                                          FIBER_PICK_STEP_MM * worldPerMm)
         toWorld = self._bundleToWorld()
         fromWorld = None
         if toWorld is not None:
@@ -2244,10 +2282,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         started = time.perf_counter()
         locator = self._fiberLocatorFor(polyData)
         best = None
-        steps = int(FIBER_PICK_REACH_MM / FIBER_PICK_STEP_MM)
-        for step in range(steps + 1):
-            reach = step * FIBER_PICK_STEP_MM
-            point = [origin[i] + forward[i] * reach * worldPerMm for i in range(3)]
+        for reachWorld, point in samples:
             if fromWorld is not None:
                 point = list(_transformPoint(fromWorld, point))
             closest = [0.0, 0.0, 0.0]
@@ -2255,16 +2290,21 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             locator.FindClosestPoint(point, closest, cellId, subId, distance2)
             distanceMm = math.sqrt(float(distance2)) / worldPerMm
             if best is None or distanceMm < best[0] - 1e-6:
-                best = (distanceMm, reach, closest, int(cellId))
+                best = (distanceMm, reachWorld / worldPerMm, closest, int(cellId))
+            if distanceMm <= FIBER_PICK_MM:
+                break
         searchMs = (time.perf_counter() - started) * 1000.0
+        if best is None:
+            print("[VR][fiber] short right pinch: the hand sits at the eyes, no line to search.")
+            return
         distanceMm, reach, closest, cellId = best
         if distanceMm > FIBER_PICK_MM:
-            print(f"[VR][fiber] short right pinch: nearest fiber {distanceMm:.1f} mm from the hand ray "
-                  f"at {reach:.0f} mm ahead, over the {FIBER_PICK_MM:.0f} mm limit, the tool stays where it is ({searchMs:.0f} ms).")
+            print(f"[VR][fiber] short right pinch: nearest fiber {distanceMm:.1f} mm from the eye line "
+                  f"at {reach:.0f} mm past the hand, over the {FIBER_PICK_MM:.0f} mm limit, the tool stays where it is ({searchMs:.0f} ms).")
             return
         self._pinToolOnFiber(closest)
-        print(f"[VR][fiber] short right pinch: green {TOOL_MIN_SIZE_MM} mm sphere fixed on fiber {cellId}, "
-              f"{distanceMm:.1f} mm from the hand ray at {reach:.0f} mm ahead ({searchMs:.0f} ms).")
+        print(f"[VR][fiber] short right pinch: green {TOOL_MIN_SIZE_MM} mm sphere fixed on the first fiber {cellId} "
+              f"on the eye line, {distanceMm:.1f} mm from it at {reach:.0f} mm past the hand ({searchMs:.0f} ms).")
 
     def _fiberLocatorFor(self, polyData):
         cached = self._fiberLocator
@@ -2351,6 +2391,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._pinchZooming = True
             self._pinchChorded = True
             self._rightPinchAt = self._rightPinchStart = None
+            self._rightDial = None
             self._holdSlice(1, False)
             self._stopSpin("both hands took the bundle")
             self._pinchVector = self._handVector()

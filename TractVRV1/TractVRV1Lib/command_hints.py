@@ -8,19 +8,19 @@ HintState = namedtuple("HintState", "menuOpen browserOpen keyboardOpen tool slic
 REMOTES = "remotes"
 HANDS = "hands"
 
-TEXT_M = 0.012
+TEXT_M = 0.006
 FONT_PX = 48
 CHAR_M = TEXT_M * 0.62
-ROW_M = 0.019
-PAD_M = 0.003
-COLUMN_X_M = 0.06
-COLUMN_TOP_Y_M = 0.055
+ROW_M = 0.011
+PAD_M = 0.002
+COLUMN_X_M = 0.055
+COLUMN_TOP_Y_M = 0.03
 COLUMN_Z_M = 0.05
-CARD_ABOVE_M = 0.09
+CARD_ABOVE_M = 0.07
 CARD_TOWARD_EYE_M = 0.03
 POOL = 8
 BACKGROUND = (0.12, 0.12, 0.14)
-BACKGROUND_OPACITY = 0.9
+BACKGROUND_OPACITY = 0.8
 TEXT = (1.0, 1.0, 1.0)
 LEADER = (0.85, 0.85, 0.9)
 LEADER_PX = 2.0
@@ -85,9 +85,7 @@ def handCards(state):
     left = ["Pinch: close menu" if state.menuOpen else "Pinch: menu", "Both pinches: zoom, turn, move"]
     right = []
     if state.menuOpen:
-        right.append("Pinch: select row")
-        right.append("Pinch + circles: move, change value")
-        return {"left": left, "right": right}
+        right.append("Point + pinch: pick row")
     right.append("Pinch: pin fiber")
     right.append("Hold pinch: recentre")
     if state.sliceShown:
@@ -166,7 +164,6 @@ class _Label:
         textProp = self.text.GetTextProperty()
         textProp.SetFontSize(FONT_PX)
         textProp.SetColor(*TEXT)
-        textProp.SetBold(True)
         textProp.SetVerticalJustificationToCentered()
         self.text.SetScale(TEXT_M / FONT_PX)
         self.actors = [self.background, self.text]

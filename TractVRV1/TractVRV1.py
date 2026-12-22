@@ -78,8 +78,6 @@ TOOL_COLOR = (1.0, 0.0, 0.0)
 TOOL_KEEP_COLOR = (0.0, 1.0, 0.0)
 UNDO_FLASH_COLOR = (1.0, 0.9, 0.1)
 MENU_AHEAD_M = 0.7
-UI_NEAR_M = 0.05
-UI_FAR_M = 5.0
 ZOOM_STEP = 0.8
 MENU_SCALE = 2.0
 PINCH_ZOOM_MAX_STEP = 1.25
@@ -1128,12 +1126,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._subjectFolder = None
         self.keyboard = VRKeyboard()
         self.hints = command_hints.CommandHints()
-        self._uiRenderer = None
-        self._sliceClip = vtk.vtkPlane()
-        self._sliceClipMappers = []
-        self._modelManager = None
-        self._rightDialMenu = False
-        self._rightMenuPoint = None
         self._hintsOn = True
         self.voice = None
         self._voiceHud = voice.VoiceHud()
@@ -1794,8 +1786,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             renderWindow.AddObserver(vtk.vtkCommand.EndEvent, self._onFrameEnd),
         ]
         self._vrRenderer = renderer
-        self._attachUiLayer(renderWindow, renderer)
-        self.hints.attach(self._uiRenderer)
+        self.hints.attach(renderer)
         self._rayWidthTag = renderer.AddObserver(vtk.vtkCommand.EndEvent, self._resetRayLineWidth)
         vrViewNode = slicer.modules.virtualreality.logic().GetVirtualRealityViewNode()
         if vrViewNode is not None and vrViewNode.GetUseDepthPeeling():
@@ -1860,11 +1851,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _detachFrameObservers(self):
         self.menu.close()
-        self.keyboard.close()
         self.hints.detach()
-        self._clearSliceClip()
-        self._modelManager = None
-        self._detachUiLayer()
         if self._frameRenderWindow is not None:
             for tag in self._frameObserverTags:
                 self._frameRenderWindow.RemoveObserver(tag)
@@ -2222,21 +2209,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             held, self._rightPinchAt = self._rightPinchAt, None
             start, self._rightPinchStart = self._rightPinchStart, None
             dial, self._rightDial = self._rightDial, None
-            menuDial, self._rightDialMenu = self._rightDialMenu, False
-            point, self._rightMenuPoint = self._rightMenuPoint, None
-            if menuDial:
-                if dial is not None and dial.active:
-                    print(f"[VR][menu] right hand circles ended: {dial.turn / 360.0:+.1f} turns, {dial.steps:+d} steps")
-                elif self.menu.isOpen and point is not None and (point.item is not None or point.back):
-                    self._menuPick(point, "hand")
-                elif self.menu.isOpen and self._menuValueOpen():
-                    print("[VR][menu] little right pinch: value kept, panel closed")
-                    self.menu.closeDetail()
-                    self._updateMenuLabels()
-                elif self.menu.isOpen:
-                    print("[VR][menu] little right pinch: select the highlighted row")
-                    self._menuStickRight()
-                return
             if dial is not None and dial.active:
                 print(f"[VR][anatomy] right hand circles ended: {dial.turn / 360.0:+.1f} turns, slice moved "
                       f"{dial.steps * SLICE_STEP_MM:+.0f} mm, now {self.anatomy.sliceLabel()}")
@@ -2248,11 +2220,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             elif held is not None:
                 self._pickFiberNearHand()
             return
-        if self.menu.isOpen and not self.keyboard.isOpen:
-            self._rightMenuPoint = self._menuPoint
-            self._rightDial = pinch_dial.CircleDial()
-            self._rightDialMenu = True
-            self._rightPinchStart = time.monotonic()
+        if self.menu.isOpen and not self.keyboard.isOpen and self._menuPointPick():
+            self._rightPickHeld = True
             return
         self._rightPinchAt = self._rightPinchStart = time.monotonic()
         self._rightDial = pinch_dial.CircleDial() if self.anatomy.plane is not None else None
@@ -2287,18 +2256,8 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         moved = dial.update([v / worldPerMm for v in axes[0]], [v / worldPerMm for v in eye])
         if dial.active and not wasActive:
             self._rightPinchAt = None
-            if self._rightDialMenu:
-                print("[VR][menu] right hand circles: clockwise moves down or raises the value, anticlockwise the other way")
-            else:
-                print("[VR][anatomy] right hand circles: clockwise for forward, anticlockwise for back")
-        if not moved:
-            return
-        if self._rightDialMenu:
-            if self.menu.isOpen:
-                valueOpen = self._menuValueOpen()
-                self._menuStickUpDown(-moved if valueOpen else moved, wrap=valueOpen)
-            return
-        if self.anatomy.moveSlice(moved * SLICE_STEP_MM):
+            print("[VR][anatomy] right hand circles: clockwise for forward, anticlockwise for back")
+        if moved and self.anatomy.moveSlice(moved * SLICE_STEP_MM):
             self._showAnatomyChange()
 
     def _rightPinchTick(self):
@@ -2574,10 +2533,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         point = self.menu.point([m.GetElement(r, 3) for r in range(3)], [-m.GetElement(r, 2) for r in range(3)],
                                 _norm([m.GetElement(r, 0) for r in range(3)]))
         self._menuPoint = point
-        if self._rightDialMenu:
-            self._menuHoverItem = point.item if point is not None else None
-            self._menuScrollAt = None
-            return
         if point is None or point.item is None or point.panel != self.menu.activeName or self._menuValueOpen():
             self._menuHoverItem = None
             self._menuScrollAt = None
@@ -2668,7 +2623,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._updateMenuLabels()
         self._placeMenu()
         self._menuOrigin = self._viewerOrigin()
-        self.menu.open(self._uiRenderer or self._vrRenderer)
+        self.menu.open(self._vrRenderer)
         print("[VR][menu] opened")
 
     def _closeMenu(self):
@@ -3342,7 +3297,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             print("[VR][menu] no VR view to show the keyboard in.")
             return
         self._setVoiceRecording(False)
-        self.keyboard.open(self._uiRenderer or self._vrRenderer, self._saveName or "")
+        self.keyboard.open(self._vrRenderer, self._saveName or "")
         self.keyboard.showFieldOnly(self._kmMode)
         self.keyboard.placeAbove(self.menu.pose, self.menu.main.height / 2.0 + KEYBOARD_GAP_M)
         if self.keyboard.fieldOnly:
@@ -3510,97 +3465,6 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             tag.append(self.vrInteractor.AddObserver(
                 eventId, lambda c, e, eventId=eventId, name=name, tag=tag: gate(c, eventId, name, tag), priority))
             self._buttonObserversIds.append(tag[0])
-
-    def _attachUiLayer(self, renderWindow, renderer):
-        self._detachUiLayer()
-        top = 0
-        renderers = renderWindow.GetRenderers()
-        for i in range(renderers.GetNumberOfItems()):
-            top = max(top, renderers.GetItemAsObject(i).GetLayer())
-        overlay = renderer.NewInstance()
-        overlay.SetLayer(top + 1)
-        overlay.InteractiveOff()
-        overlay.SetActiveCamera(renderer.GetActiveCamera().NewInstance())
-        if renderWindow.GetNumberOfLayers() < top + 2:
-            renderWindow.SetNumberOfLayers(top + 2)
-        renderWindow.AddRenderer(overlay)
-        self._uiRenderer = overlay
-        print(f"[VR][menu] menu, keyboard and hints draw on layer {top + 1}, over the fibers "
-              f"({overlay.GetClassName()}, {overlay.GetActiveCamera().GetClassName()})")
-
-    def _detachUiLayer(self):
-        overlay, self._uiRenderer = self._uiRenderer, None
-        if overlay is None:
-            return
-        window = overlay.GetRenderWindow()
-        if window is not None:
-            window.RemoveRenderer(overlay)
-
-    def _uiLayerTick(self):
-        overlay, renderWindow = self._uiRenderer, self._frameRenderWindow
-        if overlay is None or renderWindow is None:
-            return
-        physicalToWorld = vtk.vtkMatrix4x4()
-        renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
-        worldPerMeter = _norm([physicalToWorld.GetElement(r, 0) for r in range(3)])
-        overlay.GetActiveCamera().SetClippingRange(UI_NEAR_M * worldPerMeter, UI_FAR_M * worldPerMeter)
-
-    def _fiberMappersVR(self):
-        mappers = []
-        fade = self._fadeActors.get(self._vrRenderer) if self._vrRenderer is not None else None
-        if fade is not None:
-            mappers.append(fade.GetMapper())
-        if self.fbn is None or not hasattr(slicer.modules, "virtualreality"):
-            return mappers
-        if self._modelManager is None:
-            view = slicer.modules.virtualreality.viewWidget()
-            if view is None:
-                return mappers
-            managers = vtk.vtkCollection()
-            view.getDisplayableManagers(managers)
-            for i in range(managers.GetNumberOfItems()):
-                manager = managers.GetItemAsObject(i)
-                if manager.IsA("vtkMRMLModelDisplayableManager"):
-                    self._modelManager = manager
-                    break
-            if self._modelManager is None:
-                return mappers
-        for i in range(self.fbn.GetNumberOfDisplayNodes()):
-            display = self.fbn.GetNthDisplayNode(i)
-            actor = self._modelManager.GetActorByID(display.GetID()) if display is not None else None
-            mapper = actor.GetMapper() if actor is not None and hasattr(actor, "GetMapper") else None
-            if mapper is not None:
-                mappers.append(mapper)
-        return mappers
-
-    def _sliceClipTick(self):
-        plane = self.anatomy.slicePlaneWorld() if self._fibersShown else None
-        eye = self._eyeWorld() if plane is not None else None
-        normal = slice_facing.eyeSideNormal(plane[0], plane[1], eye) if eye is not None else None
-        if normal is None:
-            self._clearSliceClip()
-            return
-        clip = self._sliceClip
-        if list(clip.GetOrigin()) != list(plane[0]) or list(clip.GetNormal()) != list(normal):
-            clip.SetOrigin(*plane[0])
-            clip.SetNormal(*normal)
-        mappers = self._fiberMappersVR()
-        for mapper in mappers:
-            planes = mapper.GetClippingPlanes()
-            if planes is None or not planes.IsItemPresent(clip):
-                mapper.AddClippingPlane(clip)
-        for mapper in self._sliceClipMappers:
-            if mapper not in mappers:
-                mapper.RemoveClippingPlane(clip)
-        if not self._sliceClipMappers and mappers:
-            print(f"[VR][anatomy] fibers behind the {self.anatomy.plane.lower()} slice are hidden "
-                  f"({len(mappers)} fiber actors)")
-        self._sliceClipMappers = mappers
-
-    def _clearSliceClip(self):
-        for mapper in self._sliceClipMappers:
-            mapper.RemoveClippingPlane(self._sliceClip)
-        self._sliceClipMappers = []
 
     def _noteInput(self, name):
         if name == "RightSystemClickEvent":
@@ -4607,10 +4471,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         self._setVoiceRecording(not self.keyboard.isOpen)
         self._voiceTick()
         with self.profiler.timed("Command hints: follow the controllers"):
-            self._uiLayerTick()
             self._hintsTick()
-        with self.profiler.timed("MRI slice: hide fibers behind it"):
-            self._sliceClipTick()
         with self.profiler.timed("Right stick: fly where you look"):
             self._flyTick()
         with self.profiler.timed("Tool follows the head" if self._kmMode else "Tool follows left controller"):

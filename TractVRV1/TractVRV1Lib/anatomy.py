@@ -298,17 +298,6 @@ class AnatomyOverlay:
         self._plane.SetPoint2(point2)
         self._plane.Update()
 
-    def slicePlaneWorld(self):
-        if self.plane is None or self.sliceNode is None or self.shiftNode is None:
-            return None
-        n = _unit(PLANE_AXES[self.plane][2])
-        centre = list(self._plane.GetCenter())
-        toWorld = vtk.vtkMatrix4x4()
-        self.shiftNode.GetMatrixTransformToWorld(toWorld)
-        origin = toWorld.MultiplyPoint(centre + [1.0])[:3]
-        tip = toWorld.MultiplyPoint([centre[i] + n[i] for i in range(3)] + [1.0])[:3]
-        return list(origin), [tip[i] - origin[i] for i in range(3)]
-
     def shownLabels(self):
         if self.structureMode == "All":
             return {label for label, _, _ in self.structures}

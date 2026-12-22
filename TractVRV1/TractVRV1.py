@@ -1447,6 +1447,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                   f"{result[2]:.0f} deg in one frame, the bundle comes in front again.")
             self._recenterFiberBundleInView()
             return
+        if result[0] == "moved":
+            print(f"[VR] Passthrough start: the head settled {result[1] * 100:.0f} cm and {result[2]:.0f} deg away "
+                  "from where the bundle was placed, the bundle comes in front again.")
+            self._recenterFiberBundleInView()
+            return
         print(f"[VR] Passthrough start: bundle placed in front {result[1]:.1f} s after tracking went live, "
               f"{'head steady' if result[0] == 'steady' else 'head never steady, placed anyway'}.")
         with self.profiler.timed("Passthrough start: recentre bundle"):
@@ -1577,6 +1582,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             # vr.viewWidget().SetGestureButtonToGrip()
             print("VR works")
             self._reportPassthrough(vr)
+            self._ensureBundle()
             self._attachFrameObservers(vr)
             self._updateRoom(vr)
 
@@ -4699,9 +4705,9 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
     # monde reste stable).
     def _getFiberPivotWorld(self):
         if self._fiberPivotWorld is None:
-            fbn = self.fbn
-            if fbn is None:
+            if not self._ensureBundle():
                 return None
+            fbn = self.fbn
             polyData = fbn.GetPolyData()
             if polyData is None or polyData.GetNumberOfPoints() == 0:
                 return None

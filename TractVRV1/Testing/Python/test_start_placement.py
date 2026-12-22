@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 import unittest
@@ -61,8 +62,27 @@ class JumpTest(unittest.TestCase):
         turn = []
         for k in range(30):
             angle = k * 0.07
-            turn.append(((0.0, 0.0, 0.0), (-__import__("math").sin(angle), 0.0, -__import__("math").cos(angle))))
+            turn.append(((0.0, 0.0, 0.0), (-math.sin(angle), 0.0, -math.cos(angle))))
         results, _ = _run(placement, turn, start=t)
+        self.assertEqual(results, [])
+
+    def test_small_turns_between_updates_in_one_frame_are_not_jumps(self):
+        placement, t = self._placed()
+        poses = [((0.0, 0.0, 0.0), (-math.sin(math.radians(k)), 0.0, -math.cos(math.radians(k)))) for k in range(10)]
+        results, _ = _run(placement, poses, step=0.0005, start=t)
+        self.assertEqual(results, [])
+
+    def test_putting_the_headset_on_places_again_once_the_head_settles(self):
+        placement, t = self._placed()
+        lift = [((0.0, 0.01 * k, 0.0), AHEAD) for k in range(50)]
+        results, t = _run(placement, lift, start=t)
+        self.assertEqual(results, [])
+        results, _ = _run(placement, [((0.0, 0.5, 0.0), AHEAD)] * 72, start=t)
+        self.assertEqual([name for _, name in results], ["moved"])
+
+    def test_a_small_settled_shift_keeps_the_bundle(self):
+        placement, t = self._placed()
+        results, _ = _run(placement, [((0.1, 0.0, 0.0), AHEAD)] * 144, start=t)
         self.assertEqual(results, [])
 
     def test_no_jump_watch_after_the_window(self):

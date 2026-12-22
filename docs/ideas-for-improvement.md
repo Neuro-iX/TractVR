@@ -68,6 +68,11 @@ The Meta runtime picks remotes or hands for each hand on its own, within seconds
 - **A double pinch or a remote button chord.** A gesture or chord forces the other mode. It costs a gesture you must remember.
 - **The Quest's own setting.** The headset's auto switch between hands and controllers decides on its own. The headset owner sets it.
 
+The grill of 2026-12-22 in [keyboard-mouse-with-hands.md](decisions/keyboard-mouse-with-hands.md) settled one mode for both hands. A remote press switches both to remotes. A right pinch switches both to hands only when no remote press came in the last 5 s, and remotes still for 5 s also switch back (Q7). The rejected rule let the last input win at once, which flips the drawing with each press and pinch when one hand holds a remote. Better signals would remove the 5 s guess:
+
+- **The runtime's own answer.** `xrGetCurrentInteractionProfile` says per hand whether the runtime reads a remote or a hand. It needs the OpenXR session handle, which only the ctypes route above or a build reaches.
+- **`XR_META_simultaneous_hands_and_controllers`.** The runtime offers it over Link. With it, a held remote and a bare hand are reported at once, so TractVR would know each side for sure.
+
 ## Changes that need a VTK or SlicerVirtualReality build
 
 These wait until a build is acceptable. Each costs a VTK and SlicerVirtualReality build, or a wait for a release.

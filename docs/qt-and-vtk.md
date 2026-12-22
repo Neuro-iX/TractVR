@@ -14,9 +14,9 @@ Everything the headset shows comes from VTK. Everything on the PC screen around 
 
 ## Why the headset parts stay in VTK
 
-A Qt widget can appear in the headset only as a texture. Qt paints it off screen, then VTK uploads the image to a flat panel each time it changes. That costs more frame time than TractVR's own VTK menu, and it is the route of the overlay menu that was reverted on feat/controller-grip.
+A Qt widget can appear in the headset only as a texture. Qt paints it off screen, then VTK uploads the image to a flat panel each time it changes. A changing panel pays that copy at each change, on top of the quads VTK draws every frame.
 
-Moving a headset part to Qt would therefore add frame time, not save it. The headset frame costs about 28 ms for both eyes against a 13.9 ms budget at 72 Hz. VTK's drawing of the scene takes almost all of it. The controllers take about 0.2 ms, and TractVR's own code about 5 ms. [controls-and-performance.md](controls-and-performance.md) gives the measures.
+TractVR's menu already draws each row as a texture: `vtkTextActor3D` renders its string to an image once per text change, and VTK then draws a textured quad each frame. A Qt panel would change how those images are painted, not what the frame costs. Moving a headset part to Qt saves no frame time. The headset frame costs about 28 ms for both eyes against a 13.9 ms budget at 72 Hz. VTK's drawing of the scene takes almost all of it. The controllers take about 0.2 ms, and TractVR's own code about 5 ms. [controls-and-performance.md](controls-and-performance.md) gives the measures.
 
 ## What a headset frame faster than VTK would take
 

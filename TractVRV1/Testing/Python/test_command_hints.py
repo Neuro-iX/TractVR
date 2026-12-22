@@ -1,3 +1,4 @@
+import math
 import importlib.util
 import os
 import unittest
@@ -75,18 +76,76 @@ class LayoutTest(unittest.TestCase):
         ys = [item["centre"][1] for item in items]
         self.assertTrue(all(a - b >= ch.ROW_M - 1e-9 for a, b in zip(ys, ys[1:])))
 
-    def test_card_faces_the_eye(self):
+    def test_a_hint_plane_takes_the_head_axes(self):
         m = vtk.vtkMatrix4x4()
-        self.assertTrue(ch.facingMatrix([0, 0, -1], [0, 0, 0], [0, 1, 0], 2.0, m))
-        self.assertAlmostEqual(m.GetElement(2, 2), 2.0)
-        self.assertAlmostEqual(m.GetElement(1, 1), 2.0)
+        head = _head(roll=30.0, pitch=-80.0)
+        self.assertTrue(ch.viewMatrix([0, 0, -1], head, 2.0, m))
+        for r in range(3):
+            for c in range(3):
+                self.assertAlmostEqual(m.GetElement(r, c), head.GetElement(r, c) * 2.0)
+
+
+def _head(roll=0.0, pitch=0.0, position=(0.0, 0.0, 0.0)):
+    t = vtk.vtkTransform()
+    t.Translate(*position)
+    t.RotateX(pitch)
+    t.RotateZ(roll)
+    return t.GetMatrix()
+
+
+def _axes(matrix):
+    return [[matrix.GetElement(r, c) / math.sqrt(sum(matrix.GetElement(k, c) ** 2 for k in range(3))) for r in range(3)]
+            for c in range(3)]
+
+
+class FacingViewTest(unittest.TestCase):
+    def assertSameAxes(self, a, b):
+        for u, v in zip(_axes(a), _axes(b)):
+            for x, y in zip(u, v):
+                self.assertAlmostEqual(x, y)
+
+    def test_hand_cards_face_the_view_when_looking_down_with_a_tilted_head(self):
+        hints = ch.CommandHints()
+        hints.kind = ch.HANDS
+        pose = vtk.vtkMatrix4x4()
+        pose.SetElement(1, 3, -0.5)
+        head = _head(roll=25.0, pitch=-85.0)
+        hints.update(IDLE, {"left": pose, "right": pose}, head, 1.0)
+        self.assertSameAxes(hints.groups["right"].matrix, head)
+
+    def test_remote_columns_face_the_view_whatever_the_remote_roll(self):
+        hints = ch.CommandHints()
+        t = vtk.vtkTransform()
+        t.Translate(0.1, -0.3, -0.4)
+        t.RotateZ(90.0)
+        t.RotateX(40.0)
+        pose = t.GetMatrix()
+        head = _head(roll=-15.0, pitch=-30.0)
+        hints.update(IDLE, {"left": pose, "right": pose}, head, 2.0)
+        self.assertSameAxes(hints.groups["right"].matrix, head)
+
+    def test_leaders_end_on_their_buttons(self):
+        hints = ch.CommandHints()
+        t = vtk.vtkTransform()
+        t.Translate(0.1, -0.3, -0.4)
+        t.RotateZ(90.0)
+        pose = t.GetMatrix()
+        hints.update(IDLE, {"left": pose, "right": pose}, _head(roll=10.0), 2.0)
+        group = hints.groups["right"]
+        labels = ch.remoteLabels(IDLE)["right"]
+        end = group.leaderData.GetPoints().GetPoint(1)
+        world = group.matrix.MultiplyPoint(tuple(end) + (1.0,))
+        anchor = [a * 2.0 for a in ch.ANCHORS_M["right"][labels[0][0]]]
+        expected = pose.MultiplyPoint(tuple(anchor) + (1.0,))
+        for i in range(3):
+            self.assertAlmostEqual(world[i], expected[i])
 
 
 class GroupTest(unittest.TestCase):
     def test_column_shows_one_label_per_button_and_hides_the_rest(self):
         hints = ch.CommandHints()
         pose = vtk.vtkMatrix4x4()
-        hints.update(IDLE, {"left": pose, "right": pose}, [0, 0, 1], [0, 1, 0], 1.0)
+        hints.update(IDLE, {"left": pose, "right": pose}, _head(position=(0, 0, 1)), 1.0)
         right = hints.groups["right"]
         shown = [label for label in right.labels if label.text.GetVisibility()]
         self.assertEqual(len(shown), len(ch.remoteLabels(IDLE)["right"]))
@@ -98,14 +157,14 @@ class GroupTest(unittest.TestCase):
         hints.kind = ch.HANDS
         pose = vtk.vtkMatrix4x4()
         pose.SetElement(2, 3, -0.4)
-        hints.update(IDLE, {"left": pose, "right": pose}, [0, 0, 0], [0, 1, 0], 1.0)
+        hints.update(IDLE, {"left": pose, "right": pose}, _head(), 1.0)
         right = hints.groups["right"]
         self.assertEqual(sum(1 for label in right.labels if label.text.GetVisibility()), len(ch.handCards(IDLE)["right"]))
         self.assertFalse(right.leaders.GetVisibility())
 
     def test_missing_pose_hides_that_side(self):
         hints = ch.CommandHints()
-        hints.update(IDLE, {"right": vtk.vtkMatrix4x4()}, [0, 0, 1], [0, 1, 0], 1.0)
+        hints.update(IDLE, {"right": vtk.vtkMatrix4x4()}, _head(position=(0, 0, 1)), 1.0)
         self.assertFalse(any(label.text.GetVisibility() for label in hints.groups["left"].labels))
 
 

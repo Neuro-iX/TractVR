@@ -104,8 +104,8 @@ def columnLayout(side, labels):
         y = COLUMN_TOP_Y_M - row * ROW_M
         nearX = direction * COLUMN_X_M
         centreX = nearX + direction * width / 2.0
-        placed.append({"text": line, "width": width, "centre": (centreX, y, COLUMN_Z_M),
-                       "near": (nearX, y, COLUMN_Z_M), "anchor": anchors[button]})
+        placed.append({"text": line, "width": width, "centre": (centreX, y, 0.0),
+                       "near": (nearX, y, 0.0), "anchor": anchors[button]})
     return placed
 
 
@@ -118,18 +118,23 @@ def _cross(a, b):
     return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 
 
-def facingMatrix(centre, eye, up, scale, matrix):
-    z = _unit([eye[i] - centre[i] for i in range(3)])
-    if z is None:
+def headAxes(head):
+    axes = []
+    for c in range(3):
+        axis = _unit([head.GetElement(r, c) for r in range(3)])
+        if axis is None:
+            return None
+        axes.append(axis)
+    return axes
+
+
+def viewMatrix(centre, head, scale, matrix):
+    axes = headAxes(head)
+    if axes is None:
         return False
-    x = _unit(_cross(up, z))
-    if x is None:
-        return False
-    y = _cross(z, x)
     for r in range(3):
-        matrix.SetElement(r, 0, x[r] * scale)
-        matrix.SetElement(r, 1, y[r] * scale)
-        matrix.SetElement(r, 2, z[r] * scale)
+        for c in range(3):
+            matrix.SetElement(r, c, axes[c][r] * scale)
         matrix.SetElement(r, 3, centre[r])
     matrix.Modified()
     return True
@@ -146,6 +151,18 @@ def poseMatrix(pose, scale, matrix):
         matrix.SetElement(r, 3, pose.GetElement(r, 3))
     matrix.Modified()
     return True
+
+
+def poseToWorld(pose, local, scale):
+    axes = headAxes(pose)
+    if axes is None:
+        return None
+    return [pose.GetElement(r, 3) + sum(axes[c][r] * local[c] for c in range(3)) * scale for r in range(3)]
+
+
+def worldToView(point, origin, axes, scale):
+    d = [point[i] - origin[i] for i in range(3)]
+    return [sum(axes[c][i] * d[i] for i in range(3)) / scale for c in range(3)]
 
 
 class _Label:
@@ -211,12 +228,14 @@ class _Group:
         self.actors = [self.leaders] + [a for label in self.labels for a in label.actors]
         self.content = None
         self.visible = False
+        self.anchors = []
 
     def setColumn(self, side, labels):
         if self.content == ("column", side, tuple(labels)):
             return
         self.content = ("column", side, tuple(labels))
         placed = columnLayout(side, labels)[:POOL]
+        self.anchors = [item["anchor"] for item in placed]
         points = vtk.vtkPoints()
         lines = vtk.vtkCellArray()
         for i, label in enumerate(self.labels):
@@ -245,9 +264,20 @@ class _Group:
                 label.show(lines[i], -width / 2.0, top - i * ROW_M, width, 0.0)
             else:
                 label.hide()
+        self.anchors = []
         self.leaderData.SetLines(vtk.vtkCellArray())
         self.leaderData.Modified()
         self.leaders.SetVisibility(False)
+
+    def placeLeaderEnds(self, pose, origin, axes, scale):
+        points = self.leaderData.GetPoints()
+        for i, anchor in enumerate(self.anchors):
+            world = poseToWorld(pose, anchor, scale)
+            if world is None:
+                return
+            points.SetPoint(2 * i + 1, *worldToView(world, origin, axes, scale))
+        points.Modified()
+        self.leaderData.Modified()
 
     def setVisible(self, visible, leaders):
         self.visible = visible
@@ -292,7 +322,13 @@ class CommandHints:
         for group in self.groups.values():
             group.setVisible(False, False)
 
-    def update(self, state, poses, eye, up, worldPerMeter):
+    def update(self, state, poses, head, worldPerMeter):
+        axes = headAxes(head)
+        if axes is None:
+            self.hide()
+            return
+        eye = [head.GetElement(r, 3) for r in range(3)]
+        up = axes[1]
         if self.kind == REMOTES:
             content = remoteLabels(state)
         else:
@@ -304,12 +340,15 @@ class CommandHints:
                 continue
             if self.kind == REMOTES:
                 group.setColumn(side, content[side])
-                placed = poseMatrix(pose, worldPerMeter, group.matrix)
+                origin = poseToWorld(pose, (0.0, 0.0, COLUMN_Z_M), worldPerMeter)
+                placed = origin is not None and viewMatrix(origin, head, worldPerMeter, group.matrix)
+                if placed:
+                    group.placeLeaderEnds(pose, origin, axes, worldPerMeter)
             else:
                 group.setCard(content[side])
                 hand = [pose.GetElement(r, 3) for r in range(3)]
                 towardEye = _unit([eye[i] - hand[i] for i in range(3)]) or [0.0, 0.0, 0.0]
                 centre = [hand[i] + (up[i] * CARD_ABOVE_M + towardEye[i] * CARD_TOWARD_EYE_M) * worldPerMeter
                           for i in range(3)]
-                placed = facingMatrix(centre, eye, up, worldPerMeter, group.matrix)
+                placed = viewMatrix(centre, head, worldPerMeter, group.matrix)
             group.setVisible(placed, self.kind == REMOTES)

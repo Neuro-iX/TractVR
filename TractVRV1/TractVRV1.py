@@ -3711,10 +3711,12 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
 
     def _hintsTick(self):
         renderWindow = self._frameRenderWindow
-        eye = self._eyeWorld()
-        if not self._hintsOn or renderWindow is None or eye is None:
+        headNode = self._headTransformNode
+        if not self._hintsOn or renderWindow is None or headNode is None:
             self.hints.hide()
             return
+        head = vtk.vtkMatrix4x4()
+        headNode.GetMatrixTransformToWorld(head)
         physicalToWorld = vtk.vtkMatrix4x4()
         renderWindow.GetPhysicalToWorldMatrix(physicalToWorld)
         worldPerMeter = _norm([physicalToWorld.GetElement(r, 0) for r in range(3)])
@@ -3729,7 +3731,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             menuOpen=self.menu.isOpen, browserOpen=self.menu.isOpen and self._browserOpen(),
             keyboardOpen=self.keyboard.isOpen, tool=self.activeTool is not None,
             sliceShown=self.anatomy.plane is not None)
-        self.hints.update(state, poses, eye, _normalize(renderWindow.GetPhysicalViewUp()), worldPerMeter)
+        self.hints.update(state, poses, head, worldPerMeter)
 
     def _toggleHints(self, source):
         self._hintsOn = not self._hintsOn

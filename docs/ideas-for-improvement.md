@@ -34,27 +34,48 @@ What the current setup offers, checked on 2026-12-17:
 - VTK does not turn on `XR_EXT_hand_interaction`. Its only hand binding file targets `/interaction_profiles/microsoft/hand_interaction`, which the Meta runtime lacks. So with the controllers down, VTK gets no pose and no button.
 - VTK's Python wrapping has no hand method. The `Pinch` methods are its two-controller zoom gesture.
 
-Three ways to get there, best first:
+Two ways to get there without a VTK or SlicerVirtualReality build, best first. The build routes are under [Changes that need a VTK or SlicerVirtualReality build](#changes-that-need-a-vtk-or-slicervirtualreality-build).
 
-1. **A small VTK change, sent upstream.** VTK turns on `XR_EXT_hand_interaction` and gains a binding file for `/interaction_profiles/ext/hand_interaction_ext`. It maps the aim pose to `handpose` and the pinch value to the trigger. TractVR's controls then work with bare hands with few changes, and every Slicer VR user gains hand input. A joint getter in the same change would serve the fingertip tool and the hand depth model. The cost is a VTK and SlicerVirtualReality build, or a wait for the next release.
-2. **Python reads the joints through VTK's session.** `vtkRenderingOpenXR.dll` exports the session getters TractVR would need: `vtkOpenXRManager::GetInstance`, `GetXrRuntimeInstance`, `GetSession`, `GetReferenceSpace` and `GetPredictedDisplayTime`. TractVR would call them with ctypes, then create hand trackers and locate the joints each frame, and compute the pinch from the thumb and index tip distance. No build is needed. A headless call of `GetInstance` from Slicer crashed with an access violation, so this route is unproven. Mangled C++ names also tie it to one VTK build.
-3. **A binding file alone.** Adding a `hand_interaction_ext` binding without the VTK change should fail, because the runtime rejects a profile whose extension the app did not turn on. This is untested in the headset.
+1. **Python reads the joints through VTK's session.** `vtkRenderingOpenXR.dll` exports the session getters TractVR would need: `vtkOpenXRManager::GetInstance`, `GetXrRuntimeInstance`, `GetSession`, `GetReferenceSpace` and `GetPredictedDisplayTime`. TractVR would call them with ctypes, then create hand trackers and locate the joints each frame, and compute the pinch from the thumb and index tip distance. No build is needed. A headless call of `GetInstance` from Slicer crashed with an access violation, so this route is unproven. Mangled C++ names also tie it to one VTK build.
+2. **A binding file alone.** Adding a `hand_interaction_ext` binding without the VTK change should fail, because the runtime rejects a profile whose extension the app did not turn on. This is untested in the headset.
 
 Hand tracking must also be on in the headset, under Settings > Movement tracking.
 
-VTK master was checked again on 2026-12-22. It still turns on only `XR_EXT_hand_tracking` and `XR_MSFT_hand_interaction`, and still ships only the Microsoft hand binding file. No VTK merge request about hand input turned up. So route 1 still needs someone to write the change.
-
 ### Gestures beyond the pinch
 
-Since the khr_simple_controller binding of feat/controller-grip, each hand reaches Slicer as an aim pose, a grip pose and one button. The right pinch is the right button. The left pinch arrives as the menu button. No finger joint reaches TractVR. Each new gesture comes either from how the hands move or from a new way into the runtime. Ranked by fit, best first:
+Since the khr_simple_controller binding of feat/controller-grip, each hand reaches Slicer as an aim pose, a grip pose and one button. The right pinch is the right button. The left pinch arrives as the menu button. No finger joint reaches TractVR. Each new gesture comes either from how the hands move or from a new way into the runtime. Ranked by fit, best first, without a build:
 
 1. **Movement gestures from the pose and the pinch.** Pinch and flick in a direction, double pinch, turn the wrist like a dial while pinching, push forward. This works today in TractVR's Python with no build. The set is small, and a fast flick can fire by accident.
-2. **Meta thumb microgestures.** `XR_META_hand_tracking_microgestures` gives a thumb tap on the side of the index and thumb swipes left, right, forward and back. That makes five small gestures per hand and suits long sessions. VTK must turn the extension on when it creates the OpenXR instance. Python cannot turn it on later, so this needs a VTK change.
-3. **Finger joints through VTK's session.** Route 2 above. With 26 joints per hand, TractVR could recognise hand shapes: fist, open palm, pointing, thumbs-up, finger count. It needs no build, but it is unproven and tied to one VTK build.
-4. **Hand input sent upstream to VTK.** Route 1 above, widened with `XR_FB_hand_tracking_aim`. It gives grasp (fist), a pinch strength from 0 to 1, and separate index, middle, ring and little-finger pinches. Every Slicer VR user gains from it. It costs a VTK and SlicerVirtualReality build, or a wait for a release.
-5. **Body zones and dwell.** A hand raised to the ear starts voice. Both hands dropped out of view pauses. A hand held still on a target for 1 s clicks it. This works today. It is slow, and a dwell can fire while the user is only thinking.
-6. **A separate hand sensor.** An Ultraleap on the desk, or a PC webcam running MediaPipe, sends gestures to Slicer over a socket. It does not depend on the runtime or VTK. It needs extra hardware, and its tracking space must be lined up with the headset.
+2. **Finger joints through VTK's session.** Route 1 above. With 26 joints per hand, TractVR could recognise hand shapes: fist, open palm, pointing, thumbs-up, finger count. It needs no build, but it is unproven and tied to one VTK build.
+3. **Body zones and dwell.** A hand raised to the ear starts voice. Both hands dropped out of view pauses. A hand held still on a target for 1 s clicks it. This works today. It is slow, and a dwell can fire while the user is only thinking.
+4. **A separate hand sensor.** An Ultraleap on the desk, or a PC webcam running MediaPipe, sends gestures to Slicer over a socket. It does not depend on the runtime or VTK. It needs extra hardware, and its tracking space must be lined up with the headset.
 
 The eye-line fiber pick of docs/decisions/pinch-dial-and-eye-line-pick.md searches only outward from the pinch. It could also search between the eyes and the hand, for a bundle the user holds in front of the hand. A fiber there would hide the fingers, so this waits for a case that needs it.
 
-Options 1 and 5 can start now. Option 2 fits passthrough work best once VTK turns the extension on.
+Options 1 and 3 can start now.
+
+## Switching between remotes and hands
+
+The Meta runtime picks remotes or hands for each hand on its own, within seconds. The 13:57 session of 2026-12-22 shows right hand pinches and right remote buttons two seconds apart. SlicerVirtualReality maps a controller model only for the remote profile in `xr_controller_models/openxr_controllermodels.json`. The hand profile `/interaction_profiles/khr/simple_controller` has no entry there. Ways for TractVR to tell which one is in use, or to let you say it, without a build:
+
+- **A hand model entry.** TractVR adds a `khr/simple_controller` entry with its own small hand model to `openxr_controllermodels.json`, as it already rewrites the remote models. VTK would then swap models itself when the runtime switches. TractVR needs no check at all. Untested: VTK may keep the last model when a profile has no entry.
+- **A remote-only event.** A remote button, grip, trigger or thumbstick event means that hand holds a remote. It costs nothing between events. Picking a remote up without pressing anything does not count.
+- **A hand pinch event.** The hand profile's select click means that hand is bare. It also costs nothing between events.
+- **Remotes still for 5 s.** A remote lying on a surface moves under a millimetre. A held remote never stays that still. TractVR compares each remote's pose with an anchor twice a second.
+- **A pose jump.** When the runtime switches a hand from remote to hand, the aim pose moves a few centimetres in one frame. A jump with no matching hand speed marks the switch. Fast hand moves could trigger it by mistake.
+- **Voice.** "Remotes" and "hands" set the mode at once, beside the other voice commands.
+- **A menu row.** An Input row with Remotes, Hands and Auto, like the other menu rows.
+- **A double pinch or a remote button chord.** A gesture or chord forces the other mode. It costs a gesture you must remember.
+- **The Quest's own setting.** The headset's auto switch between hands and controllers decides on its own. The headset owner sets it.
+
+## Changes that need a VTK or SlicerVirtualReality build
+
+These wait until a build is acceptable. Each costs a VTK and SlicerVirtualReality build, or a wait for a release.
+
+- **Hand input sent upstream to VTK.** VTK turns on `XR_EXT_hand_interaction` and gains a binding file for `/interaction_profiles/ext/hand_interaction_ext`. It maps the aim pose to `handpose` and the pinch value to the trigger. TractVR's controls then work with bare hands with few changes, and every Slicer VR user gains hand input. A joint getter in the same change would serve the fingertip tool and the hand depth model. The cost is a VTK and SlicerVirtualReality build, or a wait for the next release. Widened with `XR_FB_hand_tracking_aim`. It gives grasp (fist), a pinch strength from 0 to 1, and separate index, middle, ring and little-finger pinches. Every Slicer VR user gains from it. It costs a VTK and SlicerVirtualReality build, or a wait for a release.
+- **Meta thumb microgestures.** `XR_META_hand_tracking_microgestures` gives a thumb tap on the side of the index and thumb swipes left, right, forward and back. That makes five small gestures per hand and suits long sessions. VTK must turn the extension on when it creates the OpenXR instance. Python cannot turn it on later, so this needs a VTK change.
+- **Hands and remotes at once.** VTK turns on `XR_META_simultaneous_hands_and_controllers`. The runtime then tracks both hands and both remotes together. TractVR would draw the hands always and the remotes only while held, with no guessing.
+- **An interaction profile event in Python.** VTK passes `XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED` on as a VTK event with the new profile for each hand. TractVR would then know remotes from hands at once, at no cost between switches.
+- **A joint getter.** VTK exposes the 26 hand joints it can already read through `XR_EXT_hand_tracking`. It serves the fingertip tool, hand shapes and the hand depth model.
+
+VTK master was checked again on 2026-12-22. It still turns on only `XR_EXT_hand_tracking` and `XR_MSFT_hand_interaction`, and still ships only the Microsoft hand binding file. No VTK merge request about hand input turned up. So route 1 still needs someone to write the change.

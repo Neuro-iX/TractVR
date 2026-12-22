@@ -2207,7 +2207,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             start, self._rightPinchStart = self._rightPinchStart, None
             dial, self._rightDial = self._rightDial, None
             if dial is not None and dial.active:
-                print(f"[VR][anatomy] right hand dial ended: turned {dial.turn:+.0f}°, slice moved "
+                print(f"[VR][anatomy] right hand circles ended: {dial.turn / 360.0:+.1f} turns, slice moved "
                       f"{dial.steps * SLICE_STEP_MM:+.0f} mm, now {self.anatomy.sliceLabel()}")
             elif start is not None:
                 print(f"[VR][input] right hand pinch held {time.monotonic() - start:.2f} s, "
@@ -2221,9 +2221,7 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._rightPickHeld = True
             return
         self._rightPinchAt = self._rightPinchStart = time.monotonic()
-        axes = self._rightHandAxes()
-        self._rightDial = (pinch_dial.PinchDial(axes[1])
-                           if axes is not None and self.anatomy.plane is not None else None)
+        self._rightDial = pinch_dial.CircleDial() if self.anatomy.plane is not None else None
 
     def _rightHandAxes(self):
         node = slicer.mrmlScene.GetFirstNodeByName(RIGHT_CONTROLLER_NODE_NAME)
@@ -2235,18 +2233,27 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
                 _normalize([hand.GetElement(r, 1) for r in range(3)]),
                 _normalize([-hand.GetElement(r, 2) for r in range(3)]))
 
+    def _eyeWorld(self):
+        node = self._headTransformNode
+        if node is None:
+            return None
+        head = vtk.vtkMatrix4x4()
+        node.GetMatrixTransformToWorld(head)
+        return [head.GetElement(r, 3) for r in range(3)]
+
     def _rightDialTick(self):
         dial = self._rightDial
         if dial is None:
             return
-        axes = self._rightHandAxes()
-        if axes is None:
+        axes, eye, viewer = self._rightHandAxes(), self._eyeWorld(), self._viewerOrigin()
+        if axes is None or eye is None or viewer is None:
             return
+        worldPerMm = viewer[1] / 1000.0
         wasActive = dial.active
-        moved = dial.update(axes[1], axes[2])
+        moved = dial.update([v / worldPerMm for v in axes[0]], [v / worldPerMm for v in eye])
         if dial.active and not wasActive:
             self._rightPinchAt = None
-            print("[VR][anatomy] right hand dial: turn right for forward, left for back")
+            print("[VR][anatomy] right hand circles: clockwise for forward, anticlockwise for back")
         if moved and self.anatomy.moveSlice(moved * SLICE_STEP_MM):
             self._showAnatomyChange()
 
@@ -2264,14 +2271,11 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
         polyData = self._currentBundlePolyData()
         axes = self._rightHandAxes()
         viewer = self._viewerOrigin()
-        headNode = self._headTransformNode
-        if polyData is None or polyData.GetNumberOfLines() == 0 or axes is None or viewer is None or headNode is None:
+        eye = self._eyeWorld()
+        if polyData is None or polyData.GetNumberOfLines() == 0 or axes is None or viewer is None or eye is None:
             print("[VR][fiber] short right pinch: no fiber bundle, hand or head pose to pick from.")
             return
         worldPerMm = viewer[1] / 1000.0
-        head = vtk.vtkMatrix4x4()
-        headNode.GetMatrixTransformToWorld(head)
-        eye = [head.GetElement(r, 3) for r in range(3)]
         samples = pinch_dial.line_samples(eye, axes[0], FIBER_PICK_REACH_MM * worldPerMm,
                                           FIBER_PICK_STEP_MM * worldPerMm)
         toWorld = self._bundleToWorld()

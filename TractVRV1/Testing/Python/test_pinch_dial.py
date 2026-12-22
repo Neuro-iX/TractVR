@@ -1,6 +1,7 @@
 import importlib.util
 import math
 import os
+import random
 import unittest
 
 _LIB = os.path.join(os.path.dirname(__file__), "..", "..", "TractVRV1Lib")
@@ -8,49 +9,64 @@ spec = importlib.util.spec_from_file_location("pinch_dial", os.path.join(_LIB, "
 pd = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pd)
 
-FORWARD = (0.0, 0.0, -1.0)
+EYE = (0.0, 0.0, 0.0)
+CENTRE = (0.0, 0.0, -400.0)
 
 
-def up_turned_right(deg):
-    r = math.radians(deg)
-    return (math.sin(r), math.cos(r), 0.0)
+def circle(degrees, radius=20.0, clockwise=True, start=90.0):
+    sign = -1.0 if clockwise else 1.0
+    points = []
+    for k in range(int(abs(degrees)) + 1):
+        a = math.radians(start + sign * k)
+        points.append((CENTRE[0] + radius * math.cos(a), CENTRE[1] + radius * math.sin(a), CENTRE[2]))
+    return points
 
 
-def dial_to(dial, angles):
-    return sum(dial.update(up_turned_right(a), FORWARD) for a in angles)
+def dial_through(points):
+    dial = pd.CircleDial()
+    moved = sum(dial.update(p, EYE) for p in points)
+    return dial, moved
 
 
-class RollTest(unittest.TestCase):
-    def test_turn_to_the_right_is_positive(self):
-        self.assertAlmostEqual(pd.roll_deg(up_turned_right(0), up_turned_right(30), FORWARD), 30.0, places=6)
+class CircleDialTest(unittest.TestCase):
+    def test_clockwise_circle_seen_from_the_eyes_goes_forward(self):
+        dial, moved = dial_through(circle(360))
+        self.assertTrue(dial.active)
+        self.assertGreater(moved, 0)
 
-    def test_turn_to_the_left_is_negative(self):
-        self.assertAlmostEqual(pd.roll_deg(up_turned_right(0), up_turned_right(-30), FORWARD), -30.0, places=6)
+    def test_counterclockwise_circle_goes_back(self):
+        dial, moved = dial_through(circle(360, clockwise=False))
+        self.assertTrue(dial.active)
+        self.assertLess(moved, 0)
 
-    def test_pointing_change_alone_is_no_turn(self):
-        self.assertAlmostEqual(pd.roll_deg((0, 1, 0), (0, 1, 0), (0.3, 0.0, -1.0)), 0.0, places=6)
+    def test_one_step_per_thirty_degrees_after_the_start(self):
+        dial, moved = dial_through(circle(2 * 360))
+        self.assertEqual(moved, pd.steps_for(dial.turn))
+        self.assertAlmostEqual(dial.turn, 720.0, delta=30.0)
+        self.assertGreaterEqual(moved, 18)
 
-
-class DialTest(unittest.TestCase):
-    def test_no_step_under_the_start_threshold(self):
-        dial = pd.PinchDial(up_turned_right(0))
-        self.assertEqual(dial_to(dial, range(0, 15)), 0)
+    def test_a_quarter_circle_does_not_start_the_dial(self):
+        dial, moved = dial_through(circle(90))
         self.assertFalse(dial.active)
+        self.assertEqual(moved, 0)
 
-    def test_one_step_per_five_degrees_after_the_threshold(self):
-        dial = pd.PinchDial(up_turned_right(0))
-        self.assertEqual(dial_to(dial, range(0, 41, 2)), 5)
-        self.assertTrue(dial.active)
+    def test_a_straight_move_does_not_start_the_dial(self):
+        dial, moved = dial_through([(x, 0.0, -400.0) for x in range(0, 200)])
+        self.assertFalse(dial.active)
+        self.assertAlmostEqual(dial.turn, 0.0, places=6)
 
-    def test_turning_back_returns_the_slice(self):
-        dial = pd.PinchDial(up_turned_right(0))
-        moved = dial_to(dial, list(range(0, 41, 2)) + list(range(40, -27, -2)))
-        self.assertEqual(moved, -2)
-        self.assertTrue(dial.active)
+    def test_a_hand_held_still_with_tracking_noise_does_not_start_the_dial(self):
+        rng = random.Random(0)
+        points = [(rng.uniform(-2, 2), rng.uniform(-2, 2), -400.0 + rng.uniform(-2, 2)) for _ in range(2000)]
+        dial, moved = dial_through(points)
+        self.assertFalse(dial.active)
+        self.assertEqual(moved, 0)
 
-    def test_turn_past_half_a_circle_keeps_counting(self):
-        dial = pd.PinchDial(up_turned_right(0))
-        self.assertEqual(dial_to(dial, range(0, 241, 10)), int((240 - 15) // 5))
+    def test_reversing_the_circle_brings_the_slice_back(self):
+        forward = circle(360)
+        back = circle(360, clockwise=False, start=90.0 - 360.0)
+        dial, moved = dial_through(forward + back)
+        self.assertLessEqual(abs(moved), 1)
 
 
 class LineTest(unittest.TestCase):

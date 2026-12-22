@@ -27,3 +27,9 @@ The remote triggers already step slices. Bare hands had no slice control besides
 - Q11. The eye line replaces the hand's pointing line, with no fallback, so one line decides the pick.
 - Q12. The line starts at Meta's hand aim pose, with no fingertip offset.
 - The eye point is the headset pose.
+
+## Circles replace the wrist turn
+
+Small circles drawn with the pinched right hand now step the slice. They replace the wrist turn of Q1 at the user's request after the 11:14 headset session of 2026-12-22. That session showed the wrist dial worked: two dials moved the slice 34 mm and 39 mm.
+
+The circle is read as the user sees it, in the plane across the line from the eyes to the hand. The hand path is sampled every 5 mm of travel. The turn of the path direction between samples adds up, so the circle needs no centre and can drift. A turn over 90° between two samples is tracking noise and is dropped. A clockwise circle goes forward, the same way as the right remote trigger. The dial starts after 120° of circling, a third of a circle, and then moves the slice 1 mm per 30°, so 12 mm per full circle. A pinch held still or moved in a line never starts it, so the short pick and the long recentre work as before.

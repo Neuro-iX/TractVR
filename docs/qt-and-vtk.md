@@ -22,7 +22,7 @@ TractVR's menu already draws each row as a texture: `vtkTextActor3D` renders its
 
 Bypassing VTK means a separate headset program with its own renderer, such as Unity, Godot or Qt 6 Quick 3D XR, fed with the fibers, MRI and surfaces from Slicer through files or a network link. Such a renderer could draw both eyes in one pass, sharpen only where the eye looks and keep rendering off Slicer's Python thread. That could bring a frame under 13.9 ms. It is a rewrite: the fiber drawing, the cut preview, the MRI planes, the wall views, the surfaces, the tool and the menu would all be rebuilt outside Slicer. The gain would come from a renderer built for headsets, not from Qt.
 
-Text is one lever inside VTK. Offscreen, ten or more `vtkTextActor3D` labels cost about 3.4 to 3.8 ms per render, against 0.3 to 0.75 ms for the same rows drawn as text baked once into textured planes. The headset gain is not measured yet. Other levers stay inside VTK: fewer or simplified fiber lines, a lower render resolution, and the wall views, which cost 6 to 13 ms each when they redraw.
+Text is one lever inside VTK. Offscreen, ten or more `vtkTextActor3D` labels cost about 3.4 to 3.8 ms per render, against 0.3 to 0.75 ms for the same rows drawn as text baked once into textured planes. In the headset on 2026-12-22, in passthrough, drawing both eyes took 3.0 ms with the 4 hint labels, 5.1 ms with the menu open and hints off (13 labels) and 6.7 to 7.8 ms with both (18 labels). Each label adds about 0.3 ms per frame. Other levers stay inside VTK: fewer or simplified fiber lines, a lower render resolution, and the wall views, which cost 6 to 13 ms each when they redraw.
 
 ## The Qt version
 

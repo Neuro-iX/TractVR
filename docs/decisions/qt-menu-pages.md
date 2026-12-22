@@ -1,0 +1,27 @@
+date: 2026-12-22
+sources: grill of 2026-12-22, answers Q1 to Q12; Slicer_5.12.3_34627_20261222_161554_291.log; TractVRV1/TractVRV1Lib/vr_menu.py
+status: agreed, not built
+
+# Menu pages painted by Qt
+
+TractVR paints each VR menu panel as a Qt page image shown on one VTK plane, and keeps the selection bar, tabs and arrows as VTK shapes on top. This rejects drawing the menu above the fibers, which fe8f448 tried and was reverted (Q2). It also rejects repainting the page on every move, which would cost about 7 ms per stick step.
+
+## Why
+
+In the headset on 2026-12-22, each text label cost about 0.3 ms of render per frame. Opening the main menu added about 2 ms, and the menu with hints took 6.7 to 7.8 ms against 3.0 ms with the menu closed. Offscreen, one textured page draws in about 0.04 ms. In Slicer, Qt paints a 13-row page and converts it to a VTK image in about 6.5 ms, plus about 0.8 ms to upload it. The goal is both a better layout and frame time, and frame time decides (Q1).
+
+## Settled
+
+- Every menu panel becomes a Qt page: the main menu, the submenus and the detail lists, the file explorer included (Q3, Q9). The name keyboard and the command hints stay as they are for now.
+- TractVR keeps all menu logic: the stick, the ray, rows and tabs. Qt only paints (Q4).
+- A changed value repaints only its row in the page image (Q5).
+- The pages keep today's sizes in metres, colours and tab meanings, with better typography and right-aligned values (Q6).
+- Pages are painted at 4 px per mm with mipmaps, so text stays sharp when leaning in (Q7).
+- A long list is one tall image, and scrolling shows another window of it without a repaint (Q8).
+- Each panel is painted the first time it opens, then cached for the session (Q10).
+- Every row shows its value in the page. The moving value label beside the bar goes away (Q12).
+- The log times each page paint, row repaint and explorer folder repaint on its own line (Q9).
+
+## Done when
+
+A headset session shows the open menu with no text labels of its own, its render within 0.5 ms of the closed menu, and no visible stutter on a press that changes a value (Q11). The 16:15 session of 2026-12-22 is the baseline: 5.1 ms with the menu open and hints off, 3.0 ms with the menu closed.

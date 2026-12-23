@@ -3,6 +3,8 @@
 ## Overview
 TractVR is a 3D Slicer module developed for interactive tractography cleaning and manipulation in virtual reality. It is intended to support routine professional use through immersive visualization and direct interaction with fiber bundles. The module relies on functionalities provided by the [SlicerVirtualReality](https://github.com/KitwareMedical/SlicerVirtualReality) extension within 3D Slicer
 
+[Demo video of TractVR](https://etsmtl365-my.sharepoint.com/:v:/g/personal/sylvain_bouix_etsmtl_ca/IQB_sn0tMeV1TKlLqOjRbw6dAVOCsrOC13_3xfgKTJsY1I0?e=76V5iR)
+
 ## Repository context
 This repository contains the operational virtual reality module intended for routine professional use. It is separate from the repositories developed specifically for the experimental user study
 

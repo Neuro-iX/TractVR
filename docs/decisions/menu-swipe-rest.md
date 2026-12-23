@@ -1,6 +1,6 @@
 date: 2026-12-23
 sources: grill of 2026-12-23, answers Q1 to Q13; TractVRV1.py _menuPointTick and _menuTabFire; vr_menu.py TabCross and MENU_ROW_M
-status: agreed, not built; amends menu-pointer-tabs.md
+status: built on feat/controller-grip, headset check pending; amends menu-pointer-tabs.md
 
 # A swipe needs a 0.1 s rest on the row
 

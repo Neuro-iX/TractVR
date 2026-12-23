@@ -36,6 +36,7 @@ MENU_BACK_ZONE_M = 0.004
 MENU_TAB_FIRE_SEEN_M = 0.005
 MENU_TAB_GROW_SEEN_M = 0.03
 MENU_TAB_GROW_MAX = 1.3
+MENU_TAB_REST_S = 0.1
 MENU_PANEL_DEPTH = {"main": 0, "sub": 1, "detail": 2}
 MENU_PAGE_Z_M = 0.0018
 MENU_TEXT_LEFT_M = 0.008
@@ -200,30 +201,54 @@ class TabCross:
 
     def reset(self):
         self.panel = None
+        self.row = None
         self.armed = False
+        self._since = None
+        self._rested = None
 
-    def update(self, panelName, hit, halfWidth, halfHeight):
+    def update(self, panelName, hit, halfWidth, halfHeight, row=None, now=0.0):
         if panelName != self.panel:
+            self.reset()
             self.panel = panelName
-            self.armed = False
         if hit is None:
-            self.armed = False
-            return None, (1.0, 1.0)
+            self.reset()
+            self.panel = panelName
+            return None, (1.0, 1.0), None
         x, y = hit
+        inside = abs(x) <= halfWidth and abs(y) <= halfHeight
+        if row != self.row:
+            self.row = row
+            self.armed = False
+            self._since = None
         if abs(y) > halfHeight:
             self.armed = False
-        elif abs(x) <= halfWidth:
-            self.armed = True
+            self._since = None
+            self._rested = None
+        elif inside:
+            if self._since is None:
+                self._since = now
+            self._rested = now - self._since
+            if self._rested >= MENU_TAB_REST_S - 1e-9:
+                self.armed = True
+        else:
+            self._since = None
+        past = not inside and abs(y) <= halfHeight and abs(x) >= halfWidth + self.fireM - 1e-12
+        side = "left" if x < 0 else "right"
         if not self.armed:
-            return None, (1.0, 1.0)
-        if abs(x) >= halfWidth + self.fireM - 1e-12:
+            blocked = None
+            if past and self._rested is not None:
+                blocked = (side, self._rested)
+                self._rested = None
+            return None, (1.0, 1.0), blocked
+        if past:
             self.armed = False
-            return ("left" if x < 0 else "right"), (1.0, 1.0)
+            self._rested = None
+            return side, (1.0, 1.0), None
         grow = []
         for sign in (-1.0, 1.0):
             t = (sign * x - halfWidth + self.growM) / (self.growM + self.fireM)
             grow.append(1.0 + (MENU_TAB_GROW_MAX - 1.0) * min(max(t, 0.0), 1.0))
-        return None, tuple(grow)
+        return None, tuple(grow), None
 
 
 def backTarget(point, activeName, highlights):

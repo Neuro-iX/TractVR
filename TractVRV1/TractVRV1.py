@@ -2648,9 +2648,13 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self._menuPointBack(*back)
             return
         active = self.menu.active
-        side, grow = self._menuTabCross.update(self.menu.activeName, self.menu.activeHit, active.width / 2.0, active.height / 2.0)
+        row = "value" if self._menuValueOpen() else active.highlight
+        side, grow, blocked = self._menuTabCross.update(self.menu.activeName, self.menu.activeHit, active.width / 2.0,
+                                                        active.height / 2.0, row, time.monotonic())
         active.leftTab.setScale(grow[0])
         active.rightTab.setScale(grow[1])
+        if blocked is not None:
+            self._menuTabBlocked(*blocked)
         if side is not None:
             self._menuTabFire(side)
             return
@@ -2686,6 +2690,15 @@ class TractVRV1Logic(ScriptedLoadableModuleLogic, VTKObservationMixin):
             self.menu.move(item - active.highlight)
         self._menuHoverItem = item
         self._menuScrollAt = None
+
+    def _menuTabBlocked(self, side, rested):
+        active = self.menu.active
+        tab = active.leftTab if side == "left" else active.rightTab
+        if not tab.visible():
+            return
+        row = active.items[active.highlight] if 0 <= active.highlight < len(active.items) else ""
+        print(f"[VR][menu] ray left the {self.menu.activeName} panel on the {side} at {row.strip()!r} after "
+              f"{rested:.2f} s, under {vr_menu.MENU_TAB_REST_S:.1f} s: nothing fired")
 
     def _menuTabFire(self, side):
         active = self.menu.active
